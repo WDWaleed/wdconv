@@ -1,0 +1,26 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+Cargo.lock.new
+
+# Output EPUB files and build artifacts
+*.epub
+/out/
+*.tmp
+
+# Implementation specifications and planning documents (must be gitignored)
+implementation.md
+docs/implementation.md
+*implementation.md
+
+# Operating System files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE and Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

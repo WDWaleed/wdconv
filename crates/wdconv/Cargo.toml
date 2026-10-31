@@ -1,0 +1,18 @@
+[package]
+name = "wdconv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Reusable library for compiling structured documents into cleanly formatted EPUB 3.3 publications"
+readme = "README.md"
+keywords = ["epub", "converter", "ebook", "html", "publishing"]
+categories = ["text-processing", "parser-implementations"]
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
