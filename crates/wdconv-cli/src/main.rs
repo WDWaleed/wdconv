@@ -1,3 +1,143 @@
+use clap::Parser;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+mod cli;
+mod output;
+
+use cli::Cli;
+use output::ConsoleReporter;
+use wdconv::ConvertOptions;
+
 fn main() {
-    println!("wdconv {}", wdconv::version());
+    let args = Cli::parse();
+    let reporter = ConsoleReporter::new(args.verbose, args.quiet);
+
+    if let Err(err) = run(args, &reporter) {
+        reporter.error(&err);
+        process::exit(1);
+    }
+}
+
+fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
+    // Validate title presence (declared optional in clap to allow future metadata.txt fallback)
+    let title = match args.title {
+        Some(ref t) if !t.trim().is_empty() => t.trim().to_string(),
+        _ => return Err("title missing: pass --title".to_string()),
+    };
+
+    // Validate author presence (repeatable in CLI, but at least one required)
+    if args.authors.is_empty() || args.authors.iter().all(|a| a.trim().is_empty()) {
+        return Err("author missing: pass --author".to_string());
+    }
+
+    // Verify input directory exists
+    if !args.input_dir.exists() {
+        return Err(format!(
+            "input path does not exist: {}",
+            args.input_dir.display()
+        ));
+    }
+    if !args.input_dir.is_dir() {
+        return Err(format!(
+            "input path is not a directory: {}",
+            args.input_dir.display()
+        ));
+    }
+
+    // Determine output file path
+    let output_path = match args.output {
+        Some(p) => p,
+        None => default_output_path(&title),
+    };
+
+    // Check if output already exists and --force was not specified
+    if output_path.exists() && !args.force {
+        return Err(format!(
+            "output file already exists: {} (pass --force to overwrite)",
+            output_path.display()
+        ));
+    }
+
+    // Parse SOURCE_DATE_EPOCH if present for reproducible builds
+    let modified = parse_source_date_epoch()?;
+
+    // Build library ConvertOptions
+    let mut builder = ConvertOptions::builder();
+    builder = builder
+        .title(&title)
+        .authors(args.authors)
+        .language(args.language)
+        .section_pages(args.section_pages.into())
+        .max_depth(args.max_depth);
+
+    if let Some(m) = modified {
+        builder = builder.modified(m);
+    }
+
+    let options = builder.build().map_err(|e| e.to_string())?;
+
+    if args.dry_run {
+        reporter.progress(&format!("Scanning {} ...", args.input_dir.display()));
+        let tree_preview = format!(
+            "Plan for '{}':\n└── {}\n(dry-run: no files written)",
+            title,
+            args.input_dir.display()
+        );
+        reporter
+            .print_tree(&tree_preview)
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    reporter.progress(&format!("Scanning {} ...", args.input_dir.display()));
+    reporter.progress("Converting files ...");
+
+    let report =
+        wdconv::convert_dir(&args.input_dir, &output_path, &options).map_err(|e| e.to_string())?;
+
+    reporter.finish(&output_path.display().to_string(), &report);
+    Ok(())
+}
+
+/// Generates the default output filename from the title: `./<slug>.epub`, or `./book.epub`.
+fn default_output_path(title: &str) -> PathBuf {
+    let mut slug = String::new();
+    let mut prev_dash = false;
+
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+
+    let slug = slug.trim_end_matches('-');
+    let filename = if slug.is_empty() {
+        "book.epub".to_string()
+    } else {
+        format!("{slug}.epub")
+    };
+
+    Path::new(&filename).to_path_buf()
+}
+
+/// Parses the standard `SOURCE_DATE_EPOCH` environment variable into a `SystemTime`.
+fn parse_source_date_epoch() -> Result<Option<SystemTime>, String> {
+    match env::var("SOURCE_DATE_EPOCH") {
+        Ok(val) => {
+            let secs: u64 = val
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid SOURCE_DATE_EPOCH value: '{val}'"))?;
+            Ok(Some(UNIX_EPOCH + Duration::from_secs(secs)))
+        }
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(e) => Err(format!("failed to read SOURCE_DATE_EPOCH: {e}")),
+    }
 }

@@ -1,0 +1,83 @@
+//! Command-line argument parsing definitions for `wdconv`.
+
+use clap::{ArgAction, Parser, ValueEnum};
+use std::path::PathBuf;
+
+/// Generate an EPUB publication from a folder of documents.
+#[derive(Parser, Debug, Clone)]
+#[command(
+    name = "wdconv",
+    author,
+    version,
+    about = "Compiles a folder of source documents into a cleanly formatted EPUB 3.3 publication with a nested Table of Contents",
+    long_about = None
+)]
+pub struct Cli {
+    /// Folder containing the source files
+    #[arg(value_name = "INPUT_DIR")]
+    pub input_dir: PathBuf,
+
+    /// Book title (optional in CLI arguments to allow future fallback to metadata.txt)
+    #[arg(short = 't', long = "title", value_name = "TITLE")]
+    pub title: Option<String>,
+
+    /// Author name (repeatable for multiple authors)
+    #[arg(short = 'a', long = "author", value_name = "AUTHOR", action = ArgAction::Append)]
+    pub authors: Vec<String>,
+
+    /// Output path (default: `./<slug-of-title>.epub`, or `./book.epub` if the slug is empty)
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    pub output: Option<PathBuf>,
+
+    /// BCP 47 language tag
+    #[arg(
+        short = 'l',
+        long = "language",
+        value_name = "TAG",
+        default_value = "en"
+    )]
+    pub language: String,
+
+    /// Generate a divider page for every folder/section
+    #[arg(long = "section-pages", value_enum, default_value = "all")]
+    pub section_pages: CliSectionPages,
+
+    /// Safety cap on folder nesting; exceeding it is an error
+    #[arg(long = "max-depth", value_name = "N", default_value_t = 32)]
+    pub max_depth: usize,
+
+    /// Overwrite the output file if it exists
+    #[arg(long = "force")]
+    pub force: bool,
+
+    /// Print the planned structure and TOC; write nothing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
+    /// Print every warning and per-file progress
+    #[arg(short = 'v', long = "verbose", conflicts_with = "quiet")]
+    pub verbose: bool,
+
+    /// Errors only (suppress warnings and summary progress)
+    #[arg(short = 'q', long = "quiet")]
+    pub quiet: bool,
+}
+
+/// CLI argument choice for section divider page generation.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CliSectionPages {
+    /// Generate a divider page for every folder/section
+    #[default]
+    All,
+    /// Do not generate divider pages; link TOC entry directly to first chapter
+    None,
+}
+
+impl From<CliSectionPages> for wdconv::SectionPages {
+    fn from(c: CliSectionPages) -> Self {
+        match c {
+            CliSectionPages::All => wdconv::SectionPages::All,
+            CliSectionPages::None => wdconv::SectionPages::None,
+        }
+    }
+}
