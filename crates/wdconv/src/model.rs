@@ -210,6 +210,35 @@ pub struct SourceFile {
     pub ext: String,
 }
 
+impl SourceFile {
+    /// Creates a new `SourceFile` instance.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>, rel: impl Into<PathBuf>, ext: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            rel: rel.into(),
+            ext: ext.into(),
+        }
+    }
+
+    /// Reads the raw file bytes from disk.
+    pub fn read(&self) -> std::io::Result<Vec<u8>> {
+        std::fs::read(&self.path)
+    }
+}
+
+/// An asset embedded directly in a converted document.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedAsset {
+    /// Relative or suggested path of the asset.
+    pub name: String,
+    /// MIME media type.
+    pub media_type: String,
+    /// Raw binary contents.
+    pub bytes: Vec<u8>,
+}
+
 /// A node in the scanned directory tree.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod convert;
 pub mod error;
 pub mod model;
 pub mod options;
@@ -22,16 +23,19 @@ pub mod plan;
 pub mod report;
 pub mod scan;
 pub mod util;
+pub mod xhtml;
 
+pub use convert::ConvertedDoc;
 pub use error::Error;
 pub use model::{
-    Asset, AssetRef, Book, Chapter, ChapterId, ChapterKind, CustomMeta, Metadata, SourceFile,
-    SourceNode, TocEntry,
+    Asset, AssetRef, Book, Chapter, ChapterId, ChapterKind, CustomMeta, EmbeddedAsset, Metadata,
+    SourceFile, SourceNode, TocEntry,
 };
 pub use options::{ConvertOptions, ConvertOptionsBuilder, Direction, SectionPages};
 pub use plan::{Plan, PlanEntry, create_plan};
 pub use report::{Report, Warning, WarningKind};
 pub use scan::{SourceTree, scan_dir};
+pub use xhtml::{SanitizeOptions, SanitizedDocument, extract_chapter_title, sanitize_html};
 
 use std::io::{Seek, Write};
 use std::path::Path;

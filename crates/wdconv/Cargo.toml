@@ -15,7 +15,13 @@ categories = ["text-processing", "parser-implementations"]
 thiserror.workspace = true
 natord.workspace = true
 deunicode.workspace = true
+encoding_rs.workspace = true
+chardetng.workspace = true
+scraper.workspace = true
+ego-tree.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+quick-xml.workspace = true
+proptest.workspace = true
 

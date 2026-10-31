@@ -1,0 +1,613 @@
+//! Tolerant HTML-to-XHTML sanitizer with explicit stack traversal and depth cap.
+
+use scraper::{ElementRef, Html, Node, Selector};
+use std::path::Path;
+use std::sync::LazyLock;
+
+use crate::report::{Report, Warning, WarningKind};
+use crate::xhtml::title::extract_chapter_title;
+
+/// Maximum DOM tree depth allowed before dropping deeper elements (safety guard).
+pub const DEFAULT_DOM_DEPTH_CAP: usize = 512;
+
+static SEL_BODY: LazyLock<Selector> = LazyLock::new(|| Selector::parse("body").unwrap());
+
+/// Checks if a character is valid in XML 1.0 documents.
+#[inline]
+pub fn is_valid_xml_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0009}' | '\u{000A}' | '\u{000D}' | '\u{0020}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
+/// Escapes special XML characters for text nodes.
+pub fn escape_xml_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !is_valid_xml_char(c) {
+            continue;
+        }
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Escapes special XML characters for attribute values.
+pub fn escape_xml_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if !is_valid_xml_char(c) {
+            continue;
+        }
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Options controlling HTML sanitization and XHTML generation.
+#[derive(Debug, Clone)]
+pub struct SanitizeOptions {
+    /// Language code applied to the XHTML root document.
+    pub language: String,
+    /// Maximum DOM depth allowed before dropping deeper nodes.
+    pub max_dom_depth: usize,
+}
+
+impl Default for SanitizeOptions {
+    fn default() -> Self {
+        Self {
+            language: "en".to_string(),
+            max_dom_depth: DEFAULT_DOM_DEPTH_CAP,
+        }
+    }
+}
+
+/// Result of sanitizing an HTML document into XHTML.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SanitizedDocument {
+    /// Extracted or synthesized chapter title.
+    pub title: String,
+    /// Complete, well-formed XHTML document ready for EPUB packaging.
+    pub xhtml: String,
+}
+
+/// Sanitizes an HTML document into a well-formed EPUB XHTML document.
+pub fn sanitize_html(
+    raw_html: &str,
+    file_stem: &str,
+    src_path: Option<&Path>,
+    options: &SanitizeOptions,
+    report: &mut Report,
+) -> SanitizedDocument {
+    let parsed = Html::parse_document(raw_html);
+
+    // Extract title and check for existing headings
+    let (title, has_heading) = extract_chapter_title(&parsed, file_stem);
+
+    // Find the body element (html5ever always guarantees a body node exists)
+    let body_ref = parsed.select(&SEL_BODY).next();
+
+    let mut body_buf = String::new();
+    let mut depth_cap_hit = false;
+
+    // Inject title heading if no heading was present in the original document
+    if !has_heading {
+        body_buf.push_str("<h1>");
+        body_buf.push_str(&escape_xml_text(&title));
+        body_buf.push_str("</h1>\n");
+    }
+
+    let mut walker = DomWalker {
+        max_depth: options.max_dom_depth,
+        depth_cap_hit: &mut depth_cap_hit,
+        report,
+        src_path,
+        pre_depth: 0,
+        last_was_space: false,
+        pending_hoisted_ids: Vec::new(),
+    };
+
+    if let Some(body) = body_ref {
+        walker.walk_children(&body, &mut body_buf);
+    }
+
+    if depth_cap_hit {
+        report.push_warning(Warning::with_path(
+            src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
+            WarningKind::DomDepthCapHit,
+            format!(
+                "DOM nesting depth cap ({}) exceeded; deeper content was truncated",
+                options.max_dom_depth
+            ),
+        ));
+    }
+
+    // Check if body was empty
+    let body_trimmed = body_buf.trim();
+    if body_trimmed.is_empty()
+        || (!has_heading && body_trimmed == format!("<h1>{}</h1>", escape_xml_text(&title)))
+    {
+        report.push_warning(Warning::with_path(
+            src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
+            WarningKind::EmptyChapterBody,
+            format!("Chapter '{title}' has an empty body after sanitization"),
+        ));
+        if body_trimmed.is_empty() {
+            body_buf.push_str("<h1>");
+            body_buf.push_str(&escape_xml_text(&title));
+            body_buf.push_str("</h1>\n");
+        }
+    }
+
+    let lang = &options.language;
+    let escaped_title = escape_xml_text(&title);
+    let xhtml = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+        <!DOCTYPE html>\n\
+        <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{lang}\" xml:lang=\"{lang}\">\n\
+        <head>\n  \
+          <meta charset=\"utf-8\" />\n  \
+          <title>{escaped_title}</title>\n  \
+          <link rel=\"stylesheet\" type=\"text/css\" href=\"../styles/main.css\" />\n\
+        </head>\n\
+        <body>\n{body_buf}\n\
+        </body>\n\
+        </html>\n"
+    );
+
+    SanitizedDocument { title, xhtml }
+}
+
+struct DomWalker<'a> {
+    max_depth: usize,
+    depth_cap_hit: &'a mut bool,
+    report: &'a mut Report,
+    src_path: Option<&'a Path>,
+    pre_depth: usize,
+    last_was_space: bool,
+    pending_hoisted_ids: Vec<String>,
+}
+
+enum StackAction<'a> {
+    Enter(ego_tree::NodeRef<'a, Node>, usize),
+    Leave(&'static str),
+}
+
+impl<'a> DomWalker<'a> {
+    fn walk_children(&mut self, parent: &ElementRef<'a>, out: &mut String) {
+        let mut stack: Vec<StackAction<'a>> = Vec::new();
+
+        // Push children in reverse order so they are processed in document order
+        for child in parent.children().collect::<Vec<_>>().into_iter().rev() {
+            stack.push(StackAction::Enter(child, 1));
+        }
+
+        while let Some(action) = stack.pop() {
+            match action {
+                StackAction::Leave(tag_name) => {
+                    if tag_name == "pre" && self.pre_depth > 0 {
+                        self.pre_depth -= 1;
+                    }
+                    out.push_str("</");
+                    out.push_str(tag_name);
+                    out.push('>');
+                    self.last_was_space = false;
+                }
+                StackAction::Enter(node, depth) => {
+                    if depth > self.max_depth {
+                        *self.depth_cap_hit = true;
+                        continue;
+                    }
+
+                    match node.value() {
+                        Node::Element(el) => {
+                            let mut tag_name = el.name();
+                            if tag_name.eq_ignore_ascii_case("strike") {
+                                tag_name = "s";
+                            }
+
+                            // 1. Dropped with contents
+                            if is_dropped_with_contents(tag_name) {
+                                continue;
+                            }
+
+                            // 2. Drop empty p, div, span
+                            if matches!(tag_name, "p" | "div" | "span")
+                                && !has_meaningful_content(&node)
+                            {
+                                continue;
+                            }
+
+                            // 3. Kept tags
+                            if is_kept_tag(tag_name) {
+                                let canonical_tag = get_canonical_tag(tag_name);
+                                if canonical_tag == "pre" {
+                                    self.pre_depth += 1;
+                                }
+
+                                out.push('<');
+                                out.push_str(canonical_tag);
+
+                                self.write_attributes(canonical_tag, el, out);
+
+                                if is_void_tag(canonical_tag) {
+                                    out.push_str(" />");
+                                    self.last_was_space = false;
+                                } else {
+                                    out.push('>');
+                                    self.last_was_space = false;
+                                    stack.push(StackAction::Leave(canonical_tag));
+
+                                    for child in
+                                        node.children().collect::<Vec<_>>().into_iter().rev()
+                                    {
+                                        stack.push(StackAction::Enter(child, depth + 1));
+                                    }
+                                }
+                            } else {
+                                // 4. Unknown tag: unwrap!
+                                if let Some(id_val) = el.attr("id") {
+                                    self.pending_hoisted_ids.push(id_val.to_string());
+                                }
+                                for child in node.children().collect::<Vec<_>>().into_iter().rev() {
+                                    stack.push(StackAction::Enter(child, depth));
+                                }
+                            }
+                        }
+                        Node::Text(t) => {
+                            self.append_text(&t.text, out);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn write_attributes(&mut self, tag: &str, el: &scraper::node::Element, out: &mut String) {
+        let mut attrs_to_write: Vec<(String, String)> = Vec::new();
+        let mut has_id = false;
+
+        for (name, val) in el.attrs() {
+            let name_lower = name.to_ascii_lowercase();
+            if is_allowed_attribute(tag, &name_lower) {
+                if name_lower == "id" {
+                    has_id = true;
+                }
+                if name_lower == "lang" {
+                    attrs_to_write.push(("lang".to_string(), val.to_string()));
+                    attrs_to_write.push(("xml:lang".to_string(), val.to_string()));
+                } else {
+                    attrs_to_write.push((name_lower, val.to_string()));
+                }
+            }
+        }
+
+        // Hoist id if element didn't have one and pending exists
+        if !has_id && !self.pending_hoisted_ids.is_empty() {
+            attrs_to_write.push(("id".to_string(), self.pending_hoisted_ids.remove(0)));
+        }
+
+        // Sort deterministically: keep id first for readability, then sort rest alphabetically
+        attrs_to_write.sort_by(|(k1, _), (k2, _)| {
+            if k1 == "id" {
+                std::cmp::Ordering::Less
+            } else if k2 == "id" {
+                std::cmp::Ordering::Greater
+            } else {
+                k1.cmp(k2)
+            }
+        });
+
+        // Deduplicate keys
+        attrs_to_write.dedup_by(|a, b| a.0 == b.0);
+
+        for (name, val) in attrs_to_write {
+            out.push(' ');
+            out.push_str(&name);
+            out.push_str("=\"");
+            out.push_str(&escape_xml_attr(&val));
+            out.push('"');
+        }
+
+        // Accessibility warning for img without alt
+        if tag == "img" && !el.attrs().any(|(n, _)| n.eq_ignore_ascii_case("alt")) {
+            self.report.push_warning(Warning::with_path(
+                self.src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
+                WarningKind::MissingAltText,
+                "Image tag is missing required 'alt' accessibility attribute".to_string(),
+            ));
+        }
+    }
+
+    fn append_text(&mut self, text: &str, out: &mut String) {
+        if self.pre_depth > 0 {
+            for c in text.chars() {
+                if !is_valid_xml_char(c) {
+                    continue;
+                }
+                match c {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '>' => out.push_str("&gt;"),
+                    other => out.push(other),
+                }
+            }
+            self.last_was_space = false;
+        } else {
+            for c in text.chars() {
+                if !is_valid_xml_char(c) {
+                    continue;
+                }
+                if c.is_whitespace() {
+                    if !self.last_was_space
+                        && !out.ends_with(|ch: char| ch == '>' || ch.is_whitespace())
+                    {
+                        out.push(' ');
+                        self.last_was_space = true;
+                    }
+                } else {
+                    match c {
+                        '&' => out.push_str("&amp;"),
+                        '<' => out.push_str("&lt;"),
+                        '>' => out.push_str("&gt;"),
+                        other => out.push(other),
+                    }
+                    self.last_was_space = false;
+                }
+            }
+        }
+    }
+}
+
+/// Checks if an element has meaningful visible content (not just whitespace or non-breaking spaces).
+fn has_meaningful_content(node: &ego_tree::NodeRef<Node>) -> bool {
+    for desc in node.descendants() {
+        match desc.value() {
+            Node::Text(t) => {
+                if t.chars().any(|c| !c.is_whitespace() && c != '\u{00A0}') {
+                    return true;
+                }
+            }
+            Node::Element(el) => {
+                let name = el.name();
+                if matches!(
+                    name,
+                    "img" | "br" | "hr" | "table" | "ul" | "ol" | "pre" | "blockquote" | "figure"
+                ) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+#[inline]
+fn is_dropped_with_contents(tag: &str) -> bool {
+    matches!(
+        tag,
+        "script"
+            | "style"
+            | "noscript"
+            | "iframe"
+            | "object"
+            | "embed"
+            | "form"
+            | "input"
+            | "button"
+            | "select"
+            | "textarea"
+            | "canvas"
+            | "audio"
+            | "video"
+            | "svg"
+            | "head"
+            | "title"
+            | "link"
+            | "meta"
+    )
+}
+
+#[inline]
+fn is_void_tag(tag: &str) -> bool {
+    matches!(tag, "br" | "hr" | "img")
+}
+
+#[inline]
+fn is_kept_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "p" | "div"
+            | "span"
+            | "br"
+            | "hr"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "em"
+            | "strong"
+            | "b"
+            | "i"
+            | "u"
+            | "s"
+            | "sub"
+            | "sup"
+            | "small"
+            | "blockquote"
+            | "pre"
+            | "code"
+            | "ul"
+            | "ol"
+            | "li"
+            | "dl"
+            | "dt"
+            | "dd"
+            | "a"
+            | "img"
+            | "table"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "th"
+            | "td"
+            | "caption"
+            | "figure"
+            | "figcaption"
+            | "ruby"
+            | "rt"
+            | "rp"
+    )
+}
+
+#[inline]
+fn get_canonical_tag(tag: &str) -> &'static str {
+    match tag {
+        "p" => "p",
+        "div" => "div",
+        "span" => "span",
+        "br" => "br",
+        "hr" => "hr",
+        "h1" => "h1",
+        "h2" => "h2",
+        "h3" => "h3",
+        "h4" => "h4",
+        "h5" => "h5",
+        "h6" => "h6",
+        "em" => "em",
+        "strong" => "strong",
+        "b" => "b",
+        "i" => "i",
+        "u" => "u",
+        "s" => "s",
+        "sub" => "sub",
+        "sup" => "sup",
+        "small" => "small",
+        "blockquote" => "blockquote",
+        "pre" => "pre",
+        "code" => "code",
+        "ul" => "ul",
+        "ol" => "ol",
+        "li" => "li",
+        "dl" => "dl",
+        "dt" => "dt",
+        "dd" => "dd",
+        "a" => "a",
+        "img" => "img",
+        "table" => "table",
+        "thead" => "thead",
+        "tbody" => "tbody",
+        "tfoot" => "tfoot",
+        "tr" => "tr",
+        "th" => "th",
+        "td" => "td",
+        "caption" => "caption",
+        "figure" => "figure",
+        "figcaption" => "figcaption",
+        "ruby" => "ruby",
+        "rt" => "rt",
+        "rp" => "rp",
+        _ => "div",
+    }
+}
+
+#[inline]
+fn is_allowed_attribute(tag: &str, attr: &str) -> bool {
+    // Global attributes
+    if matches!(attr, "id" | "lang" | "dir") {
+        return true;
+    }
+    match tag {
+        "a" => matches!(attr, "href" | "title"),
+        "img" => matches!(attr, "src" | "alt" | "title"),
+        "td" | "th" => matches!(attr, "colspan" | "rowspan"),
+        "ol" => matches!(attr, "start"),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sanitizer_allow_list() {
+        let input = r#"<div><p class="bad" style="color:red">Hello <script>alert(1);</script><b>world</b>!</p></div>"#;
+        let mut report = Report::new();
+        let doc = sanitize_html(
+            input,
+            "chapter1",
+            None,
+            &SanitizeOptions::default(),
+            &mut report,
+        );
+
+        assert!(doc.xhtml.contains("<p>Hello <b>world</b>!</p>"));
+        assert!(!doc.xhtml.contains("<script"));
+        assert!(!doc.xhtml.contains("alert(1)"));
+        assert!(!doc.xhtml.contains("class="));
+        assert!(!doc.xhtml.contains("color:red"));
+    }
+
+    #[test]
+    fn test_sanitizer_unwrap_unknown_and_hoist_id() {
+        let input = r#"<custom-widget id="widget-1"><span>Content inside</span></custom-widget>"#;
+        let mut report = Report::new();
+        let doc = sanitize_html(
+            input,
+            "chapter1",
+            None,
+            &SanitizeOptions::default(),
+            &mut report,
+        );
+
+        assert!(
+            doc.xhtml
+                .contains("<span id=\"widget-1\">Content inside</span>")
+        );
+    }
+
+    #[test]
+    fn test_sanitizer_heading_injection() {
+        let input = r#"<p>No headings at all</p>"#;
+        let mut report = Report::new();
+        let doc = sanitize_html(
+            input,
+            "01_intro",
+            None,
+            &SanitizeOptions::default(),
+            &mut report,
+        );
+
+        assert_eq!(doc.title, "intro");
+        assert!(doc.xhtml.contains("<h1>intro</h1>"));
+    }
+
+    #[test]
+    fn test_sanitizer_void_elements() {
+        let input = r#"<p>Line 1<br>Line 2<hr><img src="pic.png" alt="Pic"></p>"#;
+        let mut report = Report::new();
+        let doc = sanitize_html(input, "ch", None, &SanitizeOptions::default(), &mut report);
+
+        assert!(doc.xhtml.contains("<br />"));
+        assert!(doc.xhtml.contains("<hr />"));
+        assert!(doc.xhtml.contains("<img alt=\"Pic\" src=\"pic.png\" />"));
+    }
+}
