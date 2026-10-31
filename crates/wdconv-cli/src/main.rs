@@ -81,14 +81,33 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
 
     if args.dry_run {
         reporter.progress(&format!("Scanning {} ...", args.input_dir.display()));
-        let tree_preview = format!(
-            "Plan for '{}':\n└── {}\n(dry-run: no files written)",
-            title,
-            args.input_dir.display()
-        );
+        let (plan, report) =
+            wdconv::plan_dir_with_report(&args.input_dir, &options).map_err(|e| e.to_string())?;
+
         reporter
-            .print_tree(&tree_preview)
+            .print_tree(&plan.to_string())
             .map_err(|e| e.to_string())?;
+
+        if !args.quiet {
+            if args.verbose {
+                for w in &report.warnings {
+                    if let Some(ref path) = w.path {
+                        reporter.warn(&format!("{}: {}", path.display(), w.message));
+                    } else {
+                        reporter.warn(&w.message);
+                    }
+                }
+            }
+            let warn_text = if report.warnings.len() == 1 {
+                "1 warning".to_string()
+            } else {
+                format!("{} warnings", report.warnings.len())
+            };
+            reporter.progress(&format!(
+                "Planned {} chapters, {} sections ({warn_text})",
+                report.chapters, report.sections
+            ));
+        }
         return Ok(());
     }
 

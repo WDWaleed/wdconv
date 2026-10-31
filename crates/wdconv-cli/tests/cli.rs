@@ -1,6 +1,18 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
+use std::fs;
+use std::path::PathBuf;
 use tempfile::tempdir;
+
+fn fixture_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("fixtures")
+        .join(name)
+}
 
 #[test]
 fn test_help_flag() {
@@ -27,6 +39,8 @@ fn test_version_flag() {
 #[test]
 fn test_missing_title_gives_clear_error() {
     let temp = tempdir().unwrap();
+    fs::write(temp.path().join("ch1.html"), "<p>hello</p>").unwrap();
+
     let mut cmd = Command::cargo_bin("wdconv").unwrap();
     cmd.arg(temp.path())
         .arg("--author")
@@ -40,6 +54,8 @@ fn test_missing_title_gives_clear_error() {
 #[test]
 fn test_missing_author_gives_clear_error() {
     let temp = tempdir().unwrap();
+    fs::write(temp.path().join("ch1.html"), "<p>hello</p>").unwrap();
+
     let mut cmd = Command::cargo_bin("wdconv").unwrap();
     cmd.arg(temp.path())
         .arg("--title")
@@ -65,23 +81,6 @@ fn test_nonexistent_input_dir() {
 }
 
 #[test]
-fn test_valid_dry_run() {
-    let temp = tempdir().unwrap();
-    let mut cmd = Command::cargo_bin("wdconv").unwrap();
-    cmd.arg(temp.path())
-        .arg("--title")
-        .arg("My Book")
-        .arg("--author")
-        .arg("Jane Doe")
-        .arg("--dry-run")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Plan for 'My Book'"))
-        .stdout(predicate::str::contains("(dry-run: no files written)"))
-        .stderr(predicate::str::contains("Scanning"));
-}
-
-#[test]
 fn test_invalid_flag_exits_2() {
     let mut cmd = Command::cargo_bin("wdconv").unwrap();
     cmd.arg("--non-existent-flag")
@@ -89,4 +88,108 @@ fn test_invalid_flag_exits_2() {
         .failure()
         .code(2)
         .stderr(predicate::str::contains("unexpected argument"));
+}
+
+#[test]
+fn test_dry_run_flat_fixture() {
+    let fixture = fixture_path("flat");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--dry-run")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan for 'Flat Book':"))
+        .stdout(predicate::str::contains("├── ch 1 [text/0001_ch-1.xhtml]"))
+        .stdout(predicate::str::contains(
+            "└── ch 10 [text/0010_ch-10.xhtml]",
+        ))
+        .stderr(predicate::str::contains("Planned 10 chapters, 0 sections"));
+}
+
+#[test]
+fn test_dry_run_volumes_fixture() {
+    let fixture = fixture_path("volumes");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Two Volumes")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--dry-run")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan for 'Two Volumes':"))
+        .stdout(predicate::str::contains(
+            "vol 1 [text/0001_vol-1.xhtml] (section)",
+        ))
+        .stdout(predicate::str::contains(
+            "vol 2 [text/0004_vol-2.xhtml] (section)",
+        ))
+        .stderr(predicate::str::contains("Planned 3 chapters, 2 sections"));
+}
+
+#[test]
+fn test_dry_run_nested_fixture() {
+    let fixture = fixture_path("nested");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Nested Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--dry-run")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan for 'Nested Book':"))
+        .stdout(predicate::str::contains(
+            "preface [text/0001_preface.xhtml]",
+        ))
+        .stdout(predicate::str::contains(
+            "vol 1 [text/0002_vol-1.xhtml] (section)",
+        ))
+        .stdout(predicate::str::contains(
+            "arc 1 [text/0004_arc-1.xhtml] (section)",
+        ))
+        .stderr(predicate::str::contains("Planned 6 chapters, 4 sections"));
+}
+
+#[test]
+fn test_dry_run_mixed_fixture() {
+    let fixture = fixture_path("mixed");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Mixed Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--dry-run")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Plan for 'Mixed Book':"))
+        .stdout(predicate::str::contains(
+            "preface [text/0001_preface.xhtml]",
+        ))
+        .stdout(predicate::str::contains(
+            "afterword [text/0006_afterword.xhtml]",
+        ));
+}
+
+#[test]
+fn test_dry_run_too_deep_fixture_errors() {
+    let fixture = fixture_path("too_deep");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Too Deep")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("exceeded limit"));
 }

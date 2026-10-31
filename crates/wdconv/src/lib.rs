@@ -10,7 +10,7 @@
 //!
 //! 1. **Packager**: Programmatic packaging of a [`Book`] into a stream via [`write_epub`].
 //! 2. **Content pipeline**: Document parsing, sanitization, and asset extraction.
-//! 3. **Folder adapter**: Directory scanning, planning, and conversion via [`convert_dir`] or [`build_book`].
+//! 3. **Folder adapter**: Directory scanning, planning, and conversion via [`convert_dir`], [`build_book`], or [`plan_dir`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -18,7 +18,10 @@
 pub mod error;
 pub mod model;
 pub mod options;
+pub mod plan;
 pub mod report;
+pub mod scan;
+pub mod util;
 
 pub use error::Error;
 pub use model::{
@@ -26,7 +29,9 @@ pub use model::{
     SourceNode, TocEntry,
 };
 pub use options::{ConvertOptions, ConvertOptionsBuilder, Direction, SectionPages};
+pub use plan::{Plan, PlanEntry, create_plan};
 pub use report::{Report, Warning, WarningKind};
+pub use scan::{SourceTree, scan_dir};
 
 use std::io::{Seek, Write};
 use std::path::Path;
@@ -41,7 +46,7 @@ pub fn convert_dir(
     _output: impl AsRef<Path>,
     _options: &ConvertOptions,
 ) -> Result<Report, Error> {
-    // Pipeline implementation will be added in subsequent milestones.
+    // Pipeline implementation will be completed in M2/M3.
     Ok(Report::default())
 }
 
@@ -55,6 +60,32 @@ pub fn build_book(
     _options: &ConvertOptions,
 ) -> Result<(Book, Report), Error> {
     Ok((Book::default(), Report::default()))
+}
+
+/// Plans an EPUB conversion from an input folder, returning the planned structure and TOC.
+///
+/// # Errors
+///
+/// Returns [`Error`] if scanning or planning fails.
+pub fn plan_dir(input: impl AsRef<Path>, options: &ConvertOptions) -> Result<Plan, Error> {
+    let mut report = Report::new();
+    let tree = scan_dir(input, options, &mut report)?;
+    create_plan(&tree, options, &mut report)
+}
+
+/// Plans an EPUB conversion from an input folder, returning both the planned structure and diagnostic report.
+///
+/// # Errors
+///
+/// Returns [`Error`] if scanning or planning fails.
+pub fn plan_dir_with_report(
+    input: impl AsRef<Path>,
+    options: &ConvertOptions,
+) -> Result<(Plan, Report), Error> {
+    let mut report = Report::new();
+    let tree = scan_dir(input, options, &mut report)?;
+    let plan = create_plan(&tree, options, &mut report)?;
+    Ok((plan, report))
 }
 
 /// Packages a [`Book`] data structure into an EPUB written to `out`.

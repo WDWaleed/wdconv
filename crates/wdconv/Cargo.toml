@@ -13,6 +13,9 @@ categories = ["text-processing", "parser-implementations"]
 
 [dependencies]
 thiserror.workspace = true
+natord.workspace = true
+deunicode.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
