@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 pub mod convert;
+pub mod epub;
 pub mod error;
 pub mod model;
 pub mod options;
@@ -26,6 +27,7 @@ pub mod util;
 pub mod xhtml;
 
 pub use convert::ConvertedDoc;
+pub use epub::validate_book;
 pub use error::Error;
 pub use model::{
     Asset, AssetRef, Book, Chapter, ChapterId, ChapterKind, CustomMeta, EmbeddedAsset, Metadata,
@@ -97,8 +99,8 @@ pub fn plan_dir_with_report(
 /// # Errors
 ///
 /// Returns [`Error`] if book validation fails or if writing to the output stream fails.
-pub fn write_epub<W: Write + Seek>(_book: &Book, _out: W) -> Result<(), Error> {
-    Ok(())
+pub fn write_epub<W: Write + Seek>(book: &Book, out: W) -> Result<(), Error> {
+    epub::write_epub(book, out)
 }
 
 /// Returns the library version string.

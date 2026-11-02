@@ -1,0 +1,257 @@
+//! EPUB container packaging and OCF serialization.
+
+use std::collections::HashSet;
+use std::io::{Seek, Write};
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+use crate::error::Error;
+use crate::model::{Book, TocEntry};
+
+pub mod container;
+
+/// Validates an in-memory [`Book`] structure before packaging.
+///
+/// Ensures all publication invariants are satisfied:
+/// - Title and author names are non-empty
+/// - At least one chapter is present in the spine
+/// - Chapter paths are non-empty, relative, and unique
+/// - Asset paths are non-empty, relative, and unique
+/// - Asset media types are non-empty and well-formed
+/// - All TOC targets reference existing chapter indices
+pub fn validate_book(book: &Book) -> Result<(), Error> {
+    if book.metadata.title.trim().is_empty() {
+        return Err(Error::Validation("book title cannot be empty".to_string()));
+    }
+
+    if book.metadata.authors.is_empty() {
+        return Err(Error::Validation(
+            "at least one author must be specified".to_string(),
+        ));
+    }
+
+    for author in &book.metadata.authors {
+        if author.trim().is_empty() {
+            return Err(Error::Validation("author name cannot be empty".to_string()));
+        }
+    }
+
+    if book.chapters.is_empty() {
+        return Err(Error::Validation(
+            "book must contain at least one chapter in the spine".to_string(),
+        ));
+    }
+
+    let mut chapter_paths = HashSet::new();
+    for (idx, ch) in book.chapters.iter().enumerate() {
+        let trimmed_path = ch.path.trim();
+        if trimmed_path.is_empty() {
+            return Err(Error::Validation(format!(
+                "chapter {idx} has an empty path"
+            )));
+        }
+        if trimmed_path.starts_with('/')
+            || trimmed_path.starts_with('\\')
+            || trimmed_path.contains("..")
+        {
+            return Err(Error::Validation(format!(
+                "chapter path '{trimmed_path}' must be relative and cannot contain parent traversal"
+            )));
+        }
+        if !chapter_paths.insert(trimmed_path.to_string()) {
+            return Err(Error::Validation(format!(
+                "duplicate chapter path detected: '{trimmed_path}'"
+            )));
+        }
+    }
+
+    let mut asset_paths = HashSet::new();
+    for (idx, asset) in book.assets.iter().enumerate() {
+        let trimmed_path = asset.path.trim();
+        if trimmed_path.is_empty() {
+            return Err(Error::Validation(format!("asset {idx} has an empty path")));
+        }
+        if trimmed_path.starts_with('/')
+            || trimmed_path.starts_with('\\')
+            || trimmed_path.contains("..")
+        {
+            return Err(Error::Validation(format!(
+                "asset path '{trimmed_path}' must be relative and cannot contain parent traversal"
+            )));
+        }
+        if chapter_paths.contains(trimmed_path) {
+            return Err(Error::Validation(format!(
+                "asset path '{trimmed_path}' collides with an existing chapter path"
+            )));
+        }
+        if !asset_paths.insert(trimmed_path.to_string()) {
+            return Err(Error::Validation(format!(
+                "duplicate asset path detected: '{trimmed_path}'"
+            )));
+        }
+
+        let media_type = asset.media_type.trim();
+        if media_type.is_empty() || !media_type.contains('/') {
+            return Err(Error::Validation(format!(
+                "invalid media type '{media_type}' for asset '{trimmed_path}'"
+            )));
+        }
+    }
+
+    if book.toc.is_empty() {
+        return Err(Error::Validation(
+            "book table of contents cannot be empty".to_string(),
+        ));
+    }
+
+    for entry in &book.toc {
+        validate_toc_entry(entry, book.chapters.len())?;
+    }
+
+    Ok(())
+}
+
+fn validate_toc_entry(entry: &TocEntry, chapter_count: usize) -> Result<(), Error> {
+    if entry.target >= chapter_count {
+        return Err(Error::Validation(format!(
+            "TOC target chapter index {} is out of bounds (book has {} chapters)",
+            entry.target, chapter_count
+        )));
+    }
+
+    for child in &entry.children {
+        validate_toc_entry(child, chapter_count)?;
+    }
+
+    Ok(())
+}
+
+/// Constant mimetype entry content required by the EPUB OCF specification.
+pub const EPUB_MIMETYPE: &[u8] = b"application/epub+zip";
+
+/// Writes the standard `mimetype` and `META-INF/container.xml` entries into the ZIP writer.
+///
+/// Ensures that `mimetype` is uncompressed (Stored), contains no extra fields, and is the
+/// very first entry in the archive.
+pub fn write_ocf_container<W: Write + Seek>(
+    writer: &mut ZipWriter<W>,
+    zip_time: Option<zip::DateTime>,
+) -> Result<(), Error> {
+    // 1. mimetype: FIRST entry, stored (uncompressed), no extra field
+    let mut mimetype_options =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    if let Some(zt) = zip_time {
+        mimetype_options = mimetype_options.last_modified_time(zt);
+    }
+
+    writer
+        .start_file("mimetype", mimetype_options)
+        .map_err(|e| Error::Packaging(format!("failed to write mimetype entry: {e}")))?;
+    writer.write_all(EPUB_MIMETYPE)?;
+
+    // 2. META-INF/container.xml: deflated
+    let mut deflated_options =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if let Some(zt) = zip_time {
+        deflated_options = deflated_options.last_modified_time(zt);
+    }
+
+    writer
+        .start_file("META-INF/container.xml", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write container.xml entry: {e}")))?;
+    writer.write_all(container::CONTAINER_XML.as_bytes())?;
+
+    Ok(())
+}
+
+/// Packages a validated [`Book`] structure into an EPUB archive written to `out`.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if the book structure is invalid.
+/// Returns [`Error::Packaging`] or [`Error::Io`] if writing or compression fails.
+pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error> {
+    validate_book(book)?;
+
+    let mut writer = ZipWriter::new(&mut out);
+    write_ocf_container(&mut writer, None)?;
+    writer
+        .finish()
+        .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Chapter, ChapterKind, Metadata, TocEntry};
+    use std::io::Cursor;
+    use zip::ZipArchive;
+
+    #[test]
+    fn test_validate_book_catches_invalid_target() {
+        let mut book = Book::new(Metadata::new("Title", vec!["Author".into()], "en"));
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Ch 1".into(),
+            path: "text/ch1.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+        book.toc.push(TocEntry::new("Invalid", 99));
+
+        let err = validate_book(&book).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)));
+        assert!(err.to_string().contains("out of bounds"));
+    }
+
+    #[test]
+    fn test_validate_book_catches_duplicate_paths() {
+        let mut book = Book::new(Metadata::new("Title", vec!["Author".into()], "en"));
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Ch 1".into(),
+            path: "text/ch1.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+        book.chapters.push(Chapter {
+            id: 1,
+            kind: ChapterKind::Content,
+            title: "Ch 2".into(),
+            path: "text/ch1.xhtml".into(), // Duplicate!
+            xhtml: "<html/>".into(),
+        });
+        book.toc.push(TocEntry::new("Ch 1", 0));
+
+        let err = validate_book(&book).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)));
+        assert!(err.to_string().contains("duplicate chapter path"));
+    }
+
+    #[test]
+    fn test_mimetype_is_first_and_stored() {
+        let mut buffer = Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut buffer);
+            write_ocf_container(&mut writer, None).unwrap();
+            writer.finish().unwrap();
+        }
+
+        let mut archive = ZipArchive::new(buffer).unwrap();
+        assert_eq!(archive.len(), 2);
+
+        {
+            let first = archive.by_index(0).unwrap();
+            assert_eq!(first.name(), "mimetype");
+            assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+            assert_eq!(first.extra_data().map(|d| d.len()).unwrap_or(0), 0);
+        }
+
+        {
+            let second = archive.by_index(1).unwrap();
+            assert_eq!(second.name(), "META-INF/container.xml");
+            assert_eq!(second.compression(), zip::CompressionMethod::Deflated);
+        }
+    }
+}
