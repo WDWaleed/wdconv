@@ -71,7 +71,8 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .authors(args.authors)
         .language(args.language)
         .section_pages(args.section_pages.into())
-        .max_depth(args.max_depth);
+        .max_depth(args.max_depth)
+        .overwrite(args.force);
 
     if let Some(m) = modified {
         builder = builder.modified(m);

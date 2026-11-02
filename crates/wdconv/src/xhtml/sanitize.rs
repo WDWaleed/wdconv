@@ -63,6 +63,8 @@ pub struct SanitizeOptions {
     pub language: String,
     /// Maximum DOM depth allowed before dropping deeper nodes.
     pub max_dom_depth: usize,
+    /// Whether right-to-left text progression direction is enabled.
+    pub is_rtl: bool,
 }
 
 impl Default for SanitizeOptions {
@@ -70,6 +72,7 @@ impl Default for SanitizeOptions {
         Self {
             language: "en".to_string(),
             max_dom_depth: DEFAULT_DOM_DEPTH_CAP,
+            is_rtl: false,
         }
     }
 }
@@ -153,10 +156,11 @@ pub fn sanitize_html(
 
     let lang = &options.language;
     let escaped_title = escape_xml_text(&title);
+    let dir_attr = if options.is_rtl { " dir=\"rtl\"" } else { "" };
     let xhtml = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
         <!DOCTYPE html>\n\
-        <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{lang}\" xml:lang=\"{lang}\">\n\
+        <html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{lang}\" xml:lang=\"{lang}\"{dir_attr}>\n\
         <head>\n  \
           <meta charset=\"utf-8\" />\n  \
           <title>{escaped_title}</title>\n  \

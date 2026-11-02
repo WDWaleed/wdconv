@@ -41,6 +41,8 @@ pub struct ConvertOptions {
     pub section_pages: SectionPages,
     /// Safety cap on directory recursion depth.
     pub max_depth: usize,
+    /// Whether to allow overwriting an existing output file.
+    pub overwrite: bool,
     /// Reading progression direction.
     pub direction: Direction,
     /// Modification timestamp for `dcterms:modified` and reproducible ZIP entry dates.
@@ -86,6 +88,7 @@ pub struct ConvertOptionsBuilder {
     language: Option<String>,
     section_pages: Option<SectionPages>,
     max_depth: Option<usize>,
+    overwrite: Option<bool>,
     direction: Option<Direction>,
     modified: Option<SystemTime>,
     identifier: Option<String>,
@@ -130,6 +133,12 @@ impl ConvertOptionsBuilder {
     /// Sets the maximum directory recursion depth.
     pub fn max_depth(mut self, depth: usize) -> Self {
         self.max_depth = Some(depth);
+        self
+    }
+
+    /// Sets whether to overwrite existing output files.
+    pub fn overwrite(mut self, overwrite: bool) -> Self {
+        self.overwrite = Some(overwrite);
         self
     }
 
@@ -250,6 +259,7 @@ impl ConvertOptionsBuilder {
             language: trimmed_lang.to_string(),
             section_pages: self.section_pages.unwrap_or_default(),
             max_depth,
+            overwrite: self.overwrite.unwrap_or(false),
             direction: self.direction.unwrap_or_default(),
             modified: self.modified,
             identifier: self.identifier.map(|s| s.trim().to_string()),

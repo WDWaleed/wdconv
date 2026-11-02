@@ -45,28 +45,178 @@ use std::path::Path;
 
 /// Compiles an input directory of documents into an EPUB file at the specified output path.
 ///
+/// Writes atomically to a temporary file in the destination directory and renames upon success.
+/// Missing parent directories are created automatically.
+///
 /// # Errors
 ///
 /// Returns [`Error`] if directory scanning, document conversion, or EPUB packaging fails.
 pub fn convert_dir(
-    _input: impl AsRef<Path>,
-    _output: impl AsRef<Path>,
-    _options: &ConvertOptions,
+    input: impl AsRef<Path>,
+    output: impl AsRef<Path>,
+    options: &ConvertOptions,
 ) -> Result<Report, Error> {
-    // Pipeline implementation will be completed in M2/M3.
-    Ok(Report::default())
+    let output_path = output.as_ref();
+
+    if output_path.exists() && !options.overwrite {
+        return Err(Error::Packaging(format!(
+            "output file already exists: {} (pass --force to overwrite)",
+            output_path.display()
+        )));
+    }
+
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let (book, report) = build_book(input, options)?;
+
+    let parent_dir = output_path.parent().unwrap_or_else(|| Path::new("."));
+    let mut temp_file = tempfile::Builder::new()
+        .prefix(".wdconv-tmp-")
+        .tempfile_in(parent_dir)?;
+
+    write_epub(&book, &mut temp_file)?;
+
+    if output_path.exists() && options.overwrite {
+        let _ = std::fs::remove_file(output_path);
+    }
+
+    temp_file
+        .persist(output_path)
+        .map_err(|e| Error::Packaging(format!("failed to finalize output file: {}", e.error)))?;
+
+    Ok(report)
 }
 
 /// Builds an in-memory [`Book`] representation from an input folder without packaging.
+///
+/// Converts all discovered source files, executes the XHTML sanitization pipeline,
+/// derives headings, and constructs the hierarchical Table of Contents.
 ///
 /// # Errors
 ///
 /// Returns [`Error`] if scanning or document conversion fails.
 pub fn build_book(
-    _input: impl AsRef<Path>,
-    _options: &ConvertOptions,
+    input: impl AsRef<Path>,
+    options: &ConvertOptions,
 ) -> Result<(Book, Report), Error> {
-    Ok((Book::default(), Report::default()))
+    let mut report = Report::new();
+    let tree = scan_dir(&input, options, &mut report)?;
+    let plan = create_plan(&tree, options, &mut report)?;
+
+    let is_rtl = epub::opf::resolve_is_rtl(options.direction, &options.language);
+    let registry = convert::ConverterRegistry::with_defaults();
+
+    let mut chapters = Vec::with_capacity(plan.entries.len());
+
+    for entry in &plan.entries {
+        match entry.kind {
+            ChapterKind::SectionPage { depth } => {
+                let xhtml = epub::template::render_section_page(
+                    &entry.title,
+                    depth,
+                    &options.language,
+                    is_rtl,
+                );
+                chapters.push(Chapter {
+                    id: entry.id,
+                    kind: entry.kind,
+                    title: entry.title.clone(),
+                    path: entry.epub_path.clone(),
+                    xhtml,
+                });
+            }
+            ChapterKind::Content => {
+                let source_path = entry.source_path.as_ref().ok_or_else(|| {
+                    Error::Conversion(format!("missing source path for entry '{}'", entry.title))
+                })?;
+
+                let ext = source_path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+
+                let converter = registry.get(&ext).ok_or_else(|| {
+                    Error::Conversion(format!(
+                        "unsupported file format '.{ext}' for path: {}",
+                        source_path.display()
+                    ))
+                })?;
+
+                let rel_path = entry
+                    .rel_source_path
+                    .clone()
+                    .unwrap_or_else(|| source_path.clone());
+
+                let src_file = SourceFile::new(source_path.clone(), rel_path.clone(), ext);
+                let mut ctx = convert::Context::new(&mut report);
+                let converted_doc = converter.to_html(&src_file, &mut ctx)?;
+
+                let stem = source_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+
+                let sanitize_opts = SanitizeOptions {
+                    language: options.language.clone(),
+                    max_dom_depth: options.max_dom_depth,
+                    is_rtl,
+                };
+
+                let sanitized = sanitize_html(
+                    &converted_doc.html,
+                    stem,
+                    Some(&rel_path),
+                    &sanitize_opts,
+                    &mut report,
+                );
+
+                chapters.push(Chapter {
+                    id: entry.id,
+                    kind: entry.kind,
+                    title: sanitized.title,
+                    path: entry.epub_path.clone(),
+                    xhtml: sanitized.xhtml,
+                });
+            }
+        }
+    }
+
+    let mut toc = plan.toc;
+    update_toc_titles(&mut toc, &chapters);
+
+    let mut metadata = Metadata::new(
+        options.title.clone(),
+        options.authors.clone(),
+        options.language.clone(),
+    );
+    metadata.modified = options.modified;
+    metadata.direction = Some(options.direction);
+    metadata.identifier = options.identifier.clone();
+
+    let book = Book {
+        metadata,
+        chapters,
+        toc,
+        assets: Vec::new(),
+    };
+
+    Ok((book, report))
+}
+
+fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
+    for entry in entries {
+        if let Some(ch) = chapters.get(entry.target) {
+            if matches!(ch.kind, ChapterKind::Content) {
+                entry.title = ch.title.clone();
+            }
+        }
+        update_toc_titles(&mut entry.children, chapters);
+    }
 }
 
 /// Plans an EPUB conversion from an input folder, returning the planned structure and TOC.

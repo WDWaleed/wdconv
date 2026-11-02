@@ -225,6 +225,7 @@ fn test_dom_depth_cap_guard() {
     let options = SanitizeOptions {
         language: "en".to_string(),
         max_dom_depth: 50,
+        ..Default::default()
     };
     let doc = sanitize_html(
         &deep_html,
