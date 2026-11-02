@@ -8,6 +8,7 @@ use crate::error::Error;
 use crate::model::{Book, TocEntry};
 
 pub mod container;
+pub mod nav;
 pub mod opf;
 
 /// Validates an in-memory [`Book`] structure before packaging.
@@ -220,6 +221,21 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
         .map_err(|e| Error::Packaging(format!("failed to write content.opf entry: {e}")))?;
     writer.write_all(opf_xml.as_bytes())?;
 
+    // Write OEBPS/nav.xhtml
+    let is_rtl = opf::resolve_is_rtl(direction, &book.metadata.language);
+    let nav_xhtml = nav::generate_nav_xhtml(book, is_rtl)?;
+    writer
+        .start_file("OEBPS/nav.xhtml", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write nav.xhtml entry: {e}")))?;
+    writer.write_all(nav_xhtml.as_bytes())?;
+
+    // Write OEBPS/toc.ncx
+    let toc_ncx = nav::generate_toc_ncx(book, &identifier)?;
+    writer
+        .start_file("OEBPS/toc.ncx", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write toc.ncx entry: {e}")))?;
+    writer.write_all(toc_ncx.as_bytes())?;
+
     writer
         .finish()
         .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
@@ -318,12 +334,17 @@ mod tests {
         write_epub(&book, &mut buffer).unwrap();
 
         let mut archive = ZipArchive::new(buffer).unwrap();
-        let mut opf_file = archive.by_name("OEBPS/content.opf").unwrap();
-        let mut opf_content = String::new();
-        std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
+        {
+            let mut opf_file = archive.by_name("OEBPS/content.opf").unwrap();
+            let mut opf_content = String::new();
+            std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
 
-        assert!(opf_content.contains("<dc:title>OPF Test</dc:title>"));
-        assert!(opf_content.contains("11111111-2222-3333-4444-555555555555"));
-        assert!(opf_content.contains(r#"<item id="ch0001" href="text/0001_intro.xhtml""#));
+            assert!(opf_content.contains("<dc:title>OPF Test</dc:title>"));
+            assert!(opf_content.contains("11111111-2222-3333-4444-555555555555"));
+            assert!(opf_content.contains(r#"<item id="ch0001" href="text/0001_intro.xhtml""#));
+        }
+
+        assert!(archive.by_name("OEBPS/nav.xhtml").is_ok());
+        assert!(archive.by_name("OEBPS/toc.ncx").is_ok());
     }
 }
