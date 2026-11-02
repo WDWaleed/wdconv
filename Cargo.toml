@@ -31,6 +31,5 @@ quick-xml = "0.37"
 proptest = "1.5"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 uuid = { version = "1.10", features = ["v4", "v5"] }
-time = { version = "0.3", default-features = false, features = ["formatting", "std"] }
 
 
