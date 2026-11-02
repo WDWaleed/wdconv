@@ -193,3 +193,63 @@ fn test_dry_run_too_deep_fixture_errors() {
         .code(1)
         .stderr(predicate::str::contains("exceeded limit"));
 }
+
+#[test]
+fn test_cli_convert_fixture_flat() {
+    let fixture = fixture_path("flat");
+    let temp = tempdir().unwrap();
+    let out = temp.path().join("flat_cli.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"))
+        .stderr(predicate::str::contains("10 chapters"));
+
+    assert!(out.exists());
+    assert!(fs::metadata(&out).unwrap().len() > 100);
+}
+
+#[test]
+fn test_cli_convert_overwrite_flag() {
+    let fixture = fixture_path("flat");
+    let temp = tempdir().unwrap();
+    let out = temp.path().join("force_test.epub");
+
+    fs::write(&out, b"dummy").unwrap();
+
+    // Without --force, it should fail
+    let mut cmd1 = Command::cargo_bin("wdconv").unwrap();
+    cmd1.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("already exists"));
+
+    // With --force, it should succeed
+    let mut cmd2 = Command::cargo_bin("wdconv").unwrap();
+    cmd2.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-o")
+        .arg(&out)
+        .arg("--force")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+}

@@ -81,14 +81,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
 
-      - name: EPUBCheck placeholder check
-        run: echo "EPUBCheck will run against generated fixture EPUBs starting in M3"
+      - name: Download and set up EPUBCheck 5.1.0
+        run: |
+          curl -sSL -o epubcheck-5.1.0.zip https://github.com/w3c/epubcheck/releases/download/v5.1.0/epubcheck-5.1.0.zip
+          unzip -q epubcheck-5.1.0.zip
+
+      - name: Build fixture EPUB publications
+        run: |
+          cargo run --bin wdconv -- fixtures/flat -t "Flat Book" -a "Author" -o flat.epub
+          cargo run --bin wdconv -- fixtures/volumes -t "Volumes Book" -a "Author" -o volumes.epub
+          cargo run --bin wdconv -- fixtures/nested -t "Nested Book" -a "Author" -o nested.epub
+          cargo run --bin wdconv -- fixtures/mixed -t "Mixed Book" -a "Author" -o mixed.epub
+
+      - name: Validate EPUB publications with EPUBCheck
+        run: |
+          java -jar epubcheck-5.1.0/epubcheck.jar flat.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar volumes.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar nested.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar mixed.epub
 
   audit:
     name: Security Audit
