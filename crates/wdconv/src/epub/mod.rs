@@ -8,6 +8,7 @@ use crate::error::Error;
 use crate::model::{Book, TocEntry};
 
 pub mod container;
+pub mod opf;
 
 /// Validates an in-memory [`Book`] structure before packaging.
 ///
@@ -163,6 +164,25 @@ pub fn write_ocf_container<W: Write + Seek>(
     Ok(())
 }
 
+/// Converts a standard [`std::time::SystemTime`] to [`zip::DateTime`].
+#[must_use]
+pub fn system_time_to_zip_datetime(time: std::time::SystemTime) -> Option<zip::DateTime> {
+    let dt = time::OffsetDateTime::from(time);
+    let year = dt.year();
+    if !(1980..=2107).contains(&year) {
+        return None;
+    }
+    zip::DateTime::from_date_and_time(
+        year as u16,
+        dt.month() as u8,
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second(),
+    )
+    .ok()
+}
+
 /// Packages a validated [`Book`] structure into an EPUB archive written to `out`.
 ///
 /// # Errors
@@ -172,8 +192,34 @@ pub fn write_ocf_container<W: Write + Seek>(
 pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error> {
     validate_book(book)?;
 
+    let modified_time = book
+        .metadata
+        .modified
+        .unwrap_or_else(std::time::SystemTime::now);
+    let zip_time = system_time_to_zip_datetime(modified_time);
+    let direction = book
+        .metadata
+        .direction
+        .unwrap_or(crate::options::Direction::Auto);
+
+    let identifier = opf::resolve_identifier(book, None);
+
     let mut writer = ZipWriter::new(&mut out);
-    write_ocf_container(&mut writer, None)?;
+    write_ocf_container(&mut writer, zip_time)?;
+
+    // Write OEBPS/content.opf
+    let opf_xml = opf::generate_opf(book, &identifier, modified_time, direction)?;
+    let mut deflated_options =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if let Some(zt) = zip_time {
+        deflated_options = deflated_options.last_modified_time(zt);
+    }
+
+    writer
+        .start_file("OEBPS/content.opf", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write content.opf entry: {e}")))?;
+    writer.write_all(opf_xml.as_bytes())?;
+
     writer
         .finish()
         .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
@@ -253,5 +299,31 @@ mod tests {
             assert_eq!(second.name(), "META-INF/container.xml");
             assert_eq!(second.compression(), zip::CompressionMethod::Deflated);
         }
+    }
+
+    #[test]
+    fn test_write_epub_creates_opf_entry() {
+        let mut book = Book::new(Metadata::new("OPF Test", vec!["Author".into()], "en"));
+        book.metadata.identifier = Some("urn:uuid:11111111-2222-3333-4444-555555555555".into());
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Intro".into(),
+            path: "text/0001_intro.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+        book.toc.push(TocEntry::new("Intro", 0));
+
+        let mut buffer = Cursor::new(Vec::new());
+        write_epub(&book, &mut buffer).unwrap();
+
+        let mut archive = ZipArchive::new(buffer).unwrap();
+        let mut opf_file = archive.by_name("OEBPS/content.opf").unwrap();
+        let mut opf_content = String::new();
+        std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
+
+        assert!(opf_content.contains("<dc:title>OPF Test</dc:title>"));
+        assert!(opf_content.contains("11111111-2222-3333-4444-555555555555"));
+        assert!(opf_content.contains(r#"<item id="ch0001" href="text/0001_intro.xhtml""#));
     }
 }

@@ -25,6 +25,10 @@ pub struct Metadata {
     pub date: Option<String>,
     /// Legal copyright / rights notice.
     pub rights: Option<String>,
+    /// Optional modification timestamp for `dcterms:modified` and reproducible builds.
+    pub modified: Option<std::time::SystemTime>,
+    /// Optional reading direction progression.
+    pub direction: Option<crate::options::Direction>,
     /// Reference to a cover asset stored in `Book::assets`.
     pub cover: Option<AssetRef>,
     /// Additional custom Dublin Core or EPUB metadata properties.
