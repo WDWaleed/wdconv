@@ -27,6 +27,7 @@ pub mod util;
 pub mod xhtml;
 
 pub use convert::ConvertedDoc;
+pub use epub::template::{DEFAULT_CSS, render_chapter_document, render_section_page};
 pub use epub::validate_book;
 pub use error::Error;
 pub use model::{

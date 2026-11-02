@@ -10,6 +10,7 @@ use crate::model::{Book, TocEntry};
 pub mod container;
 pub mod nav;
 pub mod opf;
+pub mod template;
 
 /// Validates an in-memory [`Book`] structure before packaging.
 ///
@@ -236,6 +237,34 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
         .map_err(|e| Error::Packaging(format!("failed to write toc.ncx entry: {e}")))?;
     writer.write_all(toc_ncx.as_bytes())?;
 
+    // Write OEBPS/styles/main.css
+    writer
+        .start_file("OEBPS/styles/main.css", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write main.css entry: {e}")))?;
+    writer.write_all(template::DEFAULT_CSS.as_bytes())?;
+
+    // Write all chapter documents
+    for ch in &book.chapters {
+        let zip_path = format!("OEBPS/{}", ch.path);
+        writer
+            .start_file(&zip_path, deflated_options)
+            .map_err(|e| {
+                Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}"))
+            })?;
+        writer.write_all(ch.xhtml.as_bytes())?;
+    }
+
+    // Write all assets
+    for asset in &book.assets {
+        let zip_path = format!("OEBPS/{}", asset.path);
+        writer
+            .start_file(&zip_path, deflated_options)
+            .map_err(|e| {
+                Error::Packaging(format!("failed to write asset entry '{zip_path}': {e}"))
+            })?;
+        writer.write_all(&asset.bytes)?;
+    }
+
     writer
         .finish()
         .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
@@ -346,5 +375,7 @@ mod tests {
 
         assert!(archive.by_name("OEBPS/nav.xhtml").is_ok());
         assert!(archive.by_name("OEBPS/toc.ncx").is_ok());
+        assert!(archive.by_name("OEBPS/styles/main.css").is_ok());
+        assert!(archive.by_name("OEBPS/text/0001_intro.xhtml").is_ok());
     }
 }
