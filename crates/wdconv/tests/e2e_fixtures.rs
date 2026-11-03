@@ -281,3 +281,124 @@ fn test_overwrite_protection() {
     let report = convert_dir(fixture_path("flat"), &out, &force_opts).unwrap();
     assert_eq!(report.chapters, 10);
 }
+
+#[test]
+fn test_fixture_images_conversion() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("images.epub");
+
+    let opts = test_options("Images Book");
+    let report = convert_dir(fixture_path("images"), &out, &opts).expect("convert images fixture");
+
+    assert_eq!(report.chapters, 2);
+    // rust_logo.png and photo.jpg stored; logo_copy.png deduplicated!
+    assert_eq!(report.assets, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.kind == wdconv::WarningKind::MissingAsset)
+    );
+
+    verify_epub_archive(&out);
+
+    // Inspect archive contents
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    let mut ch1_content = String::new();
+    archive
+        .by_name("OEBPS/text/0001_ch-1.xhtml")
+        .expect("ch1 exists")
+        .read_to_string(&mut ch1_content)
+        .unwrap();
+
+    let mut ch2_content = String::new();
+    archive
+        .by_name("OEBPS/text/0002_ch-2.xhtml")
+        .expect("ch2 exists")
+        .read_to_string(&mut ch2_content)
+        .unwrap();
+
+    // Verify rewritten image sources in chapter 1
+    assert!(ch1_content.contains("src=\"../images/"));
+    assert!(ch1_content.contains("alt=\"Rust Logo\""));
+    assert!(ch1_content.contains("alt=\"A photo\""));
+
+    // Verify deduplication in chapter 2: both rust_logo and logo_copy point to identical hash path
+    assert!(ch2_content.contains("alt=\"Rust Logo Again\""));
+    assert!(ch2_content.contains("alt=\"Duplicate Logo\""));
+
+    // Extract the hash path used for Rust Logo
+    let logo_src_start = ch1_content.find("src=\"../images/").unwrap();
+    let logo_src = &ch1_content[logo_src_start..logo_src_start + 35];
+    // Both logo occurrences in ch2 must point to the same deduplicated hash path
+    assert!(ch2_content.contains(logo_src));
+
+    // Missing image was replaced by alt text and has no img tag
+    assert!(!ch2_content.contains("nonexistent.png"));
+    assert!(ch2_content.contains("Missing Drawing"));
+}
+
+#[test]
+fn test_fixture_broken_links_conversion() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("broken_links.epub");
+
+    let opts = test_options("Broken Links Book");
+    let report = convert_dir(fixture_path("broken_links"), &out, &opts)
+        .expect("convert broken_links fixture");
+
+    assert_eq!(report.chapters, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.kind == wdconv::WarningKind::BrokenInternalLink)
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.kind == wdconv::WarningKind::DisallowedScheme)
+    );
+
+    verify_epub_archive(&out);
+
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    let mut ch1_content = String::new();
+    archive
+        .by_name("OEBPS/text/0001_ch-1.xhtml")
+        .expect("ch1 exists")
+        .read_to_string(&mut ch1_content)
+        .unwrap();
+
+    // Valid cross-chapter link rewritten to chapter 2 filename
+    assert!(ch1_content.contains("href=\"0002_ch-2.xhtml#anchor-one\""));
+    assert!(ch1_content.contains("valid cross-chapter link"));
+
+    // Fragment link preserved
+    assert!(ch1_content.contains("href=\"#local\""));
+
+    // External link preserved
+    assert!(ch1_content.contains("href=\"https://example.com/docs\""));
+
+    // Broken and disallowed links unwrapped: text preserved, dangerous hrefs removed
+    assert!(!ch1_content.contains("missing_file.html"));
+    assert!(ch1_content.contains("broken link to nowhere"));
+
+    assert!(!ch1_content.contains("outside.html"));
+    assert!(ch1_content.contains("escaping root link"));
+
+    assert!(!ch1_content.contains("javascript:"));
+    assert!(!ch1_content.contains("alert("));
+    assert!(ch1_content.contains("malicious javascript link"));
+
+    assert!(!ch1_content.contains("data:text/html"));
+    assert!(ch1_content.contains("data URI link"));
+
+    assert!(!ch1_content.contains("document.pdf"));
+    assert!(ch1_content.contains("non-HTML resource link"));
+}

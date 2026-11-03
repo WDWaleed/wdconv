@@ -108,6 +108,8 @@ jobs:
           cargo run --bin wdconv -- fixtures/volumes -t "Volumes Book" -a "Author" -o volumes.epub
           cargo run --bin wdconv -- fixtures/nested -t "Nested Book" -a "Author" -o nested.epub
           cargo run --bin wdconv -- fixtures/mixed -t "Mixed Book" -a "Author" -o mixed.epub
+          cargo run --bin wdconv -- fixtures/images -t "Images Book" -a "Author" -o images.epub
+          cargo run --bin wdconv -- fixtures/broken_links -t "Broken Links Book" -a "Author" -o broken_links.epub
 
       - name: Validate EPUB publications with EPUBCheck
         run: |
@@ -115,6 +117,8 @@ jobs:
           java -jar epubcheck-5.1.0/epubcheck.jar volumes.epub
           java -jar epubcheck-5.1.0/epubcheck.jar nested.epub
           java -jar epubcheck-5.1.0/epubcheck.jar mixed.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar images.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar broken_links.epub
 
   audit:
     name: Security Audit

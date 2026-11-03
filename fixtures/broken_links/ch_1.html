@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head><title>Links</title></head>
+<body>
+  <h1>Links</h1>
+  <p>Here is a <a href="ch_2.html#anchor-one">valid cross-chapter link</a>.</p>
+  <p>Here is a <a href="missing_file.html">broken link to nowhere</a>.</p>
+  <p>Here is an <a href="../../outside.html">escaping root link</a>.</p>
+  <p>Here is a <a href="javascript:alert('xss')">malicious javascript link</a>.</p>
+  <p>Here is a <a href="data:text/html,bad">data URI link</a>.</p>
+  <p>Here is a <a href="document.pdf">non-HTML resource link</a>.</p>
+  <p>Here is an <a href="https://example.com/docs">external link</a>.</p>
+  <p>Here is an in-page <a href="#local">fragment link</a>.</p>
+  <h2 id="local">Local Section</h2>
+</body>
+</html>
