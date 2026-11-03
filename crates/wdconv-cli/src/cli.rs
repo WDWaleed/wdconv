@@ -39,6 +39,10 @@ pub struct Cli {
     )]
     pub language: String,
 
+    /// Reading progression direction
+    #[arg(long = "direction", value_enum, default_value = "auto")]
+    pub direction: CliDirection,
+
     /// Generate a divider page for every folder/section
     #[arg(long = "section-pages", value_enum, default_value = "all")]
     pub section_pages: CliSectionPages,
@@ -103,6 +107,28 @@ impl From<CliSectionPages> for wdconv::SectionPages {
         match c {
             CliSectionPages::All => wdconv::SectionPages::All,
             CliSectionPages::None => wdconv::SectionPages::None,
+        }
+    }
+}
+
+/// CLI argument choice for reading progression direction.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CliDirection {
+    /// Infer progression direction automatically from the primary language subtag
+    #[default]
+    Auto,
+    /// Left-to-right progression
+    Ltr,
+    /// Right-to-left progression
+    Rtl,
+}
+
+impl From<CliDirection> for wdconv::Direction {
+    fn from(c: CliDirection) -> Self {
+        match c {
+            CliDirection::Auto => wdconv::Direction::Auto,
+            CliDirection::Ltr => wdconv::Direction::Ltr,
+            CliDirection::Rtl => wdconv::Direction::Rtl,
         }
     }
 }

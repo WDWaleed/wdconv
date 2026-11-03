@@ -58,11 +58,48 @@ pub fn format_utc_timestamp(time: SystemTime) -> String {
 /// Determines whether a BCP 47 language code is inherently right-to-left.
 #[must_use]
 pub fn is_rtl_language(lang: &str) -> bool {
-    let primary = lang.split('-').next().unwrap_or(lang).to_ascii_lowercase();
-    matches!(
+    let trimmed = lang.trim();
+    let primary = trimmed
+        .split('-')
+        .next()
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    let is_rtl_primary = matches!(
         primary.as_str(),
-        "ar" | "he" | "fa" | "ur" | "ps" | "yi" | "syc" | "arc" | "sd" | "ug"
-    )
+        "ar"   // Arabic
+        | "he" // Hebrew
+        | "iw" // Hebrew (legacy ISO 639-1 code)
+        | "fa" // Persian (Farsi)
+        | "ur" // Urdu
+        | "ps" // Pashto
+        | "yi" // Yiddish
+        | "ji" // Yiddish (legacy ISO 639-1 code)
+        | "ug" // Uyghur
+        | "sd" // Sindhi
+        | "ckb" // Central Kurdish (Sorani)
+        | "syc" // Classical Syriac
+        | "syr" // Syriac
+        | "arc" // Aramaic
+        | "dv" // Divehi / Maldivian
+        | "khw" // Khowar
+        | "ks" // Kashmiri
+    );
+    if is_rtl_primary {
+        return true;
+    }
+
+    // Check for explicit script subtags indicating RTL script (Arab, Hebr, Thaa, Syrc)
+    for subtag in trimmed.split('-').skip(1) {
+        if subtag.eq_ignore_ascii_case("arab")
+            || subtag.eq_ignore_ascii_case("hebr")
+            || subtag.eq_ignore_ascii_case("thaa")
+            || subtag.eq_ignore_ascii_case("syrc")
+        {
+            return true;
+        }
+    }
+
+    false
 }
 
 /// Determines whether the publication should be rendered in right-to-left progression.

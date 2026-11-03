@@ -119,6 +119,17 @@ pub fn scan_dir(
         ));
     }
 
+    // Language validation: non-fatal warning if tag doesn't conform to BCP 47
+    if !crate::options::validate_bcp47_shape(&options.language) {
+        report.push_warning(Warning::new(
+            WarningKind::InvalidLanguageTag,
+            format!(
+                "language tag '{}' does not conform to standard BCP 47 formatting",
+                options.language
+            ),
+        ));
+    }
+
     Ok(SourceTree {
         root: canonical_root,
         nodes,

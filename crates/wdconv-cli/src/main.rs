@@ -70,6 +70,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .title(&title)
         .authors(args.authors)
         .language(args.language)
+        .direction(args.direction.into())
         .section_pages(args.section_pages.into())
         .max_depth(args.max_depth)
         .max_file_size(args.max_file_size)

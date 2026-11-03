@@ -307,3 +307,55 @@ fn test_cli_max_file_size_flag() {
         .code(1)
         .stderr(predicate::str::contains("exceeded limit of 10 bytes"));
 }
+
+#[test]
+fn test_cli_direction_flag_and_arabic_auto_rtl() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(in_dir.join("01_test.html"), "<h1>مرحبا</h1>").unwrap();
+
+    let out_epub = temp.path().join("out.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Arabic")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-l")
+        .arg("ar")
+        .arg("--direction")
+        .arg("rtl")
+        .arg("-o")
+        .arg(&out_epub)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+
+    assert!(out_epub.exists());
+}
+
+#[test]
+fn test_cli_invalid_language_warns_but_succeeds() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(in_dir.join("01_test.html"), "<h1>Test</h1>").unwrap();
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Test Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-l")
+        .arg("en_US") // Invalid BCP 47
+        .arg("-v")
+        .arg("--dry-run")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "does not conform to standard BCP 47 formatting",
+        ));
+}

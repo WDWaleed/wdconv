@@ -222,10 +222,10 @@ impl ConvertOptionsBuilder {
 
         let language = self.language.unwrap_or_else(|| "en".to_string());
         let trimmed_lang = language.trim();
-        if !validate_bcp47_shape(trimmed_lang) {
-            return Err(Error::Validation(format!(
-                "invalid BCP 47 language tag: '{trimmed_lang}'"
-            )));
+        if trimmed_lang.is_empty() {
+            return Err(Error::Validation(
+                "language tag cannot be empty".to_string(),
+            ));
         }
 
         let max_depth = self.max_depth.unwrap_or(ConvertOptions::DEFAULT_MAX_DEPTH);
@@ -292,21 +292,28 @@ impl ConvertOptionsBuilder {
 
 /// Basic structural validation of a BCP 47 language tag (RFC 5646).
 ///
-/// In BCP 47, the primary language subtag is a 2 or 3 letter ISO 639 code.
-/// Subsequent subtags are 1-8 alphanumeric ASCII characters separated by hyphens.
+/// In BCP 47, the primary language subtag is a 2-8 letter ISO 639 code or registered tag,
+/// or a single letter 'x' for private use. Subsequent subtags are 1-8 alphanumeric
+/// ASCII characters separated by hyphens.
 #[must_use]
 pub fn validate_bcp47_shape(tag: &str) -> bool {
-    if tag.is_empty() || tag.len() > 35 {
+    let trimmed = tag.trim();
+    if trimmed.is_empty() || trimmed.len() > 35 {
         return false;
     }
 
-    let mut subtags = tag.split('-');
+    let mut subtags = trimmed.split('-');
     let primary = match subtags.next() {
         Some(p) => p,
         None => return false,
     };
 
-    if primary.len() < 2 || primary.len() > 3 || !primary.chars().all(|c| c.is_ascii_alphabetic()) {
+    let primary_valid = (primary.len() >= 2
+        && primary.len() <= 8
+        && primary.chars().all(|c| c.is_ascii_alphabetic()))
+        || (primary.len() == 1 && primary.eq_ignore_ascii_case("x"));
+
+    if !primary_valid {
         return false;
     }
 
@@ -372,11 +379,15 @@ mod tests {
         assert!(validate_bcp47_shape("zh-Hans"));
         assert!(validate_bcp47_shape("sr-Latn-RS"));
         assert!(validate_bcp47_shape("ar"));
+        assert!(validate_bcp47_shape("ast"));
+        assert!(validate_bcp47_shape("x-custom"));
+        assert!(validate_bcp47_shape("english"));
 
         assert!(!validate_bcp47_shape(""));
         assert!(!validate_bcp47_shape("e"));
-        assert!(!validate_bcp47_shape("english")); // wait: 7 chars is allowed as primary, but:
+        assert!(!validate_bcp47_shape("toolongprimarycode"));
         assert!(!validate_bcp47_shape("en--US"));
         assert!(!validate_bcp47_shape("en_US"));
+        assert!(!validate_bcp47_shape("en-toolongsubtag"));
     }
 }

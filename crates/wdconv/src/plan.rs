@@ -145,6 +145,21 @@ pub fn create_plan(
         ));
     }
 
+    if !crate::options::validate_bcp47_shape(&options.language)
+        && !report
+            .warnings
+            .iter()
+            .any(|w| w.kind == crate::report::WarningKind::InvalidLanguageTag)
+    {
+        report.push_warning(crate::report::Warning::new(
+            crate::report::WarningKind::InvalidLanguageTag,
+            format!(
+                "language tag '{}' does not conform to standard BCP 47 formatting",
+                options.language
+            ),
+        ));
+    }
+
     Ok(Plan {
         title: options.title.clone(),
         entries: planner.entries,
