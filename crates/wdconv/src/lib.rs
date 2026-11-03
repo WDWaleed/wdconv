@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod assets;
 pub mod convert;
 pub mod epub;
 pub mod error;
@@ -26,6 +27,7 @@ pub mod scan;
 pub mod util;
 pub mod xhtml;
 
+pub use assets::AssetStore;
 pub use convert::ConvertedDoc;
 pub use epub::template::{DEFAULT_CSS, render_chapter_document, render_section_page};
 pub use epub::validate_book;
@@ -110,6 +112,8 @@ pub fn build_book(
     let is_rtl = epub::opf::resolve_is_rtl(options.direction, &options.language);
     let registry = convert::ConverterRegistry::with_defaults();
     let path_map_arc = std::sync::Arc::new(plan.path_map);
+    let asset_store_arc = std::sync::Arc::new(std::sync::Mutex::new(assets::AssetStore::new()));
+    let input_root_buf = input.as_ref().to_path_buf();
 
     let mut chapters = Vec::with_capacity(plan.entries.len());
 
@@ -167,6 +171,9 @@ pub fn build_book(
                     max_dom_depth: options.max_dom_depth,
                     is_rtl,
                     path_map: Some(std::sync::Arc::clone(&path_map_arc)),
+                    asset_store: Some(std::sync::Arc::clone(&asset_store_arc)),
+                    input_root: Some(input_root_buf.clone()),
+                    max_image_size: options.max_image_size,
                 };
 
                 let sanitized = sanitize_html(
@@ -200,11 +207,17 @@ pub fn build_book(
     metadata.direction = Some(options.direction);
     metadata.identifier = options.identifier.clone();
 
+    let final_assets = asset_store_arc
+        .lock()
+        .map(|store| store.clone().into_assets())
+        .unwrap_or_default();
+    report.assets = final_assets.len();
+
     let book = Book {
         metadata,
         chapters,
         toc,
-        assets: Vec::new(),
+        assets: final_assets,
     };
 
     Ok((book, report))

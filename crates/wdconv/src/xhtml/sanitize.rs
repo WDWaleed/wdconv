@@ -67,6 +67,12 @@ pub struct SanitizeOptions {
     pub is_rtl: bool,
     /// Optional map from source paths to EPUB paths for internal link rewriting.
     pub path_map: Option<std::sync::Arc<std::collections::HashMap<std::path::PathBuf, String>>>,
+    /// Optional shared content-hashed asset store for images.
+    pub asset_store: Option<std::sync::Arc<std::sync::Mutex<crate::assets::AssetStore>>>,
+    /// Optional input root directory on the filesystem (for resolving local images).
+    pub input_root: Option<std::path::PathBuf>,
+    /// Maximum allowed individual image size in bytes.
+    pub max_image_size: u64,
 }
 
 impl Default for SanitizeOptions {
@@ -76,6 +82,9 @@ impl Default for SanitizeOptions {
             max_dom_depth: DEFAULT_DOM_DEPTH_CAP,
             is_rtl: false,
             path_map: None,
+            asset_store: None,
+            input_root: None,
+            max_image_size: crate::options::ConvertOptions::DEFAULT_MAX_IMAGE_SIZE,
         }
     }
 }
@@ -121,6 +130,9 @@ pub fn sanitize_html(
         report,
         src_path,
         path_map: options.path_map.as_deref(),
+        asset_store: options.asset_store.as_deref(),
+        input_root: options.input_root.as_deref(),
+        max_image_size: options.max_image_size,
         pre_depth: 0,
         last_was_space: false,
         pending_hoisted_ids: Vec::new(),
@@ -184,6 +196,9 @@ struct DomWalker<'a> {
     report: &'a mut Report,
     src_path: Option<&'a Path>,
     path_map: Option<&'a std::collections::HashMap<std::path::PathBuf, String>>,
+    asset_store: Option<&'a std::sync::Mutex<crate::assets::AssetStore>>,
+    input_root: Option<&'a Path>,
+    max_image_size: u64,
     pre_depth: usize,
     last_was_space: bool,
     pending_hoisted_ids: Vec<String>,
@@ -275,6 +290,63 @@ impl<'a> DomWalker<'a> {
                                     }
                                 }
 
+                                let mut rewritten_src: Option<String> = None;
+                                if canonical_tag == "img" {
+                                    if !el.attrs().any(|(n, _)| n.eq_ignore_ascii_case("alt")) {
+                                        self.report.push_warning(Warning::with_path(
+                                            self.src_path
+                                                .unwrap_or_else(|| Path::new(""))
+                                                .to_path_buf(),
+                                            WarningKind::MissingAltText,
+                                            "Image tag is missing required 'alt' accessibility attribute".to_string(),
+                                        ));
+                                    }
+
+                                    let raw_src = el.attr("src").unwrap_or("");
+                                    let alt_text = el.attr("alt");
+
+                                    let decision = if let Some(mutex) = self.asset_store {
+                                        let mut store = mutex.lock().unwrap();
+                                        crate::assets::resolve_image(
+                                            raw_src,
+                                            alt_text,
+                                            self.src_path,
+                                            self.input_root,
+                                            self.max_image_size,
+                                            Some(&mut store),
+                                            self.src_path,
+                                        )
+                                    } else {
+                                        crate::assets::resolve_image(
+                                            raw_src,
+                                            alt_text,
+                                            self.src_path,
+                                            self.input_root,
+                                            self.max_image_size,
+                                            None,
+                                            self.src_path,
+                                        )
+                                    };
+
+                                    match decision {
+                                        crate::assets::ImageDecision::Keep(new_src) => {
+                                            rewritten_src = Some(new_src);
+                                        }
+                                        crate::assets::ImageDecision::ReplaceWithAlt(
+                                            alt_opt,
+                                            warning,
+                                        ) => {
+                                            self.report.push_warning(warning);
+                                            if let Some(alt) = alt_opt {
+                                                if !alt.trim().is_empty() {
+                                                    self.append_text(&alt, out);
+                                                }
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                }
+
                                 if canonical_tag == "pre" {
                                     self.pre_depth += 1;
                                 }
@@ -286,6 +358,7 @@ impl<'a> DomWalker<'a> {
                                     canonical_tag,
                                     el,
                                     rewritten_href.as_deref(),
+                                    rewritten_src.as_deref(),
                                     out,
                                 );
 
@@ -328,6 +401,7 @@ impl<'a> DomWalker<'a> {
         tag: &str,
         el: &scraper::node::Element,
         rewritten_href: Option<&str>,
+        rewritten_src: Option<&str>,
         out: &mut String,
     ) {
         let mut attrs_to_write: Vec<(String, String)> = Vec::new();
@@ -342,6 +416,9 @@ impl<'a> DomWalker<'a> {
                 if name_lower == "href" && tag == "a" {
                     let href_val = rewritten_href.unwrap_or(val);
                     attrs_to_write.push(("href".to_string(), href_val.to_string()));
+                } else if name_lower == "src" && tag == "img" {
+                    let src_val = rewritten_src.unwrap_or(val);
+                    attrs_to_write.push(("src".to_string(), src_val.to_string()));
                 } else if name_lower == "lang" {
                     attrs_to_write.push(("lang".to_string(), val.to_string()));
                     attrs_to_write.push(("xml:lang".to_string(), val.to_string()));
@@ -376,15 +453,6 @@ impl<'a> DomWalker<'a> {
             out.push_str("=\"");
             out.push_str(&escape_xml_attr(&val));
             out.push('"');
-        }
-
-        // Accessibility warning for img without alt
-        if tag == "img" && !el.attrs().any(|(n, _)| n.eq_ignore_ascii_case("alt")) {
-            self.report.push_warning(Warning::with_path(
-                self.src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
-                WarningKind::MissingAltText,
-                "Image tag is missing required 'alt' accessibility attribute".to_string(),
-            ));
         }
     }
 
@@ -658,9 +726,18 @@ mod tests {
 
     #[test]
     fn test_sanitizer_void_elements() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let png_bytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        std::fs::write(temp_dir.path().join("pic.png"), png_bytes).expect("write pic.png");
+
+        let options = SanitizeOptions {
+            input_root: Some(temp_dir.path().to_path_buf()),
+            ..Default::default()
+        };
+
         let input = r#"<p>Line 1<br>Line 2<hr><img src="pic.png" alt="Pic"></p>"#;
         let mut report = Report::new();
-        let doc = sanitize_html(input, "ch", None, &SanitizeOptions::default(), &mut report);
+        let doc = sanitize_html(input, "ch", None, &options, &mut report);
 
         assert!(doc.xhtml.contains("<br />"));
         assert!(doc.xhtml.contains("<hr />"));
@@ -722,6 +799,58 @@ mod tests {
                 .warnings
                 .iter()
                 .any(|w| w.kind == WarningKind::BrokenInternalLink)
+        );
+    }
+
+    #[test]
+    fn test_sanitizer_image_handling() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let png_bytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 10, 20, 30];
+        let img_path = temp_dir.path().join("cat.png");
+        std::fs::write(&img_path, png_bytes).expect("write cat.png");
+
+        let asset_store =
+            std::sync::Arc::new(std::sync::Mutex::new(crate::assets::AssetStore::new()));
+
+        let options = SanitizeOptions {
+            input_root: Some(temp_dir.path().to_path_buf()),
+            asset_store: Some(std::sync::Arc::clone(&asset_store)),
+            ..Default::default()
+        };
+
+        let input = r#"<div>
+            <img src="cat.png" alt="A cat" />
+            <img src="https://example.com/remote.png" alt="Remote" />
+            <img src="missing.png" alt="Missing" />
+        </div>"#;
+
+        let mut report = Report::new();
+        let doc = sanitize_html(input, "chapter1", None, &options, &mut report);
+
+        // cat.png was stored and rewritten to ../images/...
+        assert!(doc.xhtml.contains("<img alt=\"A cat\" src=\"../images/"));
+        assert!(doc.xhtml.contains(".png\" />"));
+
+        // Remote image replaced with alt text
+        assert!(!doc.xhtml.contains("remote.png"));
+        assert!(doc.xhtml.contains("Remote"));
+
+        // Missing image replaced with alt text
+        assert!(!doc.xhtml.contains("missing.png"));
+        assert!(doc.xhtml.contains("Missing"));
+
+        assert_eq!(asset_store.lock().unwrap().len(), 1);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::DisallowedScheme)
+        );
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::MissingAsset)
         );
     }
 }
