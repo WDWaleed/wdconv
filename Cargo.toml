@@ -6,7 +6,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "0.1.0-beta.1"
 edition = "2024"
 rust-version = "1.85.0"
 license = "MIT OR Apache-2.0"
@@ -14,7 +14,7 @@ repository = "https://github.com/wdwaleed/wdconv"
 authors = ["Waleed Ahmed <0100waleedahmed0100@gmail.com>"]
 
 [workspace.dependencies]
-wdconv = { path = "crates/wdconv", version = "0.1.0-alpha.1" }
+wdconv = { path = "crates/wdconv", version = "0.1.0-beta.1" }
 thiserror = "2.0"
 natord = "1.0"
 deunicode = "1.6"
