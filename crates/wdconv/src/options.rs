@@ -253,6 +253,24 @@ impl ConvertOptionsBuilder {
             ));
         }
 
+        let max_file_size = self
+            .max_file_size
+            .unwrap_or(ConvertOptions::DEFAULT_MAX_FILE_SIZE);
+        if max_file_size == 0 {
+            return Err(Error::Validation(
+                "max_file_size must be at least 1".to_string(),
+            ));
+        }
+
+        let max_image_size = self
+            .max_image_size
+            .unwrap_or(ConvertOptions::DEFAULT_MAX_IMAGE_SIZE);
+        if max_image_size == 0 {
+            return Err(Error::Validation(
+                "max_image_size must be at least 1".to_string(),
+            ));
+        }
+
         Ok(ConvertOptions {
             title,
             authors: cleaned_authors,
@@ -264,12 +282,8 @@ impl ConvertOptionsBuilder {
             modified: self.modified,
             identifier: self.identifier.map(|s| s.trim().to_string()),
             identifier_seed: self.identifier_seed.map(|s| s.trim().to_string()),
-            max_file_size: self
-                .max_file_size
-                .unwrap_or(ConvertOptions::DEFAULT_MAX_FILE_SIZE),
-            max_image_size: self
-                .max_image_size
-                .unwrap_or(ConvertOptions::DEFAULT_MAX_IMAGE_SIZE),
+            max_file_size,
+            max_image_size,
             max_dom_depth,
             max_file_count,
         })

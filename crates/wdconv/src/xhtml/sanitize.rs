@@ -143,14 +143,15 @@ pub fn sanitize_html(
     }
 
     if depth_cap_hit {
-        report.push_warning(Warning::with_path(
-            src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
-            WarningKind::DomDepthCapHit,
-            format!(
-                "DOM nesting depth cap ({}) exceeded; deeper content was truncated",
-                options.max_dom_depth
-            ),
-        ));
+        let msg = format!(
+            "DOM nesting depth cap ({}) exceeded; deeper content was truncated",
+            options.max_dom_depth
+        );
+        let warning = match src_path {
+            Some(p) => Warning::with_path(p, WarningKind::DomDepthCapHit, msg),
+            None => Warning::new(WarningKind::DomDepthCapHit, msg),
+        };
+        report.push_warning(warning);
     }
 
     // Check if body was empty
@@ -158,11 +159,12 @@ pub fn sanitize_html(
     if body_trimmed.is_empty()
         || (!has_heading && body_trimmed == format!("<h1>{}</h1>", escape_xml_text(&title)))
     {
-        report.push_warning(Warning::with_path(
-            src_path.unwrap_or_else(|| Path::new("")).to_path_buf(),
-            WarningKind::EmptyChapterBody,
-            format!("Chapter '{title}' has an empty body after sanitization"),
-        ));
+        let msg = format!("Chapter '{title}' has an empty body after sanitization");
+        let warning = match src_path {
+            Some(p) => Warning::with_path(p, WarningKind::EmptyChapterBody, msg),
+            None => Warning::new(WarningKind::EmptyChapterBody, msg),
+        };
+        report.push_warning(warning);
         if body_trimmed.is_empty() {
             body_buf.push_str("<h1>");
             body_buf.push_str(&escape_xml_text(&title));

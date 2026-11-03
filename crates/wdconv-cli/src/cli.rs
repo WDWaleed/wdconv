@@ -2,6 +2,7 @@
 
 use clap::{ArgAction, Parser, ValueEnum};
 use std::path::PathBuf;
+use wdconv::ConvertOptions;
 
 /// Generate an EPUB publication from a folder of documents.
 #[derive(Parser, Debug, Clone)]
@@ -45,6 +46,30 @@ pub struct Cli {
     /// Safety cap on folder nesting; exceeding it is an error
     #[arg(long = "max-depth", value_name = "N", default_value_t = 32)]
     pub max_depth: usize,
+
+    /// Maximum individual source file size in bytes; exceeding it is an error
+    #[arg(
+        long = "max-file-size",
+        value_name = "BYTES",
+        default_value_t = ConvertOptions::DEFAULT_MAX_FILE_SIZE
+    )]
+    pub max_file_size: u64,
+
+    /// Maximum total number of files scanned; exceeding it is an error
+    #[arg(
+        long = "max-file-count",
+        value_name = "N",
+        default_value_t = ConvertOptions::DEFAULT_MAX_FILE_COUNT
+    )]
+    pub max_file_count: usize,
+
+    /// Maximum asset/image size in bytes; exceeding it degrades to alt text
+    #[arg(
+        long = "max-image-size",
+        value_name = "BYTES",
+        default_value_t = ConvertOptions::DEFAULT_MAX_IMAGE_SIZE
+    )]
+    pub max_image_size: u64,
 
     /// Overwrite the output file if it exists
     #[arg(long = "force")]

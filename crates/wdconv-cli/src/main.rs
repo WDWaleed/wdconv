@@ -72,6 +72,9 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .language(args.language)
         .section_pages(args.section_pages.into())
         .max_depth(args.max_depth)
+        .max_file_size(args.max_file_size)
+        .max_file_count(args.max_file_count)
+        .max_image_size(args.max_image_size)
         .overwrite(args.force);
 
     if let Some(m) = modified {

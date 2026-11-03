@@ -244,6 +244,16 @@ fn scan_dir_recursive(
                 .unwrap_or_default();
 
             if SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
+                let file_len = symlink_meta.len();
+                if file_len > options.max_file_size {
+                    return Err(Error::ResourceLimitExceeded(format!(
+                        "file '{}' size ({} bytes) exceeded limit of {} bytes",
+                        child_rel.display(),
+                        file_len,
+                        options.max_file_size
+                    )));
+                }
+
                 nodes.push(SourceNode::File(SourceFile {
                     path,
                     rel: child_rel,

@@ -157,6 +157,16 @@ pub fn build_book(
                     .clone()
                     .unwrap_or_else(|| source_path.clone());
 
+                let metadata = std::fs::metadata(source_path).map_err(Error::Io)?;
+                if metadata.len() > options.max_file_size {
+                    return Err(Error::ResourceLimitExceeded(format!(
+                        "file '{}' size ({} bytes) exceeded limit of {} bytes",
+                        rel_path.display(),
+                        metadata.len(),
+                        options.max_file_size
+                    )));
+                }
+
                 let src_file = SourceFile::new(source_path.clone(), rel_path.clone(), ext);
                 let mut ctx = convert::Context::new(&mut report);
                 let converted_doc = converter.to_html(&src_file, &mut ctx)?;

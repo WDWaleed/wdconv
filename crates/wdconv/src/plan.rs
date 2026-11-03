@@ -130,6 +130,21 @@ pub fn create_plan(
     report.chapters = chapter_count;
     report.sections = section_count;
 
+    if planner.max_depth > 4
+        && !report
+            .warnings
+            .iter()
+            .any(|w| w.kind == crate::report::WarningKind::DeepNesting)
+    {
+        report.push_warning(crate::report::Warning::new(
+            crate::report::WarningKind::DeepNesting,
+            format!(
+                "directory tree nesting exceeds 4 levels (depth {}); some e-readers may display deep TOC hierarchies poorly",
+                planner.max_depth
+            ),
+        ));
+    }
+
     Ok(Plan {
         title: options.title.clone(),
         entries: planner.entries,
@@ -149,6 +164,12 @@ struct Planner<'a> {
 
 impl<'a> Planner<'a> {
     fn plan_nodes(&mut self, nodes: &[SourceNode], depth: usize) -> Result<Vec<TocEntry>, Error> {
+        if depth > self.options.max_depth {
+            return Err(Error::MaxDepthExceeded {
+                max_depth: self.options.max_depth,
+                path: PathBuf::from(format!("depth {depth}")),
+            });
+        }
         self.max_depth = self.max_depth.max(depth);
         let mut toc_entries = Vec::with_capacity(nodes.len());
 
@@ -158,7 +179,17 @@ impl<'a> Planner<'a> {
                     let entry = self.plan_file(file)?;
                     toc_entries.push(TocEntry::new(entry.title, entry.id));
                 }
-                SourceNode::Dir { name, children, .. } => {
+                SourceNode::Dir {
+                    name,
+                    rel,
+                    children,
+                } => {
+                    if depth + 1 > self.options.max_depth {
+                        return Err(Error::MaxDepthExceeded {
+                            max_depth: self.options.max_depth,
+                            path: rel.clone(),
+                        });
+                    }
                     if let Some(toc_entry) = self.plan_dir(name, children, depth)? {
                         toc_entries.push(toc_entry);
                     }

@@ -253,3 +253,57 @@ fn test_cli_convert_overwrite_flag() {
         .success()
         .stderr(predicate::str::contains("Wrote"));
 }
+
+#[test]
+fn test_cli_max_depth_flag() {
+    let fixture = fixture_path("nested");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Nested Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--max-depth")
+        .arg("1")
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("exceeded limit of 1"));
+}
+
+#[test]
+fn test_cli_max_file_count_flag() {
+    let fixture = fixture_path("flat");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--max-file-count")
+        .arg("5")
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("file count exceeded limit of 5"));
+}
+
+#[test]
+fn test_cli_max_file_size_flag() {
+    let fixture = fixture_path("flat");
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&fixture)
+        .arg("--title")
+        .arg("Flat Book")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--max-file-size")
+        .arg("10")
+        .arg("--dry-run")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("exceeded limit of 10 bytes"));
+}
