@@ -65,6 +65,8 @@ pub struct SanitizeOptions {
     pub max_dom_depth: usize,
     /// Whether right-to-left text progression direction is enabled.
     pub is_rtl: bool,
+    /// Optional map from source paths to EPUB paths for internal link rewriting.
+    pub path_map: Option<std::sync::Arc<std::collections::HashMap<std::path::PathBuf, String>>>,
 }
 
 impl Default for SanitizeOptions {
@@ -73,6 +75,7 @@ impl Default for SanitizeOptions {
             language: "en".to_string(),
             max_dom_depth: DEFAULT_DOM_DEPTH_CAP,
             is_rtl: false,
+            path_map: None,
         }
     }
 }
@@ -117,6 +120,7 @@ pub fn sanitize_html(
         depth_cap_hit: &mut depth_cap_hit,
         report,
         src_path,
+        path_map: options.path_map.as_deref(),
         pre_depth: 0,
         last_was_space: false,
         pending_hoisted_ids: Vec::new(),
@@ -179,6 +183,7 @@ struct DomWalker<'a> {
     depth_cap_hit: &'a mut bool,
     report: &'a mut Report,
     src_path: Option<&'a Path>,
+    path_map: Option<&'a std::collections::HashMap<std::path::PathBuf, String>>,
     pre_depth: usize,
     last_was_space: bool,
     pending_hoisted_ids: Vec<String>,
@@ -237,6 +242,39 @@ impl<'a> DomWalker<'a> {
                             // 3. Kept tags
                             if is_kept_tag(tag_name) {
                                 let canonical_tag = get_canonical_tag(tag_name);
+
+                                let mut rewritten_href: Option<String> = None;
+                                if canonical_tag == "a" {
+                                    if let Some(raw_href) = el.attr("href") {
+                                        match crate::xhtml::links::resolve_link(
+                                            raw_href,
+                                            self.src_path,
+                                            self.path_map,
+                                            self.src_path,
+                                        ) {
+                                            crate::xhtml::links::LinkDecision::Keep(new_href) => {
+                                                rewritten_href = Some(new_href);
+                                            }
+                                            crate::xhtml::links::LinkDecision::Unwrap(warning) => {
+                                                self.report.push_warning(warning);
+                                                if let Some(id_val) = el.attr("id") {
+                                                    self.pending_hoisted_ids
+                                                        .push(id_val.to_string());
+                                                }
+                                                for child in node
+                                                    .children()
+                                                    .collect::<Vec<_>>()
+                                                    .into_iter()
+                                                    .rev()
+                                                {
+                                                    stack.push(StackAction::Enter(child, depth));
+                                                }
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if canonical_tag == "pre" {
                                     self.pre_depth += 1;
                                 }
@@ -244,7 +282,12 @@ impl<'a> DomWalker<'a> {
                                 out.push('<');
                                 out.push_str(canonical_tag);
 
-                                self.write_attributes(canonical_tag, el, out);
+                                self.write_attributes(
+                                    canonical_tag,
+                                    el,
+                                    rewritten_href.as_deref(),
+                                    out,
+                                );
 
                                 if is_void_tag(canonical_tag) {
                                     out.push_str(" />");
@@ -280,7 +323,13 @@ impl<'a> DomWalker<'a> {
         }
     }
 
-    fn write_attributes(&mut self, tag: &str, el: &scraper::node::Element, out: &mut String) {
+    fn write_attributes(
+        &mut self,
+        tag: &str,
+        el: &scraper::node::Element,
+        rewritten_href: Option<&str>,
+        out: &mut String,
+    ) {
         let mut attrs_to_write: Vec<(String, String)> = Vec::new();
         let mut has_id = false;
 
@@ -290,7 +339,10 @@ impl<'a> DomWalker<'a> {
                 if name_lower == "id" {
                     has_id = true;
                 }
-                if name_lower == "lang" {
+                if name_lower == "href" && tag == "a" {
+                    let href_val = rewritten_href.unwrap_or(val);
+                    attrs_to_write.push(("href".to_string(), href_val.to_string()));
+                } else if name_lower == "lang" {
                     attrs_to_write.push(("lang".to_string(), val.to_string()));
                     attrs_to_write.push(("xml:lang".to_string(), val.to_string()));
                 } else {
@@ -613,5 +665,63 @@ mod tests {
         assert!(doc.xhtml.contains("<br />"));
         assert!(doc.xhtml.contains("<hr />"));
         assert!(doc.xhtml.contains("<img alt=\"Pic\" src=\"pic.png\" />"));
+    }
+
+    #[test]
+    fn test_sanitizer_link_handling() {
+        let mut path_map = std::collections::HashMap::new();
+        path_map.insert(
+            std::path::PathBuf::from("chapter2.html"),
+            "text/0002_chapter2.xhtml".to_string(),
+        );
+
+        let options = SanitizeOptions {
+            path_map: Some(std::sync::Arc::new(path_map)),
+            ..Default::default()
+        };
+
+        let input = r##"<div>
+            <a href="https://example.com">External</a>
+            <a href="javascript:alert(1)">Bad JS</a>
+            <a href="chapter2.html#section-1">Link to Ch2</a>
+            <a href="missing.html">Broken</a>
+            <a href="#local-anchor">Local</a>
+        </div>"##;
+
+        let mut report = Report::new();
+        let doc = sanitize_html(input, "chapter1", None, &options, &mut report);
+
+        // Kept external
+        assert!(
+            doc.xhtml
+                .contains("<a href=\"https://example.com\">External</a>")
+        );
+        // Kept pure fragment
+        assert!(doc.xhtml.contains("<a href=\"#local-anchor\">Local</a>"));
+        // Rewritten internal link
+        assert!(
+            doc.xhtml
+                .contains("<a href=\"0002_chapter2.xhtml#section-1\">Link to Ch2</a>")
+        );
+        // Unwrapped bad scheme
+        assert!(!doc.xhtml.contains("javascript"));
+        assert!(doc.xhtml.contains("Bad JS"));
+        // Unwrapped broken link
+        assert!(!doc.xhtml.contains("missing.html"));
+        assert!(doc.xhtml.contains("Broken"));
+
+        // Verify warnings
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::DisallowedScheme)
+        );
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::BrokenInternalLink)
+        );
     }
 }

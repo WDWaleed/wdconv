@@ -109,6 +109,7 @@ pub fn build_book(
 
     let is_rtl = epub::opf::resolve_is_rtl(options.direction, &options.language);
     let registry = convert::ConverterRegistry::with_defaults();
+    let path_map_arc = std::sync::Arc::new(plan.path_map);
 
     let mut chapters = Vec::with_capacity(plan.entries.len());
 
@@ -165,6 +166,7 @@ pub fn build_book(
                     language: options.language.clone(),
                     max_dom_depth: options.max_dom_depth,
                     is_rtl,
+                    path_map: Some(std::sync::Arc::clone(&path_map_arc)),
                 };
 
                 let sanitized = sanitize_html(
