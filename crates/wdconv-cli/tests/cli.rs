@@ -359,3 +359,35 @@ fn test_cli_invalid_language_warns_but_succeeds() {
             "does not conform to standard BCP 47 formatting",
         ));
 }
+
+#[test]
+fn test_cli_missing_alt_warning() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>Image Test</h1><p><img src=\"pic.png\" /></p>",
+    )
+    .unwrap();
+    fs::write(in_dir.join("pic.png"), [0u8; 10]).unwrap();
+
+    let out_epub = temp.path().join("missing_alt.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Alt Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("-o")
+        .arg(&out_epub)
+        .arg("-v")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "Image tag is missing required 'alt' accessibility attribute",
+        ));
+
+    assert!(out_epub.exists());
+}

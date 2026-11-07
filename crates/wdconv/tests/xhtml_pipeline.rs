@@ -167,23 +167,163 @@ fn test_heading_injection_when_no_headings() {
 
 #[test]
 fn test_missing_alt_attribute_warning() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let img_path = temp_dir.path().join("cover.png");
+    std::fs::write(&img_path, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
+
+    let asset_store = std::sync::Arc::new(std::sync::Mutex::new(wdconv::AssetStore::new()));
+    let options = SanitizeOptions {
+        input_root: Some(temp_dir.path().to_path_buf()),
+        asset_store: Some(asset_store),
+        ..Default::default()
+    };
+
     let html = "<body><h1>Title</h1><img src=\"cover.png\" /></body>";
     let mut report = Report::new();
     let doc = sanitize_html(
         html,
         "test",
         Some(Path::new("test.html")),
-        &SanitizeOptions::default(),
+        &options,
+        &mut report,
+    );
+
+    assert_well_formed_xml(&doc.xhtml);
+    let alt_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::MissingAltText)
+        .collect();
+    assert_eq!(alt_warnings.len(), 1);
+    assert_eq!(
+        alt_warnings[0].path.as_deref(),
+        Some(Path::new("test.html"))
+    );
+    // Ensure alt="" fallback was injected for XHTML validity
+    assert!(doc.xhtml.contains("<img alt=\"\" src=\"../images/"));
+}
+
+#[test]
+fn test_alt_attribute_present_no_warning() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let img_path = temp_dir.path().join("cover.png");
+    std::fs::write(&img_path, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
+
+    let asset_store = std::sync::Arc::new(std::sync::Mutex::new(wdconv::AssetStore::new()));
+    let options = SanitizeOptions {
+        input_root: Some(temp_dir.path().to_path_buf()),
+        asset_store: Some(asset_store),
+        ..Default::default()
+    };
+
+    let html = "<body><h1>Title</h1><img src=\"cover.png\" alt=\"Cover image\" /></body>";
+    let mut report = Report::new();
+    let doc = sanitize_html(
+        html,
+        "test",
+        Some(Path::new("test.html")),
+        &options,
         &mut report,
     );
 
     assert_well_formed_xml(&doc.xhtml);
     assert!(
-        report
+        !report
             .warnings
             .iter()
             .any(|w| w.kind == WarningKind::MissingAltText)
     );
+    assert!(
+        doc.xhtml
+            .contains("<img alt=\"Cover image\" src=\"../images/")
+    );
+}
+
+#[test]
+fn test_decorative_empty_alt_no_warning() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let img_path = temp_dir.path().join("divider.png");
+    std::fs::write(&img_path, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
+
+    let asset_store = std::sync::Arc::new(std::sync::Mutex::new(wdconv::AssetStore::new()));
+    let options = SanitizeOptions {
+        input_root: Some(temp_dir.path().to_path_buf()),
+        asset_store: Some(asset_store),
+        ..Default::default()
+    };
+
+    let html = "<body><h1>Title</h1><img src=\"divider.png\" alt=\"\" /></body>";
+    let mut report = Report::new();
+    let doc = sanitize_html(
+        html,
+        "test",
+        Some(Path::new("test.html")),
+        &options,
+        &mut report,
+    );
+
+    assert_well_formed_xml(&doc.xhtml);
+    assert!(
+        !report
+            .warnings
+            .iter()
+            .any(|w| w.kind == WarningKind::MissingAltText)
+    );
+    assert!(doc.xhtml.contains("<img alt=\"\" src=\"../images/"));
+}
+
+#[test]
+fn test_multiple_images_missing_alt_counted() {
+    let html = r#"<body>
+        <h1>Gallery</h1>
+        <img src="img1.png" />
+        <img src="img2.png" alt="Valid alt" />
+        <img src="img3.png" />
+    </body>"#;
+    let mut report = Report::new();
+    let doc = sanitize_html(
+        html,
+        "gallery",
+        Some(Path::new("gallery.html")),
+        &SanitizeOptions::default(),
+        &mut report,
+    );
+
+    assert_well_formed_xml(&doc.xhtml);
+    let alt_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::MissingAltText)
+        .collect();
+    assert_eq!(alt_warnings.len(), 2);
+}
+
+#[test]
+fn test_missing_alt_warning_without_src_path() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let img_path = temp_dir.path().join("pic.png");
+    std::fs::write(&img_path, [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
+
+    let asset_store = std::sync::Arc::new(std::sync::Mutex::new(wdconv::AssetStore::new()));
+    let options = SanitizeOptions {
+        input_root: Some(temp_dir.path().to_path_buf()),
+        asset_store: Some(asset_store),
+        ..Default::default()
+    };
+
+    let html = "<body><h1>Title</h1><img src=\"pic.png\" /></body>";
+    let mut report = Report::new();
+    let doc = sanitize_html(html, "test", None, &options, &mut report);
+
+    assert_well_formed_xml(&doc.xhtml);
+    let alt_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::MissingAltText)
+        .collect();
+    assert_eq!(alt_warnings.len(), 1);
+    assert_eq!(alt_warnings[0].path, None);
+    assert!(doc.xhtml.contains("<img alt=\"\" src=\"../images/"));
 }
 
 #[test]

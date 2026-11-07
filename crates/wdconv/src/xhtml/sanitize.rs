@@ -295,13 +295,16 @@ impl<'a> DomWalker<'a> {
                                 let mut rewritten_src: Option<String> = None;
                                 if canonical_tag == "img" {
                                     if !el.attrs().any(|(n, _)| n.eq_ignore_ascii_case("alt")) {
-                                        self.report.push_warning(Warning::with_path(
-                                            self.src_path
-                                                .unwrap_or_else(|| Path::new(""))
-                                                .to_path_buf(),
-                                            WarningKind::MissingAltText,
-                                            "Image tag is missing required 'alt' accessibility attribute".to_string(),
-                                        ));
+                                        let msg = "Image tag is missing required 'alt' accessibility attribute";
+                                        let warning = match self.src_path {
+                                            Some(p) => Warning::with_path(
+                                                p,
+                                                WarningKind::MissingAltText,
+                                                msg,
+                                            ),
+                                            None => Warning::new(WarningKind::MissingAltText, msg),
+                                        };
+                                        self.report.push_warning(warning);
                                     }
 
                                     let raw_src = el.attr("src").unwrap_or("");
@@ -428,6 +431,11 @@ impl<'a> DomWalker<'a> {
                     attrs_to_write.push((name_lower, val.to_string()));
                 }
             }
+        }
+
+        // Ensure img tags always have an alt attribute (fallback to empty string for accessibility)
+        if tag == "img" && !attrs_to_write.iter().any(|(k, _)| k == "alt") {
+            attrs_to_write.push(("alt".to_string(), String::new()));
         }
 
         // Hoist id if element didn't have one and pending exists
