@@ -178,3 +178,49 @@ fn test_empty_input_errors() {
     let err = plan_dir_with_report(temp.path(), &opts).unwrap_err();
     assert!(matches!(err, wdconv::Error::EmptyInput(_)));
 }
+
+#[test]
+fn test_fixture_encodings_planning() {
+    let input = fixture_path("encodings");
+    let opts = ConvertOptions::builder()
+        .title("Encodings")
+        .author("Author")
+        .build()
+        .unwrap();
+
+    let (plan, report) = plan_dir_with_report(&input, &opts).unwrap();
+    assert_eq!(report.chapters, 3);
+    assert_eq!(plan.entries.len(), 3);
+    assert_eq!(plan.toc.len(), 3);
+}
+
+#[test]
+fn test_fixture_rtl_planning() {
+    let input = fixture_path("rtl");
+    let opts = ConvertOptions::builder()
+        .title("كتاب تجريبي")
+        .author("مؤلف")
+        .language("ar")
+        .build()
+        .unwrap();
+
+    let (plan, report) = plan_dir_with_report(&input, &opts).unwrap();
+    assert_eq!(report.chapters, 2);
+    assert_eq!(plan.entries.len(), 2);
+    assert_eq!(plan.toc.len(), 2);
+}
+
+#[test]
+fn test_fixture_empty_body_planning() {
+    let input = fixture_path("empty_body");
+    let opts = ConvertOptions::builder()
+        .title("Empty Bodies")
+        .author("Author")
+        .build()
+        .unwrap();
+
+    let (plan, report) = plan_dir_with_report(&input, &opts).unwrap();
+    assert_eq!(report.chapters, 2);
+    assert_eq!(plan.entries.len(), 2);
+    assert_eq!(plan.toc.len(), 2);
+}

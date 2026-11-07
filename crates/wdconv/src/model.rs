@@ -131,6 +131,26 @@ pub struct Chapter {
     pub xhtml: String,
 }
 
+impl Chapter {
+    /// Creates a new `Chapter` instance.
+    #[must_use]
+    pub fn new(
+        id: ChapterId,
+        kind: ChapterKind,
+        title: impl Into<String>,
+        path: impl Into<String>,
+        xhtml: impl Into<String>,
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            title: title.into(),
+            path: path.into(),
+            xhtml: xhtml.into(),
+        }
+    }
+}
+
 /// An entry in the hierarchical Table of Contents navigation tree.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]

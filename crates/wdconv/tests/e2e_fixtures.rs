@@ -6,7 +6,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 use tempfile::tempdir;
-use wdconv::{ConvertOptions, SectionPages, convert_dir};
+use wdconv::{
+    Book, Chapter, ChapterKind, ConvertOptions, Error, Metadata, SectionPages, TocEntry,
+    WarningKind, convert_dir, write_epub,
+};
 use zip::ZipArchive;
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -401,4 +404,314 @@ fn test_fixture_broken_links_conversion() {
 
     assert!(!ch1_content.contains("document.pdf"));
     assert!(ch1_content.contains("non-HTML resource link"));
+}
+
+#[test]
+fn test_fixture_encodings_conversion() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("encodings.epub");
+
+    let opts = test_options("Encodings Book");
+    let report =
+        convert_dir(fixture_path("encodings"), &out, &opts).expect("convert encodings fixture");
+
+    assert_eq!(report.chapters, 3);
+    assert!(out.exists());
+
+    verify_epub_archive(&out);
+
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    // 1. Chapter 1: Latin-1 (Cafe & Naive) transcoded to UTF-8
+    let mut ch1_content = String::new();
+    let ch1_name = archive
+        .file_names()
+        .find(|name| name.contains("0001_"))
+        .expect("ch1 exists")
+        .to_string();
+    archive
+        .by_name(&ch1_name)
+        .unwrap()
+        .read_to_string(&mut ch1_content)
+        .unwrap();
+    assert!(ch1_content.contains("Café &amp; Naïve"));
+    assert!(ch1_content.contains("Düsseldorf"));
+    assert_well_formed_xml(&ch1_content, "latin1 chapter");
+
+    // 2. Chapter 2: Shift-JIS (Japanese) transcoded to UTF-8
+    let mut ch2_content = String::new();
+    let sjis_entry = archive
+        .file_names()
+        .find(|name| name.contains("0002_"))
+        .expect("ch2 exists")
+        .to_string();
+    archive
+        .by_name(&sjis_entry)
+        .unwrap()
+        .read_to_string(&mut ch2_content)
+        .unwrap();
+    assert!(ch2_content.contains("日本語の見出し"));
+    assert!(ch2_content.contains("こんにちは、世界！"));
+    assert_well_formed_xml(&ch2_content, "shift-jis chapter");
+
+    // 3. Chapter 3: UTF-8 with BOM stripped and correctly decoded
+    let mut ch3_content = String::new();
+    let bom_entry = archive
+        .file_names()
+        .find(|name| name.contains("0003_"))
+        .expect("ch3 exists")
+        .to_string();
+    archive
+        .by_name(&bom_entry)
+        .unwrap()
+        .read_to_string(&mut ch3_content)
+        .unwrap();
+    assert!(ch3_content.contains("UTF-8 With BOM"));
+    assert!(!ch3_content.starts_with("\u{FEFF}"));
+    assert_well_formed_xml(&ch3_content, "utf8 bom chapter");
+}
+
+#[test]
+fn test_fixture_rtl_conversion() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("rtl.epub");
+
+    let opts = ConvertOptions::builder()
+        .title("كتاب تجريبي")
+        .author("مؤلف")
+        .language("ar")
+        .build()
+        .unwrap();
+
+    let report = convert_dir(fixture_path("rtl"), &out, &opts).expect("convert rtl fixture");
+    assert_eq!(report.chapters, 2);
+    assert!(!report.has_warnings());
+    assert!(out.exists());
+
+    verify_epub_archive(&out);
+
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    // Verify spine page-progression-direction="rtl"
+    let mut opf = String::new();
+    archive
+        .by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf)
+        .unwrap();
+    assert!(opf.contains(r#"page-progression-direction="rtl""#));
+
+    // Verify nav.xhtml dir="rtl"
+    let mut nav = String::new();
+    archive
+        .by_name("OEBPS/nav.xhtml")
+        .unwrap()
+        .read_to_string(&mut nav)
+        .unwrap();
+    assert!(nav.contains(r#"dir="rtl""#));
+    assert!(nav.contains(r#"lang="ar""#));
+
+    // Verify chapter 1 has dir="rtl" and lang="ar"
+    let mut ch1 = String::new();
+    let ch1_name = archive
+        .file_names()
+        .find(|n| n.contains("0001_"))
+        .unwrap()
+        .to_string();
+    archive
+        .by_name(&ch1_name)
+        .unwrap()
+        .read_to_string(&mut ch1)
+        .unwrap();
+    assert!(ch1.contains(r#"dir="rtl""#));
+    assert!(ch1.contains(r#"lang="ar""#));
+    assert!(ch1.contains("مقدمة الكتاب"));
+}
+
+#[test]
+fn test_fixture_empty_body_conversion() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("empty_body.epub");
+
+    let opts = test_options("Empty Body Book");
+    let report =
+        convert_dir(fixture_path("empty_body"), &out, &opts).expect("convert empty_body fixture");
+
+    assert_eq!(report.chapters, 2);
+    // Both files produced empty bodies after sanitization, so 2 warnings
+    let empty_warnings: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::EmptyChapterBody)
+        .collect();
+    assert_eq!(empty_warnings.len(), 2);
+
+    verify_epub_archive(&out);
+
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    // 01_script_only: body had only script, injected heading
+    let mut ch1 = String::new();
+    let ch1_name = archive
+        .file_names()
+        .find(|n| n.contains("0001_"))
+        .unwrap()
+        .to_string();
+    archive
+        .by_name(&ch1_name)
+        .unwrap()
+        .read_to_string(&mut ch1)
+        .unwrap();
+    assert!(ch1.contains("<h1>Script Chapter</h1>"));
+    assert!(!ch1.contains("<script"));
+
+    // 02_empty_containers: empty p, div, span, style stripped, injected heading
+    let mut ch2 = String::new();
+    let ch2_name = archive
+        .file_names()
+        .find(|n| n.contains("0002_"))
+        .unwrap()
+        .to_string();
+    archive
+        .by_name(&ch2_name)
+        .unwrap()
+        .read_to_string(&mut ch2)
+        .unwrap();
+    assert!(ch2.contains("<h1>Empty Elements</h1>"));
+    assert!(!ch2.contains("<style"));
+}
+
+#[test]
+fn test_explicit_toc_programmatic_book() {
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("explicit_toc.epub");
+
+    let mut metadata = Metadata::new(
+        "Custom Structure Publication",
+        vec!["Jane Doe".to_string()],
+        "en",
+    );
+    metadata.modified = Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    metadata.identifier = Some("urn:uuid:11111111-2222-3333-4444-555555555555".to_string());
+
+    let mut book = Book::new(metadata);
+    // Add 4 chapters in sequential spine order
+    for i in 1..=4 {
+        book.chapters.push(Chapter::new(
+            i - 1,
+            ChapterKind::Content,
+            format!("Chapter {i}"),
+            format!("text/chapter_{i:02}.xhtml"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+                <!DOCTYPE html>\n\
+                <html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"en\" xml:lang=\"en\">\n\
+                <head><meta charset=\"utf-8\"/><title>Chapter {i}</title></head>\n\
+                <body><h1>Chapter {i}</h1><p>Body for chapter {i}.</p></body>\n\
+                </html>\n"
+            ),
+        ));
+    }
+
+    // Explicit TOC structure differing from spine:
+    // Part One (points to Ch 1, contains Ch 1 and Ch 3 as children)
+    // Part Two (points to Ch 2, contains Ch 4 as child)
+    let mut part1 = TocEntry::new("Part One", 0);
+    part1.children = vec![
+        TocEntry::new("Chapter 1: The Beginning", 0),
+        TocEntry::new("Chapter 3: The Interlude", 2),
+    ];
+
+    let mut part2 = TocEntry::new("Part Two", 1);
+    part2.children = vec![TocEntry::new("Chapter 4: The Climax", 3)];
+
+    book.toc = vec![part1, part2];
+
+    let mut file = fs::File::create(&out).unwrap();
+    write_epub(&book, &mut file).expect("write programmatic book");
+
+    assert!(out.exists());
+    verify_epub_archive(&out);
+
+    let file = fs::File::open(&out).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+
+    let mut nav_str = String::new();
+    archive
+        .by_name("OEBPS/nav.xhtml")
+        .unwrap()
+        .read_to_string(&mut nav_str)
+        .unwrap();
+
+    assert!(nav_str.contains("Part One"));
+    assert!(nav_str.contains("Chapter 1: The Beginning"));
+    assert!(nav_str.contains("Chapter 3: The Interlude"));
+    assert!(nav_str.contains("Part Two"));
+    assert!(nav_str.contains("Chapter 4: The Climax"));
+}
+
+#[test]
+fn test_book_validation_errors() {
+    let metadata = Metadata::new("Invalid Book", vec!["Author".to_string()], "en");
+    let valid_ch = Chapter::new(
+        0,
+        ChapterKind::Content,
+        "Ch 1",
+        "text/ch1.xhtml",
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Ch 1</title></head><body><h1>Ch 1</h1></body></html>",
+    );
+
+    // 1. Out-of-bounds TOC target
+    let mut book1 = Book::new(metadata.clone());
+    book1.chapters.push(valid_ch.clone());
+    book1.toc = vec![TocEntry::new("Invalid Target", 99)];
+    let mut sink = std::io::Cursor::new(Vec::new());
+    assert!(matches!(
+        write_epub(&book1, &mut sink),
+        Err(Error::Validation(msg)) if msg.contains("out of bounds")
+    ));
+
+    // 2. Duplicate chapter paths
+    let mut book2 = Book::new(metadata.clone());
+    book2.chapters.push(valid_ch.clone());
+    book2.chapters.push(Chapter::new(
+        1,
+        ChapterKind::Content,
+        "Ch 2",
+        "text/ch1.xhtml", // Duplicate path!
+        valid_ch.xhtml.clone(),
+    ));
+    book2.toc = vec![TocEntry::new("Ch 1", 0), TocEntry::new("Ch 2", 1)];
+    assert!(matches!(
+        write_epub(&book2, &mut sink),
+        Err(Error::Validation(msg)) if msg.contains("duplicate chapter path")
+    ));
+
+    // 3. Parent traversal in chapter path
+    let mut book3 = Book::new(metadata.clone());
+    book3.chapters.push(Chapter::new(
+        0,
+        ChapterKind::Content,
+        "Traversal",
+        "../escaped.xhtml",
+        valid_ch.xhtml.clone(),
+    ));
+    book3.toc = vec![TocEntry::new("Ch 1", 0)];
+    assert!(matches!(
+        write_epub(&book3, &mut sink),
+        Err(Error::Validation(msg)) if msg.contains("parent traversal")
+    ));
+
+    // 4. Empty title
+    let mut book4 = Book::new(metadata);
+    book4.metadata.title = "   ".to_string();
+    book4.chapters.push(valid_ch);
+    book4.toc = vec![TocEntry::new("Ch 1", 0)];
+    assert!(matches!(
+        write_epub(&book4, &mut sink),
+        Err(Error::Validation(msg)) if msg.contains("title cannot be empty")
+    ));
 }
