@@ -22,6 +22,18 @@ static SEL_HEADINGS: LazyLock<Selector> =
 /// 4. Prettified file stem
 ///
 /// Returns `(title, has_body_heading)`.
+///
+/// # Examples
+///
+/// ```
+/// use scraper::Html;
+/// use wdconv::extract_chapter_title;
+///
+/// let html = Html::parse_document("<h1>Chapter 1: The Beginning</h1>");
+/// let (title, has_heading) = extract_chapter_title(&html, "01_intro");
+/// assert_eq!(title, "Chapter 1: The Beginning");
+/// assert!(has_heading);
+/// ```
 #[must_use]
 pub fn extract_chapter_title(html: &Html, file_stem: &str) -> (String, bool) {
     let has_heading = html.select(&SEL_HEADINGS).next().is_some();

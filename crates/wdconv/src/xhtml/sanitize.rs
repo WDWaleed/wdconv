@@ -99,6 +99,20 @@ pub struct SanitizedDocument {
 }
 
 /// Sanitizes an HTML document into a well-formed EPUB XHTML document.
+///
+/// # Examples
+///
+/// ```
+/// use wdconv::{sanitize_html, Report, SanitizeOptions};
+///
+/// let html = "<p>Hello <b>World</b>!</p>";
+/// let mut report = Report::new();
+/// let options = SanitizeOptions::default();
+/// let sanitized = sanitize_html(html, "01_intro", None, &options, &mut report);
+///
+/// assert!(sanitized.xhtml.contains("Hello <b>World</b>!"));
+/// assert_eq!(sanitized.title, "intro");
+/// ```
 pub fn sanitize_html(
     raw_html: &str,
     file_stem: &str,

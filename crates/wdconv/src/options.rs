@@ -74,6 +74,25 @@ impl ConvertOptions {
     pub const DEFAULT_MAX_FILE_COUNT: usize = 10_000;
 
     /// Creates a new builder for configuring `ConvertOptions`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use wdconv::{ConvertOptions, Direction, SectionPages};
+    ///
+    /// let options = ConvertOptions::builder()
+    ///     .title("Book Title")
+    ///     .author("Author Name")
+    ///     .language("en")
+    ///     .direction(Direction::Ltr)
+    ///     .section_pages(SectionPages::All)
+    ///     .max_depth(16)
+    ///     .build()
+    ///     .unwrap();
+    ///
+    /// assert_eq!(options.title, "Book Title");
+    /// assert_eq!(options.authors, vec!["Author Name"]);
+    /// ```
     #[must_use]
     pub fn builder() -> ConvertOptionsBuilder {
         ConvertOptionsBuilder::default()

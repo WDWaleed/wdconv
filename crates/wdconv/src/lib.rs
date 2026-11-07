@@ -4,13 +4,32 @@
 //! standard-compliant EPUB 3.3 publications with an automatically generated, properly nested
 //! Table of Contents.
 //!
-//! ## Public Architecture
+//! ## Quickstart
+//!
+//! ```no_run
+//! use wdconv::{convert_dir, ConvertOptions, SectionPages};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let options = ConvertOptions::builder()
+//!     .title("My Publication")
+//!     .author("Jane Doe")
+//!     .language("en")
+//!     .section_pages(SectionPages::All)
+//!     .build()?;
+//!
+//! let report = convert_dir("input_folder", "output.epub", &options)?;
+//! println!("Compiled {} chapters", report.chapters);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! ## Core Architecture
 //!
 //! The library is organized into three usable layers:
 //!
-//! 1. **Packager**: Programmatic packaging of a [`Book`] into a stream via [`write_epub`].
-//! 2. **Content pipeline**: Document parsing, sanitization, and asset extraction.
-//! 3. **Folder adapter**: Directory scanning, planning, and conversion via [`convert_dir`], [`build_book`], or [`plan_dir`].
+//! 1. **Packager**: Programmatic packaging of an in-memory [`Book`] into a stream via [`write_epub`].
+//! 2. **Content pipeline**: Document parsing, sanitization ([`sanitize_html`]), link rewriting, and asset storage ([`AssetStore`]).
+//! 3. **Folder adapter**: Directory scanning ([`scan_dir`]), planning ([`plan_dir`]), and conversion via [`convert_dir`] or [`build_book`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -49,6 +68,23 @@ use std::path::Path;
 ///
 /// Writes atomically to a temporary file in the destination directory and renames upon success.
 /// Missing parent directories are created automatically.
+///
+/// # Examples
+///
+/// ```no_run
+/// use wdconv::{convert_dir, ConvertOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = ConvertOptions::builder()
+///     .title("My Book")
+///     .author("Author Name")
+///     .build()?;
+///
+/// let report = convert_dir("source_directory", "output.epub", &options)?;
+/// println!("Generated {} chapters", report.chapters);
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///
@@ -97,6 +133,23 @@ pub fn convert_dir(
 ///
 /// Converts all discovered source files, executes the XHTML sanitization pipeline,
 /// derives headings, and constructs the hierarchical Table of Contents.
+///
+/// # Examples
+///
+/// ```no_run
+/// use wdconv::{build_book, ConvertOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = ConvertOptions::builder()
+///     .title("My Book")
+///     .author("Author Name")
+///     .build()?;
+///
+/// let (book, report) = build_book("source_directory", &options)?;
+/// println!("Built book with {} chapters", book.chapters.len());
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///
@@ -246,6 +299,22 @@ fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
 
 /// Plans an EPUB conversion from an input folder, returning the planned structure and TOC.
 ///
+/// # Examples
+///
+/// ```no_run
+/// use wdconv::{plan_dir, ConvertOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = ConvertOptions::builder()
+///     .title("My Book")
+///     .build()?;
+///
+/// let plan = plan_dir("source_directory", &options)?;
+/// println!("Planned {} entries", plan.entries.len());
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 ///
 /// Returns [`Error`] if scanning or planning fails.
@@ -256,6 +325,22 @@ pub fn plan_dir(input: impl AsRef<Path>, options: &ConvertOptions) -> Result<Pla
 }
 
 /// Plans an EPUB conversion from an input folder, returning both the planned structure and diagnostic report.
+///
+/// # Examples
+///
+/// ```no_run
+/// use wdconv::{plan_dir_with_report, ConvertOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let options = ConvertOptions::builder()
+///     .title("My Book")
+///     .build()?;
+///
+/// let (plan, report) = plan_dir_with_report("source_directory", &options)?;
+/// println!("Planned {} entries with {} warnings", plan.entries.len(), report.warnings.len());
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// # Errors
 ///
@@ -272,6 +357,36 @@ pub fn plan_dir_with_report(
 
 /// Packages a [`Book`] data structure into an EPUB written to `out`.
 ///
+/// # Examples
+///
+/// ```no_run
+/// use std::io::Cursor;
+/// use wdconv::{write_epub, Book, Chapter, ChapterKind, Metadata, TocEntry};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let chapter = Chapter::new(
+///     0,
+///     ChapterKind::Content,
+///     "Chapter 1",
+///     "text/ch001.xhtml",
+///     r#"<?xml version="1.0" encoding="utf-8"?>
+/// <!DOCTYPE html>
+/// <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en">
+/// <head><title>Chapter 1</title></head>
+/// <body><h1>Chapter 1</h1><p>Hello world.</p></body>
+/// </html>"#,
+/// );
+///
+/// let mut book = Book::new(Metadata::new("My Book", vec!["Author".into()], "en"));
+/// book.chapters.push(chapter);
+/// book.toc.push(TocEntry::new("Chapter 1", 0));
+///
+/// let mut buffer = Cursor::new(Vec::new());
+/// write_epub(&book, &mut buffer)?;
+/// # Ok(())
+/// # }
+/// ```
+///
 /// # Errors
 ///
 /// Returns [`Error`] if book validation fails or if writing to the output stream fails.
@@ -280,6 +395,13 @@ pub fn write_epub<W: Write + Seek>(book: &Book, out: W) -> Result<(), Error> {
 }
 
 /// Returns the library version string.
+///
+/// # Examples
+///
+/// ```
+/// let v = wdconv::version();
+/// assert!(!v.is_empty());
+/// ```
 #[must_use]
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")

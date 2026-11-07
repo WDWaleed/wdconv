@@ -37,6 +37,17 @@ pub struct Metadata {
 
 impl Metadata {
     /// Creates a new `Metadata` instance with the required core fields.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use wdconv::Metadata;
+    ///
+    /// let meta = Metadata::new("My Book", vec!["Jane Doe".into()], "en");
+    /// assert_eq!(meta.title, "My Book");
+    /// assert_eq!(meta.authors, vec!["Jane Doe"]);
+    /// assert_eq!(meta.language, "en");
+    /// ```
     #[must_use]
     pub fn new(
         title: impl Into<String>,
@@ -133,6 +144,16 @@ pub struct Chapter {
 
 impl Chapter {
     /// Creates a new `Chapter` instance.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use wdconv::{Chapter, ChapterKind};
+    ///
+    /// let ch = Chapter::new(0, ChapterKind::Content, "Introduction", "text/0001_intro.xhtml", "<html/>");
+    /// assert_eq!(ch.id, 0);
+    /// assert_eq!(ch.title, "Introduction");
+    /// ```
     #[must_use]
     pub fn new(
         id: ChapterId,
@@ -211,6 +232,16 @@ pub struct Book {
 
 impl Book {
     /// Creates a new empty `Book` with the specified metadata.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use wdconv::{Book, Metadata};
+    ///
+    /// let meta = Metadata::new("My Title", vec!["Author".into()], "en");
+    /// let book = Book::new(meta);
+    /// assert_eq!(book.chapters.len(), 0);
+    /// ```
     #[must_use]
     pub fn new(metadata: Metadata) -> Self {
         Self {
