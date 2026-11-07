@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn test_library_version() {
-        assert_eq!(version(), "0.1.0-beta.1");
+        assert_eq!(version(), "0.1.0");
     }
 
     #[test]

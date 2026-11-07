@@ -28,7 +28,7 @@ Add `wdconv` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-wdconv = "0.1.0-beta.1"
+wdconv = "0.1.0"
 ```
 
 ---

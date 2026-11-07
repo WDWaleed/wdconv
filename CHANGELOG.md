@@ -7,21 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- HTML document conversion and decoding pipeline with BOM, `<meta>` tag, and `chardetng` charset detection (`convert/`).
-- `FormatConverter` trait and `ConverterRegistry` for extensible document parsing.
-- Strict allow-list XHTML sanitizer with non-recursive explicit-stack DOM traversal, DOM depth safety cap, and deterministic attribute ordering (`xhtml/sanitize.rs`).
-- Chapter title extraction with priority fallback chain (`<h1>` > `<h2>` > `<title>` > prettified stem) and automatic `<h1>` heading injection for headless chapters (`xhtml/title.rs`).
-- Proptest property test suite verifying that arbitrary HTML inputs always produce well-formed XML without panicking.
-- Integration test suite validating that all test fixtures sanitize to well-formed XML.
-- Natural-order recursive directory scanner (`scan.rs`, `util.rs`) with silent ignore rules, symlink skipping, depth cap (32), and path confinement verification.
-- Section and chapter planner (`plan.rs`) assigning sequential output paths (`text/{seq:04}_{slug}.xhtml`), hierarchical TOC tree, and path mappings.
-- Support for configurable section divider pages (`SectionPages::All` and `SectionPages::None`).
-- `--dry-run` CLI flag printing ASCII book hierarchy tree and planned summary to stdout/stderr.
-- Comprehensive test fixtures (`flat`, `volumes`, `nested`, `mixed`, `too_deep`).
-- Unit and integration tests for scanner, natural ordering, slugification, planner, and CLI dry-run.
-- Workspace scaffolding with `wdconv` library and `wdconv-cli` binary crates.
-- Continuous Integration workflow for linting, testing, MSRV checks, and formatting.
-- `ConvertOptions`, `Metadata`, `Error`, and `Report` types in `wdconv`.
-- Command-line parsing with `clap` and option merging validation in `wdconv-cli`.
+## [0.1.0] - 2026-11-08
 
+Initial stable release of `wdconv` and `wdconv-cli`.
+
+### Added
+
+#### Core Library (`wdconv`)
+
+- **Workspace scaffolding** (`wdconv` library + `wdconv-cli` binary crates, Cargo workspace, CI workflow).
+- **`ConvertOptions` builder pattern** (`options.rs`): `title`, `author` / `authors`, `language`, `direction`, `section_pages`, `max_depth`, `max_file_count`, `max_file_size`, `max_image_size`, `max_dom_depth`, `overwrite`, `modified`, `identifier`, `identifier_seed`.
+- **`Error`, `Report`, and `Warning` types** (`error.rs`, `report.rs`): structured diagnostics with `WarningKind` enum and optional source-file paths.
+- **Natural-order recursive directory scanner** (`scan.rs`): numeric prefix sorting, symlink skipping, `metadata.txt` / dot-file filtering, depth cap (default 32), and path confinement verification.
+- **Section and chapter planner** (`plan.rs`): sequential output paths (`text/{seq:04}_{slug}.xhtml`), hierarchical TOC tree construction, and cross-document link path-map.
+- **HTML document converter** (`convert/html.rs`): BOM detection, `<meta charset>` / `<meta http-equiv>` extraction, and `chardetng` statistical fallback for automatic charset detection; transcodes Latin-1, Shift-JIS, Windows-1252, and other encodings to UTF-8.
+- **Strict allow-list XHTML sanitizer** (`xhtml/sanitize.rs`): explicit-stack non-recursive DOM traversal, configurable `max_dom_depth` safety cap, deterministic attribute ordering, XML character validation, `<script>` / `<style>` / `<iframe>` / `<object>` / `<form>` stripping, and `<span>` / `<div>` unwrapping.
+- **Empty-body detection**: issues `WarningKind::EmptyChapterBody` and injects an `<h1>` heading when sanitized body content is blank.
+- **Missing-alt accessibility warnings**: emits `WarningKind::MissingAltAttribute` for `<img>` elements without an `alt` attribute; decorative empty `alt=""` is exempt.
+- **Chapter title extraction** (`xhtml/title.rs`): priority chain `<h1>` › `<h2>` › `<title>` › prettified file stem; automatic `<h1>` heading injection when no heading is present.
+- **Content-hashed asset pipeline** (`assets/`): discovers local images, deduplicates by SHA-256, stores at `OEBPS/images/<hash>.<ext>`, gracefully degrades oversized or unreadable assets to fallback alt-text warnings.
+- **Internal link rewriting** (`xhtml/links.rs`): maps relative cross-document `href`/`src` to EPUB internal paths; scheme allow-list permits only `http:`, `https:`, `mailto:`; neutralizes `javascript:`, `data:`, `file:`, and `vbscript:`.
+- **EPUB 3.3 OPF package** (`epub/opf.rs`): `content.opf` with spine, manifest, Dublin Core metadata, `dcterms:modified`, UUID v4 / v5 identifier generation (`SOURCE_DATE_EPOCH`-aware), and `spine page-progression-direction` for RTL.
+- **Navigation documents** (`epub/nav.rs`): XHTML5 `nav.xhtml` with `<ol>` hierarchy and legacy `toc.ncx` NCX fallback for EPUB 2 readers; computed `depth` attribute.
+- **Default stylesheet and templates** (`epub/template.rs`): built-in `style.css` and section divider page template; `SectionPages::All` and `SectionPages::None` modes.
+- **ZIP packager** (`epub/`): `mimetype`-first uncompressed entry, `META-INF/container.xml`, and deflate-compressed EPUB content via the `zip` crate.
+- **Atomic output**: writes to a `.wdconv-tmp-*` tempfile and renames on success; parent directory is created automatically.
+- **Right-to-left (RTL) support**: automatic RTL detection from BCP 47 language tag; `dir="rtl"` and language attributes on `nav.xhtml` and chapter documents; `--direction auto|ltr|rtl` CLI flag.
+- **BCP 47 language-tag validation**: issues `WarningKind::InvalidLanguageTag` for malformed tags; conversion is non-fatal.
+- **Resource limits and DOM/nesting guards**: hard caps on file size, image size, file count, folder depth, and DOM depth; exceeding them raises `Error::ResourceLimitExceeded`.
+- **Path confinement**: rejects `../` traversal in input directories, source paths, and TOC targets.
+- **Book validation** (`epub/validate_book`): duplicate chapter paths, invalid TOC targets, empty title, and parent traversal are caught before packaging.
+- **Programmatic `Book` construction**: `Book::new`, `Chapter::new`, `Metadata::new`, `TocEntry::new` constructors for use outside the directory-scanner pipeline.
+- **`write_epub`**: packages an in-memory `Book` into any `Write + Seek` sink.
+- **`plan_dir` / `plan_dir_with_report`**: dry-run inspection of planned EPUB structure without writing files.
+- **Rustdoc examples and doc-tests** on all public API entry points (`convert_dir`, `build_book`, `plan_dir`, `plan_dir_with_report`, `write_epub`, `version`, `ConvertOptions::builder`, `Book::new`, `Chapter::new`, `Metadata::new`, `sanitize_html`, `extract_chapter_title`).
+- **`examples/basic.rs`**: end-to-end runnable example (`cargo run --example basic -p wdconv`).
+
+#### CLI Tool (`wdconv-cli`)
+
+- **`wdconv` binary** backed by `clap`; flags: `--title`, `--author` (repeatable), `--output`, `--language`, `--direction`, `--section-pages`, `--max-depth`, `--max-file-size`, `--max-file-count`, `--max-image-size`, `--force`, `--dry-run`, `--verbose`, `--quiet`.
+- **`--dry-run`** prints ASCII-art book hierarchy and planned TOC without writing any files.
+- **`SOURCE_DATE_EPOCH`** environment variable for reproducible EPUB builds.
+- Coloured console reporter (`ConsoleReporter`) with progress, warnings, and error output.
+
+#### Quality & Tooling
+
+- **Continuous Integration** (GitHub Actions): `fmt`, `clippy -D warnings`, `cargo test --workspace`, `RUSTDOCFLAGS=-D\ warnings cargo doc --no-deps`, MSRV check at `1.85.0`.
+- **Property-based testing** with `proptest`: arbitrary HTML input always produces well-formed XML.
+- **Comprehensive test fixtures**: `flat`, `volumes`, `nested`, `mixed`, `too_deep`, `images`, `broken_links`, `encodings`, `rtl`, and `empty_body`.
+- **Integration test suites**: `plan_fixtures`, `e2e_fixtures`, `xhtml_pipeline`, `rtl_and_language`, `resource_limits`, CLI integration tests.
+- **`#![forbid(unsafe_code)]`** and **`#![warn(missing_docs)]`** across the library crate.
+- **MSRV**: Rust 1.85.0.
+
+[Unreleased]: https://github.com/wdwaleed/wdconv/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/wdwaleed/wdconv/releases/tag/v0.1.0
