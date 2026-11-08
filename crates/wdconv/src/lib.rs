@@ -272,10 +272,17 @@ pub fn build_book(
     metadata.direction = Some(options.direction);
     metadata.identifier = options.identifier.clone();
 
-    let final_assets = asset_store_arc
-        .lock()
-        .map(|store| store.clone().into_assets())
-        .unwrap_or_default();
+    let final_assets = match std::sync::Arc::try_unwrap(asset_store_arc) {
+        Ok(mutex) => mutex
+            .into_inner()
+            .unwrap_or_else(|p| p.into_inner())
+            .into_assets(),
+        Err(arc) => arc
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .into_assets(),
+    };
     report.assets = final_assets.len();
 
     let book = Book {

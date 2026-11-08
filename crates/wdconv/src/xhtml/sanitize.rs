@@ -325,7 +325,8 @@ impl<'a> DomWalker<'a> {
                                     let alt_text = el.attr("alt");
 
                                     let decision = if let Some(mutex) = self.asset_store {
-                                        let mut store = mutex.lock().unwrap();
+                                        let mut store =
+                                            mutex.lock().unwrap_or_else(|p| p.into_inner());
                                         crate::assets::resolve_image(
                                             raw_src,
                                             alt_text,
@@ -876,5 +877,44 @@ mod tests {
                 .iter()
                 .any(|w| w.kind == WarningKind::MissingAsset)
         );
+    }
+
+    #[test]
+    fn test_sanitizer_poisoned_mutex_recovery() {
+        use std::sync::{Arc, Mutex};
+
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let png_bytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1];
+        let img_path = temp_dir.path().join("cat.png");
+        std::fs::write(&img_path, png_bytes).expect("write cat.png");
+
+        let store = Arc::new(Mutex::new(crate::assets::AssetStore::new()));
+        let store_clone = Arc::clone(&store);
+
+        // Deliberately poison the mutex by panicking while holding the lock
+        let _ = std::panic::catch_unwind(move || {
+            let _guard = store_clone.lock().unwrap();
+            panic!("force poison");
+        });
+        assert!(store.is_poisoned());
+
+        // Sanitizing an image document should recover from the poisoned mutex instead of panicking
+        let options = SanitizeOptions {
+            asset_store: Some(Arc::clone(&store)),
+            input_root: Some(temp_dir.path().to_path_buf()),
+            ..SanitizeOptions::default()
+        };
+
+        let mut report = Report::new();
+        let doc = sanitize_html(
+            r#"<img src="cat.png" alt="A cat" />"#,
+            "ch1",
+            None,
+            &options,
+            &mut report,
+        );
+
+        assert!(doc.xhtml.contains("<img alt=\"A cat\" src=\"../images/"));
+        assert_eq!(store.lock().unwrap_or_else(|p| p.into_inner()).len(), 1);
     }
 }
