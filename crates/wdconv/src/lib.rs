@@ -105,7 +105,7 @@ pub fn convert_dir(
 
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && !parent.exists() {
-            std::fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent).map_err(|e| Error::io(e, parent))?;
         }
     }
 
@@ -114,7 +114,8 @@ pub fn convert_dir(
     let parent_dir = output_path.parent().unwrap_or_else(|| Path::new("."));
     let mut temp_file = tempfile::Builder::new()
         .prefix(".wdconv-tmp-")
-        .tempfile_in(parent_dir)?;
+        .tempfile_in(parent_dir)
+        .map_err(|e| Error::io(e, parent_dir))?;
 
     write_epub(&book, &mut temp_file)?;
 
@@ -210,7 +211,8 @@ pub fn build_book(
                     .clone()
                     .unwrap_or_else(|| source_path.clone());
 
-                let metadata = std::fs::metadata(source_path).map_err(Error::Io)?;
+                let metadata =
+                    std::fs::metadata(source_path).map_err(|e| Error::io(e, source_path))?;
                 if metadata.len() > options.max_file_size {
                     return Err(Error::ResourceLimitExceeded(format!(
                         "file '{}' size ({} bytes) exceeded limit of {} bytes",

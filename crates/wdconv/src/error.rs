@@ -44,7 +44,52 @@ pub enum Error {
     #[error("packaging error: {0}")]
     Packaging(String),
 
-    /// Standard I/O failure.
-    #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    /// Standard I/O failure on a specific path.
+    #[error("I/O error on '{path}': {source}")]
+    Io {
+        /// The underlying I/O error.
+        #[source]
+        source: std::io::Error,
+        /// The path where the I/O error occurred.
+        path: PathBuf,
+    },
+}
+
+impl Error {
+    /// Creates an [`Error::Io`] error with associated path context.
+    #[must_use]
+    pub fn io(source: std::io::Error, path: impl Into<PathBuf>) -> Self {
+        Self::Io {
+            source,
+            path: path.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    #[test]
+    fn test_error_io_context() {
+        let io_err = io::Error::new(io::ErrorKind::PermissionDenied, "permission denied");
+        let path = PathBuf::from("some/restricted/file.html");
+        let err = Error::io(io_err, &path);
+
+        match &err {
+            Error::Io { source, path: p } => {
+                assert_eq!(source.kind(), io::ErrorKind::PermissionDenied);
+                assert_eq!(p, &path);
+            }
+            _ => panic!("expected Error::Io"),
+        }
+
+        let formatted = err.to_string();
+        assert!(formatted.contains("I/O error on 'some/restricted/file.html'"));
+        assert!(formatted.contains("permission denied"));
+
+        use std::error::Error as StdError;
+        assert!(err.source().is_some());
+    }
 }

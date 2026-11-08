@@ -90,7 +90,9 @@ pub fn scan_dir(
         return Err(Error::NotADirectory(input_path.to_path_buf()));
     }
 
-    let canonical_root = input_path.canonicalize().map_err(Error::Io)?;
+    let canonical_root = input_path
+        .canonicalize()
+        .map_err(|e| Error::io(e, input_path))?;
     let mut file_count = 0;
     let mut max_depth_seen = 0;
 
@@ -157,15 +159,15 @@ fn scan_dir_recursive(
 
     *max_depth_seen = (*max_depth_seen).max(depth);
 
-    let entries = fs::read_dir(dir).map_err(Error::Io)?;
+    let entries = fs::read_dir(dir).map_err(|e| Error::io(e, dir))?;
     let mut nodes = Vec::new();
 
     for entry in entries {
-        let entry = entry.map_err(Error::Io)?;
+        let entry = entry.map_err(|e| Error::io(e, dir))?;
         let path = entry.path();
 
         // Symlink detection (Rule 10): do not follow symlinks
-        let symlink_meta = fs::symlink_metadata(&path).map_err(Error::Io)?;
+        let symlink_meta = fs::symlink_metadata(&path).map_err(|e| Error::io(e, &path))?;
         if symlink_meta.file_type().is_symlink() {
             report.push_warning(Warning::with_path(
                 &path,

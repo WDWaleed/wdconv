@@ -149,7 +149,9 @@ pub fn write_ocf_container<W: Write + Seek>(
     writer
         .start_file("mimetype", mimetype_options)
         .map_err(|e| Error::Packaging(format!("failed to write mimetype entry: {e}")))?;
-    writer.write_all(EPUB_MIMETYPE)?;
+    writer
+        .write_all(EPUB_MIMETYPE)
+        .map_err(|e| Error::Packaging(format!("failed to write mimetype data: {e}")))?;
 
     // 2. META-INF/container.xml: deflated
     let mut deflated_options =
@@ -161,7 +163,9 @@ pub fn write_ocf_container<W: Write + Seek>(
     writer
         .start_file("META-INF/container.xml", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write container.xml entry: {e}")))?;
-    writer.write_all(container::CONTAINER_XML.as_bytes())?;
+    writer
+        .write_all(container::CONTAINER_XML.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write container.xml data: {e}")))?;
 
     Ok(())
 }
@@ -234,7 +238,9 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
     writer
         .start_file("OEBPS/content.opf", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write content.opf entry: {e}")))?;
-    writer.write_all(opf_xml.as_bytes())?;
+    writer
+        .write_all(opf_xml.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write content.opf data: {e}")))?;
 
     // Write OEBPS/nav.xhtml
     let is_rtl = opf::resolve_is_rtl(direction, &book.metadata.language);
@@ -242,20 +248,26 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
     writer
         .start_file("OEBPS/nav.xhtml", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write nav.xhtml entry: {e}")))?;
-    writer.write_all(nav_xhtml.as_bytes())?;
+    writer
+        .write_all(nav_xhtml.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write nav.xhtml data: {e}")))?;
 
     // Write OEBPS/toc.ncx
     let toc_ncx = nav::generate_toc_ncx(book, &identifier)?;
     writer
         .start_file("OEBPS/toc.ncx", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write toc.ncx entry: {e}")))?;
-    writer.write_all(toc_ncx.as_bytes())?;
+    writer
+        .write_all(toc_ncx.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write toc.ncx data: {e}")))?;
 
     // Write OEBPS/styles/main.css
     writer
         .start_file("OEBPS/styles/main.css", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write main.css entry: {e}")))?;
-    writer.write_all(template::DEFAULT_CSS.as_bytes())?;
+    writer
+        .write_all(template::DEFAULT_CSS.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write main.css data: {e}")))?;
 
     // Write all chapter documents
     for ch in &book.chapters {
@@ -265,7 +277,9 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
             .map_err(|e| {
                 Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}"))
             })?;
-        writer.write_all(ch.xhtml.as_bytes())?;
+        writer.write_all(ch.xhtml.as_bytes()).map_err(|e| {
+            Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}"))
+        })?;
     }
 
     // Write all assets
@@ -276,7 +290,9 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
             .map_err(|e| {
                 Error::Packaging(format!("failed to write asset entry '{zip_path}': {e}"))
             })?;
-        writer.write_all(&asset.bytes)?;
+        writer.write_all(&asset.bytes).map_err(|e| {
+            Error::Packaging(format!("failed to write asset content '{zip_path}': {e}"))
+        })?;
     }
 
     writer
