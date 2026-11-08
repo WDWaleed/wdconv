@@ -268,6 +268,45 @@ fn test_reproducible_build_determinism() {
 }
 
 #[test]
+fn test_identifier_seed_deterministic_uuid_v5() {
+    let dir = tempdir().unwrap();
+    let out1 = dir.path().join("seed1.epub");
+    let out2 = dir.path().join("seed2.epub");
+
+    let fixed_time = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let seed = "my-stable-seed";
+
+    let opts = ConvertOptions::builder()
+        .title("Seeded Book")
+        .author("Author")
+        .language("en")
+        .modified(fixed_time)
+        .identifier_seed(seed)
+        .build()
+        .unwrap();
+
+    convert_dir(fixture_path("flat"), &out1, &opts).expect("build 1");
+    convert_dir(fixture_path("flat"), &out2, &opts).expect("build 2");
+
+    let bytes1 = fs::read(&out1).expect("read build 1");
+    let bytes2 = fs::read(&out2).expect("read build 2");
+
+    assert_eq!(
+        bytes1, bytes2,
+        "two builds with identical inputs, timestamp, and identifier_seed must be byte-identical"
+    );
+
+    let file = fs::File::open(&out1).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut opf_file = zip.by_name("OEBPS/content.opf").unwrap();
+    let mut opf_content = String::new();
+    std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
+
+    let expected_uuid = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, seed.as_bytes());
+    assert!(opf_content.contains(&format!("urn:uuid:{expected_uuid}")));
+}
+
+#[test]
 fn test_overwrite_protection() {
     let dir = tempdir().unwrap();
     let out = dir.path().join("existing.epub");

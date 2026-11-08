@@ -31,6 +31,8 @@ pub struct Metadata {
     pub direction: Option<crate::options::Direction>,
     /// Reference to a cover asset stored in `Book::assets`.
     pub cover: Option<AssetRef>,
+    /// Optional seed used for deterministic UUID v5 publication identifier generation.
+    pub identifier_seed: Option<String>,
     /// Additional custom Dublin Core or EPUB metadata properties.
     pub custom: Vec<CustomMeta>,
 }

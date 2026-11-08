@@ -222,7 +222,7 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
         .direction
         .unwrap_or(crate::options::Direction::Auto);
 
-    let identifier = opf::resolve_identifier(book, None);
+    let identifier = opf::resolve_identifier(book, book.metadata.identifier_seed.as_deref());
 
     let mut writer = ZipWriter::new(&mut out);
     write_ocf_container(&mut writer, zip_time)?;

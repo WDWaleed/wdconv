@@ -271,6 +271,7 @@ pub fn build_book(
     metadata.modified = options.modified;
     metadata.direction = Some(options.direction);
     metadata.identifier = options.identifier.clone();
+    metadata.identifier_seed = options.identifier_seed.clone();
 
     let final_assets = match std::sync::Arc::try_unwrap(asset_store_arc) {
         Ok(mutex) => mutex

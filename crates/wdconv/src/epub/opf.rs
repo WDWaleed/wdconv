@@ -125,7 +125,8 @@ pub fn resolve_identifier(book: &Book, seed: Option<&str>) -> String {
         }
     }
 
-    if let Some(seed_str) = seed {
+    let effective_seed = seed.or(book.metadata.identifier_seed.as_deref());
+    if let Some(seed_str) = effective_seed {
         let v5 = Uuid::new_v5(&Uuid::NAMESPACE_DNS, seed_str.as_bytes());
         return format!("urn:uuid:{v5}");
     }
@@ -352,5 +353,13 @@ mod tests {
         let v5_b = resolve_identifier(&book, Some("seed-value"));
         assert_eq!(v5_a, v5_b);
         assert!(v5_a.starts_with("urn:uuid:"));
+
+        // Metadata identifier_seed fallback
+        let mut book_with_seed = Book::new(Metadata::new("Title", vec!["Author".into()], "en"));
+        book_with_seed.metadata.identifier_seed = Some("metadata-seed".into());
+        let v5_meta_1 = resolve_identifier(&book_with_seed, None);
+        let v5_meta_2 = resolve_identifier(&book_with_seed, None);
+        assert_eq!(v5_meta_1, v5_meta_2);
+        assert!(v5_meta_1.starts_with("urn:uuid:"));
     }
 }
