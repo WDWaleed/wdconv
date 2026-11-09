@@ -745,12 +745,22 @@ fn test_book_validation_errors() {
     ));
 
     // 4. Empty title
-    let mut book4 = Book::new(metadata);
+    let mut book4 = Book::new(metadata.clone());
     book4.metadata.title = "   ".to_string();
-    book4.chapters.push(valid_ch);
+    book4.chapters.push(valid_ch.clone());
     book4.toc = vec![TocEntry::new("Ch 1", 0)];
     assert!(matches!(
         write_epub(&book4, &mut sink),
         Err(Error::Validation(msg)) if msg.contains("title cannot be empty")
+    ));
+
+    // 5. Empty language
+    let mut book5 = Book::new(metadata);
+    book5.metadata.language = "   ".to_string();
+    book5.chapters.push(valid_ch);
+    book5.toc = vec![TocEntry::new("Ch 1", 0)];
+    assert!(matches!(
+        write_epub(&book5, &mut sink),
+        Err(Error::Validation(msg)) if msg.contains("language tag cannot be empty")
     ));
 }

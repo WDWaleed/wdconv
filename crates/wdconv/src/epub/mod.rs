@@ -15,7 +15,7 @@ pub mod template;
 /// Validates an in-memory [`Book`] structure before packaging.
 ///
 /// Ensures all publication invariants are satisfied:
-/// - Title and author names are non-empty
+/// - Title, author names, and language tag are non-empty
 /// - At least one chapter is present in the spine
 /// - Chapter paths are non-empty, relative, and unique
 /// - Asset paths are non-empty, relative, and unique
@@ -36,6 +36,12 @@ pub fn validate_book(book: &Book) -> Result<(), Error> {
         if author.trim().is_empty() {
             return Err(Error::Validation("author name cannot be empty".to_string()));
         }
+    }
+
+    if book.metadata.language.trim().is_empty() {
+        return Err(Error::Validation(
+            "language tag cannot be empty".to_string(),
+        ));
     }
 
     if book.chapters.is_empty() {
@@ -348,6 +354,23 @@ mod tests {
         let err = validate_book(&book).unwrap_err();
         assert!(matches!(err, Error::Validation(_)));
         assert!(err.to_string().contains("duplicate chapter path"));
+    }
+
+    #[test]
+    fn test_validate_book_catches_empty_language() {
+        let mut book = Book::new(Metadata::new("Title", vec!["Author".into()], "   "));
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Ch 1".into(),
+            path: "text/ch1.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+        book.toc.push(TocEntry::new("Ch 1", 0));
+
+        let err = validate_book(&book).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)));
+        assert!(err.to_string().contains("language tag cannot be empty"));
     }
 
     #[test]
