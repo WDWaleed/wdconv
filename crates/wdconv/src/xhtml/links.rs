@@ -82,13 +82,20 @@ pub fn resolve_relative_path(src_rel_path: Option<&Path>, rel_href: &str) -> Opt
     Some(result)
 }
 
-/// Extracts a URI scheme according to RFC 3986 if present.
-fn extract_scheme(s: &str) -> Option<&str> {
+/// Extracts a URI scheme according to RFC 3986 and RFC 7595 if present.
+///
+/// Schemes must start with an ASCII letter, be at least two characters long
+/// (per RFC 7595 § 3.1, distinguishing schemes from Windows drive letters),
+/// and contain only ASCII alphanumeric characters, `+`, `-`, or `.`.
+/// Colons appearing after a path delimiter (`/` or `\`), query (`?`), or fragment (`#`)
+/// delimiter are treated as path components.
+#[must_use]
+pub fn extract_scheme(s: &str) -> Option<&str> {
     if s.starts_with("//") {
         return None;
     }
     let colon_pos = s.find(':')?;
-    if let Some(slash_pos) = s.find('/') {
+    if let Some(slash_pos) = s.find(['/', '\\']) {
         if slash_pos < colon_pos {
             return None;
         }
@@ -104,6 +111,9 @@ fn extract_scheme(s: &str) -> Option<&str> {
         }
     }
     let scheme = &s[..colon_pos];
+    if scheme.len() < 2 {
+        return None;
+    }
     let mut chars = scheme.chars();
     match chars.next() {
         Some(c) if c.is_ascii_alphabetic() => {}
@@ -257,6 +267,10 @@ mod tests {
         assert_eq!(extract_scheme("//cdn.example.com"), None);
         assert_eq!(extract_scheme("chapter1.html"), None);
         assert_eq!(extract_scheme("path/with:colon.html"), None);
+        assert_eq!(extract_scheme("path\\with:colon.html"), None);
+        assert_eq!(extract_scheme("123:456/pic.png"), None);
+        assert_eq!(extract_scheme("C:/images/pic.png"), None);
+        assert_eq!(extract_scheme("C:\\images\\pic.png"), None);
         assert_eq!(extract_scheme("#fragment:1"), None);
     }
 

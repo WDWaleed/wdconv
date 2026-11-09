@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::model::Asset;
 use crate::report::{Warning, WarningKind};
 use crate::util::sha256;
-use crate::xhtml::links::{percent_decode, resolve_relative_path};
+use crate::xhtml::links::{extract_scheme, percent_decode, resolve_relative_path};
 
 /// Decision for an `<img>` tag encountered during XHTML sanitization.
 #[derive(Debug, PartialEq, Eq)]
@@ -150,10 +150,7 @@ pub fn resolve_image(
     let alt_opt = alt_text.map(String::from);
 
     // 1. Remote or protocol-relative images
-    if raw_src.starts_with("//")
-        || raw_src.starts_with("http://")
-        || raw_src.starts_with("https://")
-    {
+    if raw_src.starts_with("//") {
         return ImageDecision::ReplaceWithAlt(
             alt_opt,
             Warning::with_path(
@@ -166,41 +163,26 @@ pub fn resolve_image(
         );
     }
 
-    // 2. Data URIs
-    if raw_src.starts_with("data:") {
+    // 2. Explicit URI schemes (http:, https:, data:, file:, javascript:, etc.)
+    if let Some(scheme) = extract_scheme(raw_src) {
+        let msg = match scheme.to_ascii_lowercase().as_str() {
+            "http" | "https" => {
+                format!(
+                    "Remote image '{raw_src}' is not supported in offline publications; replaced with alt text"
+                )
+            }
+            "data" => "Data URI images are not supported; replaced with alt text".to_string(),
+            _ => {
+                format!("Disallowed URI scheme in image source '{raw_src}'; replaced with alt text")
+            }
+        };
         return ImageDecision::ReplaceWithAlt(
             alt_opt,
-            Warning::with_path(
-                warn_file,
-                WarningKind::DisallowedScheme,
-                "Data URI images are not supported; replaced with alt text".to_string(),
-            ),
+            Warning::with_path(warn_file, WarningKind::DisallowedScheme, msg),
         );
     }
 
-    // 3. Other explicit schemes (file:, javascript:, etc.)
-    if let Some(pos) = raw_src.find(':') {
-        let before_colon = &raw_src[..pos];
-        if before_colon
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
-            && !raw_src.contains('/')
-            || pos < raw_src.find('/').unwrap_or(usize::MAX)
-        {
-            return ImageDecision::ReplaceWithAlt(
-                alt_opt,
-                Warning::with_path(
-                    warn_file,
-                    WarningKind::DisallowedScheme,
-                    format!(
-                        "Disallowed URI scheme in image source '{raw_src}'; replaced with alt text"
-                    ),
-                ),
-            );
-        }
-    }
-
-    // 4. Relative paths: strip query/fragment and percent-decode
+    // 3. Relative paths: strip query/fragment and percent-decode
     let (path_and_query, _) = match raw_src.find('#') {
         Some(pos) => (&raw_src[..pos], Some(&raw_src[pos + 1..])),
         None => (raw_src, None),
@@ -240,7 +222,24 @@ pub fn resolve_image(
 
     // Locate file on disk
     let disk_path = match input_root {
-        Some(root) => root.join(&resolved_rel),
+        Some(root) => {
+            let joined = root.join(&resolved_rel);
+            if let (Ok(canon_root), Ok(canon_disk)) = (root.canonicalize(), joined.canonicalize()) {
+                if !canon_disk.starts_with(&canon_root) {
+                    return ImageDecision::ReplaceWithAlt(
+                        alt_opt,
+                        Warning::with_path(
+                            warn_file,
+                            WarningKind::MissingAsset,
+                            format!(
+                                "Image source '{raw_src}' resolves outside the input root; replaced with alt text"
+                            ),
+                        ),
+                    );
+                }
+            }
+            joined
+        }
         None => resolved_rel.clone(),
     };
 
@@ -383,5 +382,124 @@ mod tests {
 
         // Unsupported SVG or bad bytes
         assert_eq!(detect_image_format("svg", b"<svg></svg>"), None);
+    }
+
+    #[test]
+    fn test_resolve_image_scheme_filtering() {
+        let max_size = 10 * 1024 * 1024;
+
+        // Protocol-relative and HTTP/HTTPS remote images
+        match resolve_image(
+            "//cdn.example.com/a.png",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Remote image"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+        match resolve_image(
+            "http://example.com/a.png",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Remote image"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+        match resolve_image(
+            "https://example.com/a.png",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Remote image"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+
+        // Data URIs
+        match resolve_image(
+            "data:image/png;base64,abc",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Data URI"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+
+        // Disallowed URI schemes
+        match resolve_image(
+            "javascript:alert(1)",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Disallowed URI scheme"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+        match resolve_image("file:///etc/passwd", None, None, None, max_size, None, None) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::DisallowedScheme);
+                assert!(w.message.contains("Disallowed URI scheme"));
+            }
+            _ => panic!("expected ReplaceWithAlt"),
+        }
+
+        // Numeric prefix before colon (e.g. 123:456/pic.png) is NOT a scheme
+        // It must NOT produce DisallowedScheme; it should proceed to relative resolution (MissingAsset)
+        match resolve_image("123:456/pic.png", None, None, None, max_size, None, None) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::MissingAsset);
+                assert!(w.message.contains("not found on disk"));
+            }
+            _ => panic!("expected ReplaceWithAlt with MissingAsset"),
+        }
+
+        // Windows drive letters (C:/...) are NOT URI schemes
+        match resolve_image(
+            "C:/nonexistent/pic.png",
+            None,
+            None,
+            None,
+            max_size,
+            None,
+            None,
+        ) {
+            ImageDecision::ReplaceWithAlt(_, w) => {
+                assert_eq!(w.kind, WarningKind::MissingAsset);
+            }
+            _ => panic!("expected ReplaceWithAlt with MissingAsset"),
+        }
     }
 }
