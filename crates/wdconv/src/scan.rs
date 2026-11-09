@@ -177,8 +177,20 @@ fn scan_dir_recursive(
             continue;
         }
 
-        // Verify path confinement: canonical path or normalized path must stay within root
-        if !path.starts_with(canonical_root) {
+        // Verify path confinement: canonical path must stay within root
+        let canonical_entry = match path.canonicalize() {
+            Ok(p) => p,
+            Err(e) => {
+                report.push_warning(Warning::with_path(
+                    &path,
+                    WarningKind::Other,
+                    format!("skipping unresolvable path: {e}"),
+                ));
+                continue;
+            }
+        };
+
+        if !canonical_entry.starts_with(canonical_root) {
             report.push_warning(Warning::with_path(
                 &path,
                 WarningKind::Other,
@@ -186,6 +198,7 @@ fn scan_dir_recursive(
             ));
             continue;
         }
+        let path = canonical_entry;
 
         let raw_name = entry.file_name();
         let name_lossy = raw_name.to_string_lossy();
@@ -310,5 +323,36 @@ impl SourceNode {
             Self::File(file) => &file.rel,
             Self::Dir { rel, .. } => rel,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_scan_canonical_path_confinement() {
+        let temp = tempfile::tempdir().unwrap();
+        let ch1 = temp.path().join("01_chapter.html");
+        fs::write(&ch1, "<html><body><h1>Chapter 1</h1></body></html>").unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("Test")
+            .author("Author")
+            .build()
+            .unwrap();
+        let mut report = Report::new();
+        let tree = scan_dir(temp.path(), &opts, &mut report).unwrap();
+
+        assert_eq!(tree.nodes.len(), 1);
+        let canonical_ch1 = ch1.canonicalize().unwrap();
+        match &tree.nodes[0] {
+            SourceNode::File(file) => {
+                assert_eq!(file.path, canonical_ch1);
+                assert_eq!(file.rel, Path::new("01_chapter.html"));
+            }
+            _ => panic!("expected File node"),
+        }
+        assert!(!report.has_warnings());
     }
 }
