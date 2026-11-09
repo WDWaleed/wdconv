@@ -110,6 +110,9 @@ jobs:
           cargo run --bin wdconv -- fixtures/mixed -t "Mixed Book" -a "Author" -o mixed.epub
           cargo run --bin wdconv -- fixtures/images -t "Images Book" -a "Author" -o images.epub
           cargo run --bin wdconv -- fixtures/broken_links -t "Broken Links Book" -a "Author" -o broken_links.epub
+          cargo run --bin wdconv -- fixtures/encodings -t "Encodings Book" -a "Author" -o encodings.epub
+          cargo run --bin wdconv -- fixtures/rtl -t "RTL Book" -a "Author" -l ar -o rtl.epub
+          cargo run --bin wdconv -- fixtures/empty_body -t "Empty Body Book" -a "Author" -o empty_body.epub
 
       - name: Validate EPUB publications with EPUBCheck
         run: |
@@ -119,6 +122,9 @@ jobs:
           java -jar epubcheck-5.1.0/epubcheck.jar mixed.epub
           java -jar epubcheck-5.1.0/epubcheck.jar images.epub
           java -jar epubcheck-5.1.0/epubcheck.jar broken_links.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar encodings.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar rtl.epub
+          java -jar epubcheck-5.1.0/epubcheck.jar empty_body.epub
 
   audit:
     name: Security Audit
