@@ -116,6 +116,17 @@ pub fn validate_book(book: &Book) -> Result<(), Error> {
         validate_toc_entry(entry, book.chapters.len())?;
     }
 
+    // Guard against pathological recursion depth in nav writers.
+    // Programmatically constructed Books bypass create_plan's depth cap,
+    // so we enforce a hard ceiling here before serialisation.
+    const MAX_TOC_DEPTH: usize = 100;
+    let actual_depth = nav::compute_toc_depth(&book.toc);
+    if actual_depth > MAX_TOC_DEPTH {
+        return Err(Error::Validation(format!(
+            "TOC nesting depth {actual_depth} exceeds maximum allowed depth of {MAX_TOC_DEPTH}"
+        )));
+    }
+
     Ok(())
 }
 
@@ -430,5 +441,32 @@ mod tests {
         assert!(archive.by_name("OEBPS/toc.ncx").is_ok());
         assert!(archive.by_name("OEBPS/styles/main.css").is_ok());
         assert!(archive.by_name("OEBPS/text/0001_intro.xhtml").is_ok());
+    }
+
+    #[test]
+    fn test_validate_book_rejects_excessive_toc_depth() {
+        // Build a chain of 101 TocEntry nodes, each nesting the next.
+        // This exceeds the MAX_TOC_DEPTH of 100 and must be rejected.
+        let mut book = Book::new(Metadata::new("Title", vec!["Author".into()], "en"));
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Ch 1".into(),
+            path: "text/ch1.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+
+        // Build a 101-deep chain bottom-up.
+        let mut deepest = TocEntry::new("Deep", 0);
+        for _ in 0..100 {
+            let mut parent = TocEntry::new("Parent", 0);
+            parent.children.push(deepest);
+            deepest = parent;
+        }
+        book.toc.push(deepest);
+
+        let err = validate_book(&book).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)));
+        assert!(err.to_string().contains("exceeds maximum allowed depth"));
     }
 }
