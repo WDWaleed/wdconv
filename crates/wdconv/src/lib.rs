@@ -119,13 +119,21 @@ pub fn convert_dir(
 
     write_epub(&book, &mut temp_file)?;
 
-    if output_path.exists() && options.overwrite {
-        let _ = std::fs::remove_file(output_path);
+    if options.overwrite {
+        temp_file.persist(output_path).map_err(|e| {
+            Error::Packaging(format!("failed to finalize output file: {}", e.error))
+        })?;
+    } else {
+        temp_file
+            .persist_noclobber(output_path)
+            .map_err(|e| match e.error.kind() {
+                std::io::ErrorKind::AlreadyExists => Error::Packaging(format!(
+                    "output file already exists: {} (pass --force to overwrite)",
+                    output_path.display()
+                )),
+                _ => Error::Packaging(format!("failed to finalize output file: {}", e.error)),
+            })?;
     }
-
-    temp_file
-        .persist(output_path)
-        .map_err(|e| Error::Packaging(format!("failed to finalize output file: {}", e.error)))?;
 
     Ok(report)
 }
