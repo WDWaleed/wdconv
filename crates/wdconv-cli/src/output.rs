@@ -103,10 +103,9 @@ mod tests {
             WarningKind::InvalidLanguageTag,
             "invalid language",
         ));
-        report.warnings.push(Warning::new(
-            WarningKind::MissingAltText,
-            "missing alt",
-        ));
+        report
+            .warnings
+            .push(Warning::new(WarningKind::MissingAltText, "missing alt"));
 
         // Test finish in verbose mode (exercises self.warn for both Some(path) and None)
         reporter_verbose.finish("out.epub", &report);
