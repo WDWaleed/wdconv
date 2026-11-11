@@ -33,7 +33,10 @@ fn test_version_flag() {
     cmd.arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::contains("wdconv 0.1.0"));
+        .stdout(predicate::str::contains(format!(
+            "wdconv {}",
+            env!("CARGO_PKG_VERSION")
+        )));
 }
 
 #[test]
