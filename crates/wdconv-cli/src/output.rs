@@ -23,7 +23,6 @@ impl ConsoleReporter {
     }
 
     /// Prints a diagnostic warning to stderr.
-    #[allow(dead_code)]
     pub fn warn(&self, warning: &str) {
         if !self.quiet {
             eprintln!("warning: {warning}");
@@ -41,9 +40,9 @@ impl ConsoleReporter {
             if self.verbose {
                 for w in &report.warnings {
                     if let Some(ref path) = w.path {
-                        eprintln!("warning: {}: {}", path.display(), w.message);
+                        self.warn(&format!("{}: {}", path.display(), w.message));
                     } else {
-                        eprintln!("warning: {}", w.message);
+                        self.warn(&w.message);
                     }
                 }
             }
@@ -66,5 +65,69 @@ impl ConsoleReporter {
     pub fn print_tree(&self, tree: &str) -> io::Result<()> {
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "{tree}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use wdconv::{Warning, WarningKind};
+
+    #[test]
+    fn test_console_reporter_warn_and_progress_quiet() {
+        let reporter = ConsoleReporter::new(false, true);
+        // In quiet mode, these should be silent and not panic
+        reporter.progress("progress test");
+        reporter.warn("warning test");
+        reporter.error("error test");
+    }
+
+    #[test]
+    fn test_console_reporter_warn_and_progress_verbose() {
+        let reporter = ConsoleReporter::new(true, false);
+        reporter.progress("progress test");
+        reporter.warn("warning test");
+        reporter.error("error test");
+    }
+
+    #[test]
+    fn test_console_reporter_finish_output() {
+        let reporter_verbose = ConsoleReporter::new(true, false);
+        let mut report = Report::default();
+        report.chapters = 2;
+        report.sections = 1;
+        report.assets = 3;
+        report.warnings.push(Warning::with_path(
+            PathBuf::from("test.html"),
+            WarningKind::InvalidLanguageTag,
+            "invalid language",
+        ));
+        report.warnings.push(Warning::new(
+            WarningKind::MissingAltText,
+            "missing alt",
+        ));
+
+        // Test finish in verbose mode (exercises self.warn for both Some(path) and None)
+        reporter_verbose.finish("out.epub", &report);
+
+        // Test finish in quiet mode
+        let reporter_quiet = ConsoleReporter::new(false, true);
+        reporter_quiet.finish("out.epub", &report);
+
+        // Test finish with 1 warning
+        let mut single_warn_report = Report::default();
+        single_warn_report.warnings.push(Warning::new(
+            WarningKind::InvalidLanguageTag,
+            "single warning",
+        ));
+        reporter_verbose.finish("out.epub", &single_warn_report);
+    }
+
+    #[test]
+    fn test_console_reporter_print_tree() {
+        let reporter = ConsoleReporter::new(false, false);
+        let res = reporter.print_tree("test tree output");
+        assert!(res.is_ok());
     }
 }
