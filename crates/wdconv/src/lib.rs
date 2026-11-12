@@ -568,6 +568,38 @@ mod tests {
         assert_eq!(book.assets[0].bytes, png);
     }
 
+    #[test]
+    fn test_svg_image_embedding() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(
+            in_dir.join("01_test.html"),
+            "<h1>SVG Test</h1><p><img src=\"vector.svg\" alt=\"A vector graphic\" /></p>",
+        )
+        .unwrap();
+        let svg =
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"50\" height=\"50\"><rect /></svg>";
+        std::fs::write(in_dir.join("vector.svg"), svg).unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("SVG Test")
+            .author("Author")
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.assets, 1);
+        assert_eq!(book.assets.len(), 1);
+        assert_eq!(book.assets[0].media_type, "image/svg+xml");
+        assert_eq!(book.assets[0].bytes, svg);
+        assert!(doc_contains_img(&book.chapters[0].xhtml));
+    }
+
+    fn doc_contains_img(xhtml: &str) -> bool {
+        xhtml.contains("src=\"../images/") && xhtml.contains(".svg\" />")
+    }
+
     struct SimpleMdConverter;
 
     impl FormatConverter for SimpleMdConverter {

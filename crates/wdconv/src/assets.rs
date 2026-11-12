@@ -97,7 +97,7 @@ pub struct ImageFormat {
 
 /// Validates image file extension against raw bytes (magic numbers).
 ///
-/// Supported MVP formats: PNG, JPEG, GIF.
+/// Supported formats: PNG, JPEG, GIF, SVG.
 #[must_use]
 pub fn detect_image_format(ext: &str, bytes: &[u8]) -> Option<ImageFormat> {
     let ext_lower = ext.to_ascii_lowercase();
@@ -128,6 +128,28 @@ pub fn detect_image_format(ext: &str, bytes: &[u8]) -> Option<ImageFormat> {
                     media_type: "image/gif",
                     ext: "gif",
                 })
+            } else {
+                None
+            }
+        }
+        "svg" => {
+            let content = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                &bytes[3..]
+            } else {
+                bytes
+            };
+            if let Ok(content_str) = std::str::from_utf8(content) {
+                let trimmed = content_str.trim_start();
+                if trimmed.starts_with('<')
+                    && (trimmed.contains("<svg") || trimmed.contains("<SVG"))
+                {
+                    Some(ImageFormat {
+                        media_type: "image/svg+xml",
+                        ext: "svg",
+                    })
+                } else {
+                    None
+                }
             } else {
                 None
             }
@@ -386,8 +408,41 @@ mod tests {
             })
         );
 
-        // Unsupported SVG or bad bytes
-        assert_eq!(detect_image_format("svg", b"<svg></svg>"), None);
+        let svg_simple = b"<svg width=\"100\" height=\"100\"></svg>";
+        assert_eq!(
+            detect_image_format("svg", svg_simple),
+            Some(ImageFormat {
+                media_type: "image/svg+xml",
+                ext: "svg"
+            })
+        );
+
+        let svg_with_xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"><circle /></svg>";
+        assert_eq!(
+            detect_image_format("svg", svg_with_xml),
+            Some(ImageFormat {
+                media_type: "image/svg+xml",
+                ext: "svg"
+            })
+        );
+
+        let mut svg_with_bom = vec![0xEF, 0xBB, 0xBF];
+        svg_with_bom.extend_from_slice(b"<svg></svg>");
+        assert_eq!(
+            detect_image_format("svg", &svg_with_bom),
+            Some(ImageFormat {
+                media_type: "image/svg+xml",
+                ext: "svg"
+            })
+        );
+
+        // Non-SVG or mismatched extensions
+        assert_eq!(detect_image_format("svg", b"not an svg"), None);
+        assert_eq!(
+            detect_image_format("svg", b"<?xml version=\"1.0\"?><html />"),
+            None
+        );
+        assert_eq!(detect_image_format("png", svg_simple), None);
     }
 
     #[test]
