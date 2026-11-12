@@ -427,3 +427,36 @@ fn test_cli_cover_flag() {
 
     assert!(out_epub.exists());
 }
+
+#[test]
+fn test_cli_css_flag() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>CSS Test</h1><p>Content</p>",
+    )
+    .unwrap();
+
+    let css_file = temp.path().join("custom.css");
+    fs::write(&css_file, "h1 { color: red; font-size: 2em; }").unwrap();
+
+    let out_epub = temp.path().join("custom_css.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("CSS Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--css")
+        .arg(&css_file)
+        .arg("-o")
+        .arg(&out_epub)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+
+    assert!(out_epub.exists());
+}

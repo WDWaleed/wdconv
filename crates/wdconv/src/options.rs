@@ -61,6 +61,8 @@ pub struct ConvertOptions {
     pub max_file_count: usize,
     /// Optional path to a cover image file.
     pub cover: Option<std::path::PathBuf>,
+    /// Optional custom CSS stylesheet content to style the publication.
+    pub custom_css: Option<String>,
     /// Optional custom document format converter registry.
     pub converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
@@ -131,6 +133,7 @@ pub struct ConvertOptionsBuilder {
     max_dom_depth: Option<usize>,
     max_file_count: Option<usize>,
     cover: Option<std::path::PathBuf>,
+    custom_css: Option<String>,
     converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
 
@@ -228,6 +231,12 @@ impl ConvertOptionsBuilder {
     /// Sets an explicit path to a cover image file.
     pub fn cover(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.cover = Some(path.into());
+        self
+    }
+
+    /// Sets custom CSS stylesheet content to style the publication.
+    pub fn custom_css(mut self, css: impl Into<String>) -> Self {
+        self.custom_css = Some(css.into());
         self
     }
 
@@ -334,6 +343,7 @@ impl ConvertOptionsBuilder {
             max_dom_depth,
             max_file_count,
             cover: self.cover,
+            custom_css: self.custom_css,
             converter_registry: self.converter_registry,
         })
     }

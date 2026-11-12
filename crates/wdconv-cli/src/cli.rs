@@ -83,6 +83,10 @@ pub struct Cli {
     #[arg(long = "cover", value_name = "FILE")]
     pub cover: Option<PathBuf>,
 
+    /// Path to a custom CSS stylesheet file (optional; appended to standard styles)
+    #[arg(long = "css", value_name = "FILE")]
+    pub css: Option<PathBuf>,
+
     /// Print the planned structure and TOC; write nothing
     #[arg(long = "dry-run")]
     pub dry_run: bool,

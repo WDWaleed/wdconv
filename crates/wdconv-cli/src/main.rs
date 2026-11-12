@@ -82,6 +82,12 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         builder = builder.cover(cover);
     }
 
+    if let Some(ref css_path) = args.css {
+        let css_content = std::fs::read_to_string(css_path)
+            .map_err(|e| format!("failed to read custom CSS at '{}': {e}", css_path.display()))?;
+        builder = builder.custom_css(css_content);
+    }
+
     if let Some(m) = modified {
         builder = builder.modified(m);
     }

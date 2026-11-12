@@ -282,8 +282,18 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
     writer
         .start_file("OEBPS/styles/main.css", deflated_options)
         .map_err(|e| Error::Packaging(format!("failed to write main.css entry: {e}")))?;
+    let css_content = match &book.custom_css {
+        Some(custom) if !custom.trim().is_empty() => {
+            format!(
+                "{}\n\n/* Custom Styles */\n{}\n",
+                template::DEFAULT_CSS,
+                custom.trim()
+            )
+        }
+        _ => template::DEFAULT_CSS.to_string(),
+    };
     writer
-        .write_all(template::DEFAULT_CSS.as_bytes())
+        .write_all(css_content.as_bytes())
         .map_err(|e| Error::Packaging(format!("failed to write main.css data: {e}")))?;
 
     // Write all chapter documents
@@ -441,6 +451,31 @@ mod tests {
         assert!(archive.by_name("OEBPS/toc.ncx").is_ok());
         assert!(archive.by_name("OEBPS/styles/main.css").is_ok());
         assert!(archive.by_name("OEBPS/text/0001_intro.xhtml").is_ok());
+    }
+
+    #[test]
+    fn test_write_epub_with_custom_css() {
+        let mut book = Book::new(Metadata::new("CSS Test", vec!["Author".into()], "en"));
+        book.chapters.push(Chapter {
+            id: 0,
+            kind: ChapterKind::Content,
+            title: "Ch 1".into(),
+            path: "text/ch1.xhtml".into(),
+            xhtml: "<html/>".into(),
+        });
+        book.toc.push(TocEntry::new("Ch 1", 0));
+        book.custom_css = Some("h1 { color: #ff0000; font-family: serif; }".into());
+
+        let mut buffer = Cursor::new(Vec::new());
+        write_epub(&book, &mut buffer).unwrap();
+
+        let mut archive = ZipArchive::new(buffer).unwrap();
+        let mut css_file = archive.by_name("OEBPS/styles/main.css").unwrap();
+        let mut css_content = String::new();
+        std::io::Read::read_to_string(&mut css_file, &mut css_content).unwrap();
+
+        assert!(css_content.contains("h1 { color: #ff0000; font-family: serif; }"));
+        assert!(css_content.contains("body { margin: 0; padding: 0; line-height: 1.5; }"));
     }
 
     #[test]

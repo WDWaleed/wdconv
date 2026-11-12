@@ -343,6 +343,7 @@ pub fn build_book(
         chapters,
         toc,
         assets: final_assets,
+        custom_css: options.custom_css.clone(),
     };
 
     Ok((book, report))

@@ -230,6 +230,8 @@ pub struct Book {
     pub toc: Vec<TocEntry>,
     /// Static assets bundled in the container.
     pub assets: Vec<Asset>,
+    /// Optional custom CSS stylesheet content to style the publication.
+    pub custom_css: Option<String>,
 }
 
 impl Book {
@@ -251,6 +253,7 @@ impl Book {
             chapters: Vec::new(),
             toc: Vec::new(),
             assets: Vec::new(),
+            custom_css: None,
         }
     }
 }
