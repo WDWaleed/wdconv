@@ -29,7 +29,7 @@
 //!
 //! 1. **Packager**: Programmatic packaging of an in-memory [`Book`] into a stream via [`write_epub`].
 //! 2. **Content pipeline**: Document parsing, sanitization ([`sanitize_html`]), link rewriting, and asset storage ([`AssetStore`]).
-//! 3. **Folder adapter**: Directory scanning ([`scan_dir`]), planning ([`plan_dir`]), and conversion via [`convert_dir`] or [`build_book`].
+//! 3. **Folder adapter**: Directory scanning ([`scan_dir`]), planning ([`plan_dir_with_report`]), and conversion via [`convert_dir`] or [`build_book`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -431,12 +431,18 @@ fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
 
 /// Plans an EPUB conversion from an input folder, returning the planned structure and TOC.
 ///
+/// # Deprecated
+///
+/// Use [`plan_dir_with_report`] instead to avoid dropping diagnostic warnings collected
+/// during directory scanning and structure planning.
+///
 /// # Examples
 ///
 /// ```no_run
+/// # #[allow(deprecated)]
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use wdconv::{plan_dir, ConvertOptions};
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let options = ConvertOptions::builder()
 ///     .title("My Book")
 ///     .build()?;
@@ -450,10 +456,12 @@ fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
 /// # Errors
 ///
 /// Returns [`Error`] if scanning or planning fails.
+#[deprecated(
+    since = "0.1.0",
+    note = "use `plan_dir_with_report` instead to avoid dropping diagnostic warnings"
+)]
 pub fn plan_dir(input: impl AsRef<Path>, options: &ConvertOptions) -> Result<Plan, Error> {
-    let mut report = Report::new();
-    let tree = scan_dir(input, options, &mut report)?;
-    create_plan(&tree, options, &mut report)
+    plan_dir_with_report(input, options).map(|(plan, _report)| plan)
 }
 
 /// Plans an EPUB conversion from an input folder, returning both the planned structure and diagnostic report.

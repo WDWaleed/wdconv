@@ -7,7 +7,7 @@
 //! ```
 
 use std::fs;
-use wdconv::{ConvertOptions, Direction, SectionPages, convert_dir, plan_dir};
+use wdconv::{ConvertOptions, Direction, SectionPages, convert_dir, plan_dir_with_report};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== wdconv Basic Example ===\n");
@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     // 3. Optional: Inspect the planned structure before compiling.
-    let plan = plan_dir(&input_dir, &options)?;
+    let (plan, _report) = plan_dir_with_report(&input_dir, &options)?;
     println!("Planned EPUB structure ({} entries):", plan.entries.len());
     for entry in &plan.entries {
         println!("  - [{:?}] {}", entry.kind, entry.title);
