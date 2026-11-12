@@ -1,9 +1,11 @@
 //! Tolerant HTML-to-XHTML sanitizer with explicit stack traversal and depth cap.
 
 use scraper::{ElementRef, Html, Node, Selector};
-use std::path::Path;
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
+use crate::assets::AssetStore;
 use crate::report::{Report, Warning, WarningKind};
 use crate::xhtml::title::extract_chapter_title;
 
@@ -66,13 +68,37 @@ pub struct SanitizeOptions {
     /// Whether right-to-left text progression direction is enabled.
     pub is_rtl: bool,
     /// Optional map from source paths to EPUB paths for internal link rewriting.
-    pub path_map: Option<std::sync::Arc<std::collections::HashMap<std::path::PathBuf, String>>>,
+    pub path_map: Option<Arc<HashMap<PathBuf, String>>>,
     /// Optional shared content-hashed asset store for images.
-    pub asset_store: Option<std::sync::Arc<std::sync::Mutex<crate::assets::AssetStore>>>,
+    pub asset_store: Option<Arc<Mutex<AssetStore>>>,
     /// Optional input root directory on the filesystem (for resolving local images).
-    pub input_root: Option<std::path::PathBuf>,
+    pub input_root: Option<PathBuf>,
     /// Maximum allowed individual image size in bytes.
     pub max_image_size: u64,
+}
+
+impl SanitizeOptions {
+    /// Creates a builder for configuring [`SanitizeOptions`].
+    #[must_use]
+    pub fn builder() -> SanitizeOptionsBuilder {
+        SanitizeOptionsBuilder::new()
+    }
+
+    /// Sets the asset store by taking ownership of an `AssetStore`, wrapping it
+    /// internally in `Arc<Mutex<AssetStore>>`.
+    pub fn set_asset_store(&mut self, store: AssetStore) {
+        self.asset_store = Some(Arc::new(Mutex::new(store)));
+    }
+
+    /// Sets a shared asset store that is already wrapped in `Arc<Mutex<AssetStore>>`.
+    pub fn set_shared_asset_store(&mut self, store: Arc<Mutex<AssetStore>>) {
+        self.asset_store = Some(store);
+    }
+
+    /// Sets the internal link path map from either a `HashMap` or an `Arc<HashMap>`.
+    pub fn set_path_map(&mut self, path_map: impl Into<Arc<HashMap<PathBuf, String>>>) {
+        self.path_map = Some(path_map.into());
+    }
 }
 
 impl Default for SanitizeOptions {
@@ -85,6 +111,112 @@ impl Default for SanitizeOptions {
             asset_store: None,
             input_root: None,
             max_image_size: crate::options::ConvertOptions::DEFAULT_MAX_IMAGE_SIZE,
+        }
+    }
+}
+
+/// Builder for constructing [`SanitizeOptions`] without manually managing synchronization wrappers.
+#[derive(Debug, Clone)]
+pub struct SanitizeOptionsBuilder {
+    language: String,
+    max_dom_depth: usize,
+    is_rtl: bool,
+    path_map: Option<Arc<HashMap<PathBuf, String>>>,
+    asset_store: Option<Arc<Mutex<AssetStore>>>,
+    input_root: Option<PathBuf>,
+    max_image_size: u64,
+}
+
+impl Default for SanitizeOptionsBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SanitizeOptionsBuilder {
+    /// Creates a new builder initialized with default sanitization settings.
+    #[must_use]
+    pub fn new() -> Self {
+        let defaults = SanitizeOptions::default();
+        Self {
+            language: defaults.language,
+            max_dom_depth: defaults.max_dom_depth,
+            is_rtl: defaults.is_rtl,
+            path_map: defaults.path_map,
+            asset_store: defaults.asset_store,
+            input_root: defaults.input_root,
+            max_image_size: defaults.max_image_size,
+        }
+    }
+
+    /// Sets the language tag applied to the XHTML root document.
+    #[must_use]
+    pub fn language(mut self, language: impl Into<String>) -> Self {
+        self.language = language.into();
+        self
+    }
+
+    /// Sets the maximum allowed DOM depth before deep elements are dropped.
+    #[must_use]
+    pub fn max_dom_depth(mut self, depth: usize) -> Self {
+        self.max_dom_depth = depth;
+        self
+    }
+
+    /// Sets whether right-to-left text progression direction is enabled.
+    #[must_use]
+    pub fn is_rtl(mut self, is_rtl: bool) -> Self {
+        self.is_rtl = is_rtl;
+        self
+    }
+
+    /// Sets the path map from a `HashMap<PathBuf, String>` or an existing `Arc`.
+    #[must_use]
+    pub fn path_map(mut self, path_map: impl Into<Arc<HashMap<PathBuf, String>>>) -> Self {
+        self.path_map = Some(path_map.into());
+        self
+    }
+
+    /// Sets the asset store by taking ownership of an [`AssetStore`],
+    /// wrapping it in `Arc<Mutex<AssetStore>>` automatically.
+    #[must_use]
+    pub fn asset_store(mut self, store: AssetStore) -> Self {
+        self.asset_store = Some(Arc::new(Mutex::new(store)));
+        self
+    }
+
+    /// Sets an already-shared asset store wrapped in `Arc<Mutex<AssetStore>>`.
+    #[must_use]
+    pub fn shared_asset_store(mut self, store: Arc<Mutex<AssetStore>>) -> Self {
+        self.asset_store = Some(store);
+        self
+    }
+
+    /// Sets the filesystem input root directory for resolving relative image links.
+    #[must_use]
+    pub fn input_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.input_root = Some(root.into());
+        self
+    }
+
+    /// Sets the maximum individual image size limit in bytes.
+    #[must_use]
+    pub fn max_image_size(mut self, max_size: u64) -> Self {
+        self.max_image_size = max_size;
+        self
+    }
+
+    /// Constructs the final [`SanitizeOptions`].
+    #[must_use]
+    pub fn build(self) -> SanitizeOptions {
+        SanitizeOptions {
+            language: self.language,
+            max_dom_depth: self.max_dom_depth,
+            is_rtl: self.is_rtl,
+            path_map: self.path_map,
+            asset_store: self.asset_store,
+            input_root: self.input_root,
+            max_image_size: self.max_image_size,
         }
     }
 }
@@ -958,5 +1090,40 @@ mod tests {
         let doc_img = sanitize_html(html_img, "ch3", None, &options, &mut report);
         assert!(doc_img.xhtml.contains("An image"));
         assert!(doc_img.xhtml.contains("<div><span>An image</span></div>"));
+    }
+
+    #[test]
+    fn test_sanitize_options_builder() {
+        let mut path_map = HashMap::new();
+        path_map.insert(PathBuf::from("intro.html"), "text/0001_intro.xhtml".into());
+
+        let store = crate::assets::AssetStore::new();
+
+        let opts = SanitizeOptions::builder()
+            .language("fr")
+            .max_dom_depth(128)
+            .is_rtl(true)
+            .path_map(path_map)
+            .asset_store(store)
+            .input_root("/tmp")
+            .max_image_size(1024)
+            .build();
+
+        assert_eq!(opts.language, "fr");
+        assert_eq!(opts.max_dom_depth, 128);
+        assert!(opts.is_rtl);
+        assert_eq!(opts.max_image_size, 1024);
+        assert_eq!(opts.input_root, Some(PathBuf::from("/tmp")));
+        assert!(opts.path_map.is_some());
+        assert!(opts.asset_store.is_some());
+
+        // Test mutating options directly using convenience setters
+        let mut direct_opts = SanitizeOptions::default();
+        let mut map2 = HashMap::new();
+        map2.insert(PathBuf::from("a.html"), "text/a.xhtml".into());
+        direct_opts.set_path_map(map2);
+        direct_opts.set_asset_store(crate::assets::AssetStore::new());
+        assert!(direct_opts.path_map.is_some());
+        assert!(direct_opts.asset_store.is_some());
     }
 }

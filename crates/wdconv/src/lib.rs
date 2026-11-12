@@ -59,7 +59,10 @@ pub use options::{ConvertOptions, ConvertOptionsBuilder, Direction, SectionPages
 pub use plan::{Plan, PlanEntry, create_plan};
 pub use report::{Report, Warning, WarningKind};
 pub use scan::{SourceTree, scan_dir};
-pub use xhtml::{SanitizeOptions, SanitizedDocument, extract_chapter_title, sanitize_html};
+pub use xhtml::{
+    SanitizeOptions, SanitizeOptionsBuilder, SanitizedDocument, extract_chapter_title,
+    sanitize_html,
+};
 
 use std::io::{Seek, Write};
 use std::path::Path;
@@ -236,15 +239,15 @@ pub fn build_book(
                     .and_then(|s| s.to_str())
                     .unwrap_or("");
 
-                let sanitize_opts = SanitizeOptions {
-                    language: options.language.clone(),
-                    max_dom_depth: options.max_dom_depth,
-                    is_rtl,
-                    path_map: Some(std::sync::Arc::clone(&path_map_arc)),
-                    asset_store: Some(std::sync::Arc::clone(&asset_store_arc)),
-                    input_root: Some(input_root_buf.clone()),
-                    max_image_size: options.max_image_size,
-                };
+                let sanitize_opts = SanitizeOptions::builder()
+                    .language(&options.language)
+                    .max_dom_depth(options.max_dom_depth)
+                    .is_rtl(is_rtl)
+                    .path_map(std::sync::Arc::clone(&path_map_arc))
+                    .shared_asset_store(std::sync::Arc::clone(&asset_store_arc))
+                    .input_root(input_root_buf.clone())
+                    .max_image_size(options.max_image_size)
+                    .build();
 
                 let sanitized = sanitize_html(
                     &converted_doc.html,
