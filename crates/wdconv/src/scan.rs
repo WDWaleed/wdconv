@@ -270,7 +270,7 @@ fn scan_dir_recursive(
                 .map(|e| e.to_string_lossy().to_ascii_lowercase())
                 .unwrap_or_default();
 
-            if SUPPORTED_EXTENSIONS.contains(&ext.as_str()) {
+            if options.is_extension_supported(&ext) {
                 let file_len = symlink_meta.len();
                 if file_len > options.max_file_size {
                     return Err(Error::ResourceLimitExceeded(format!(

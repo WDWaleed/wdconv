@@ -59,6 +59,8 @@ pub struct ConvertOptions {
     pub max_dom_depth: usize,
     /// Maximum allowed total number of files scanned in a directory.
     pub max_file_count: usize,
+    /// Optional custom document format converter registry.
+    pub converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
 
 impl ConvertOptions {
@@ -72,6 +74,16 @@ impl ConvertOptions {
     pub const DEFAULT_MAX_DOM_DEPTH: usize = 512;
     /// Default maximum file count: 10,000 files.
     pub const DEFAULT_MAX_FILE_COUNT: usize = 10_000;
+
+    /// Returns `true` if the specified file extension is supported by this configuration.
+    #[must_use]
+    pub fn is_extension_supported(&self, ext: &str) -> bool {
+        if let Some(ref reg) = self.converter_registry {
+            reg.is_supported(ext)
+        } else {
+            crate::scan::SUPPORTED_EXTENSIONS.contains(&ext)
+        }
+    }
 
     /// Creates a new builder for configuring `ConvertOptions`.
     ///
@@ -116,6 +128,7 @@ pub struct ConvertOptionsBuilder {
     max_image_size: Option<u64>,
     max_dom_depth: Option<usize>,
     max_file_count: Option<usize>,
+    converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
 
 impl ConvertOptionsBuilder {
@@ -206,6 +219,12 @@ impl ConvertOptionsBuilder {
     /// Sets the maximum total file count limit.
     pub fn max_file_count(mut self, count: usize) -> Self {
         self.max_file_count = Some(count);
+        self
+    }
+
+    /// Sets a custom document format converter registry.
+    pub fn converter_registry(mut self, registry: crate::convert::ConverterRegistry) -> Self {
+        self.converter_registry = Some(std::sync::Arc::new(registry));
         self
     }
 
@@ -305,6 +324,7 @@ impl ConvertOptionsBuilder {
             max_image_size,
             max_dom_depth,
             max_file_count,
+            converter_registry: self.converter_registry,
         })
     }
 }

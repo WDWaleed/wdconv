@@ -34,6 +34,7 @@ impl ConvertedDoc {
 }
 
 /// Context passed to converters to allow recording warnings and diagnostic info.
+#[derive(Debug)]
 pub struct Context<'a> {
     /// Reference to the diagnostic report being constructed.
     pub report: &'a mut Report,
@@ -47,8 +48,7 @@ impl<'a> Context<'a> {
 }
 
 /// Trait implemented by input document format converters.
-#[allow(dead_code)]
-pub(crate) trait FormatConverter: Send + Sync {
+pub trait FormatConverter: Send + Sync {
     /// Unique name of this format converter.
     fn name(&self) -> &'static str;
 
@@ -60,18 +60,59 @@ pub(crate) trait FormatConverter: Send + Sync {
 }
 
 /// Registry mapping lowercase file extensions to format converters.
-#[allow(dead_code)]
-pub(crate) struct ConverterRegistry {
+#[derive(Clone)]
+pub struct ConverterRegistry {
     converters: HashMap<String, Arc<dyn FormatConverter>>,
 }
 
-#[allow(dead_code)]
+impl std::fmt::Debug for ConverterRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConverterRegistry")
+            .field("extensions", &self.supported_extensions())
+            .finish()
+    }
+}
+
+impl PartialEq for ConverterRegistry {
+    fn eq(&self, other: &Self) -> bool {
+        if self.converters.len() != other.converters.len() {
+            return false;
+        }
+        for (ext, conv) in &self.converters {
+            match other.converters.get(ext) {
+                Some(other_conv) => {
+                    if conv.name() != other_conv.name() {
+                        return false;
+                    }
+                }
+                None => return false,
+            }
+        }
+        true
+    }
+}
+
+impl Eq for ConverterRegistry {}
+
+impl Default for ConverterRegistry {
+    fn default() -> Self {
+        Self::with_defaults()
+    }
+}
+
 impl ConverterRegistry {
-    /// Creates a new registry with default built-in converters (HTML).
-    pub fn with_defaults() -> Self {
-        let mut registry = Self {
+    /// Creates a new empty converter registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
             converters: HashMap::new(),
-        };
+        }
+    }
+
+    /// Creates a new registry with default built-in converters (HTML).
+    #[must_use]
+    pub fn with_defaults() -> Self {
+        let mut registry = Self::new();
         registry.register(Arc::new(html::HtmlConverter::new()));
         registry
     }
@@ -85,8 +126,23 @@ impl ConverterRegistry {
     }
 
     /// Looks up a converter for the given file extension.
+    #[must_use]
     pub fn get(&self, ext: &str) -> Option<&dyn FormatConverter> {
         self.converters.get(&ext.to_lowercase()).map(|c| c.as_ref())
+    }
+
+    /// Checks if a file extension has a registered converter.
+    #[must_use]
+    pub fn is_supported(&self, ext: &str) -> bool {
+        self.converters.contains_key(&ext.to_lowercase())
+    }
+
+    /// Returns a sorted list of all supported extensions.
+    #[must_use]
+    pub fn supported_extensions(&self) -> Vec<String> {
+        let mut exts: Vec<String> = self.converters.keys().cloned().collect();
+        exts.sort();
+        exts
     }
 }
 
@@ -116,5 +172,44 @@ mod tests {
             .expect("conversion succeeds");
 
         assert!(converted.html.contains("Café"));
+    }
+
+    struct MockTxtConverter;
+
+    impl FormatConverter for MockTxtConverter {
+        fn name(&self) -> &'static str {
+            "txt"
+        }
+
+        fn extensions(&self) -> &'static [&'static str] {
+            &["txt", "text"]
+        }
+
+        fn to_html(&self, src: &SourceFile, _ctx: &mut Context) -> Result<ConvertedDoc, Error> {
+            let content = fs::read_to_string(&src.path).map_err(|e| Error::io(e, &src.path))?;
+            Ok(ConvertedDoc::new(format!("<p>{content}</p>")))
+        }
+    }
+
+    #[test]
+    fn test_custom_converter_registration() {
+        let mut registry = ConverterRegistry::with_defaults();
+        assert!(!registry.is_supported("txt"));
+
+        registry.register(Arc::new(MockTxtConverter));
+        assert!(registry.is_supported("txt"));
+        assert!(registry.is_supported("text"));
+        assert!(registry.is_supported("HTML"));
+
+        let temp_dir = tempfile::tempdir().unwrap();
+        let file_path = temp_dir.path().join("sample.txt");
+        fs::write(&file_path, "Hello Plain Text").unwrap();
+        let src = SourceFile::new(&file_path, PathBuf::from("sample.txt"), "txt");
+
+        let mut report = Report::new();
+        let mut ctx = Context::new(&mut report);
+        let converter = registry.get("txt").unwrap();
+        let doc = converter.to_html(&src, &mut ctx).unwrap();
+        assert_eq!(doc.html, "<p>Hello Plain Text</p>");
     }
 }

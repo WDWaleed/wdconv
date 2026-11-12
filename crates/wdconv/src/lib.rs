@@ -47,7 +47,7 @@ pub mod util;
 pub mod xhtml;
 
 pub use assets::AssetStore;
-pub use convert::ConvertedDoc;
+pub use convert::{Context, ConvertedDoc, ConverterRegistry, FormatConverter};
 pub use epub::template::{DEFAULT_CSS, render_chapter_document, render_section_page};
 pub use epub::validate_book;
 pub use error::Error;
@@ -172,7 +172,11 @@ pub fn build_book(
     let plan = create_plan(&tree, options, &mut report)?;
 
     let is_rtl = epub::opf::resolve_is_rtl(options.direction, &options.language);
-    let registry = convert::ConverterRegistry::with_defaults();
+    let registry = options
+        .converter_registry
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(convert::ConverterRegistry::with_defaults);
     let path_map_arc = std::sync::Arc::new(plan.path_map);
     let asset_store_arc = std::sync::Arc::new(std::sync::Mutex::new(assets::AssetStore::new()));
     let input_root_buf = input.as_ref().to_path_buf();
@@ -463,5 +467,48 @@ mod tests {
         assert_eq!(report.assets, 1);
         assert_eq!(book.assets.len(), 1);
         assert_eq!(book.assets[0].bytes, png);
+    }
+
+    struct SimpleMdConverter;
+
+    impl FormatConverter for SimpleMdConverter {
+        fn name(&self) -> &'static str {
+            "markdown"
+        }
+
+        fn extensions(&self) -> &'static [&'static str] {
+            &["md", "markdown"]
+        }
+
+        fn to_html(&self, src: &SourceFile, _ctx: &mut Context) -> Result<ConvertedDoc, Error> {
+            let content =
+                std::fs::read_to_string(&src.path).map_err(|e| Error::io(e, &src.path))?;
+            Ok(ConvertedDoc::new(format!(
+                "<h1>Heading</h1><p>{content}</p>"
+            )))
+        }
+    }
+
+    #[test]
+    fn test_custom_converter_pipeline_integration() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(in_dir.join("01_test.md"), "Custom Markdown Content").unwrap();
+
+        let mut registry = ConverterRegistry::with_defaults();
+        registry.register(std::sync::Arc::new(SimpleMdConverter));
+
+        let opts = ConvertOptions::builder()
+            .title("MD Test")
+            .author("Author")
+            .converter_registry(registry)
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.chapters, 1);
+        assert_eq!(book.chapters.len(), 1);
+        assert!(book.chapters[0].xhtml.contains("Custom Markdown Content"));
     }
 }
