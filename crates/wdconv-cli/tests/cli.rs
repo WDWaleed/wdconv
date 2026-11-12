@@ -460,3 +460,97 @@ fn test_cli_css_flag() {
 
     assert!(out_epub.exists());
 }
+
+#[test]
+fn test_cli_identifier_flags() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>Identifier Test</h1><p>Content</p>",
+    )
+    .unwrap();
+
+    let out_epub = temp.path().join("id_test.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("ID Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--identifier")
+        .arg("urn:isbn:978-0-123456-47-2")
+        .arg("-o")
+        .arg(&out_epub)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+
+    assert!(out_epub.exists());
+
+    let file = fs::File::open(&out_epub).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut opf_file = zip.by_name("OEBPS/content.opf").unwrap();
+    let mut opf_content = String::new();
+    std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
+    assert!(
+        opf_content
+            .contains("<dc:identifier id=\"book-id\">urn:isbn:978-0-123456-47-2</dc:identifier>")
+    );
+}
+
+#[test]
+fn test_cli_identifier_seed_flag() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>Seed Test</h1><p>Content</p>",
+    )
+    .unwrap();
+
+    let out1 = temp.path().join("seed1.epub");
+    let out2 = temp.path().join("seed2.epub");
+
+    let mut cmd1 = Command::cargo_bin("wdconv").unwrap();
+    cmd1.arg(&in_dir)
+        .arg("--title")
+        .arg("Seed Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--identifier-seed")
+        .arg("consistent-seed-42")
+        .arg("-o")
+        .arg(&out1)
+        .assert()
+        .success();
+
+    let mut cmd2 = Command::cargo_bin("wdconv").unwrap();
+    cmd2.arg(&in_dir)
+        .arg("--title")
+        .arg("Seed Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--identifier-seed")
+        .arg("consistent-seed-42")
+        .arg("-o")
+        .arg(&out2)
+        .assert()
+        .success();
+
+    let mut zip1 = zip::ZipArchive::new(fs::File::open(&out1).unwrap()).unwrap();
+    let mut opf1 = String::new();
+    std::io::Read::read_to_string(&mut zip1.by_name("OEBPS/content.opf").unwrap(), &mut opf1)
+        .unwrap();
+
+    let mut zip2 = zip::ZipArchive::new(fs::File::open(&out2).unwrap()).unwrap();
+    let mut opf2 = String::new();
+    std::io::Read::read_to_string(&mut zip2.by_name("OEBPS/content.opf").unwrap(), &mut opf2)
+        .unwrap();
+
+    assert!(opf1.contains("<dc:identifier id=\"book-id\">urn:uuid:"));
+    assert_eq!(opf1, opf2);
+}

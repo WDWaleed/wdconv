@@ -103,6 +103,14 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         builder = builder.custom_css(css_content);
     }
 
+    if let Some(id) = args.identifier {
+        builder = builder.identifier(id);
+    }
+
+    if let Some(seed) = args.identifier_seed {
+        builder = builder.identifier_seed(seed);
+    }
+
     if let Some(m) = modified {
         builder = builder.modified(m);
     }

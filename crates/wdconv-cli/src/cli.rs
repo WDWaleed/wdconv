@@ -87,6 +87,14 @@ pub struct Cli {
     #[arg(long = "css", value_name = "FILE")]
     pub css: Option<PathBuf>,
 
+    /// Explicit unique publication identifier (e.g. UUID, ISBN, or URI)
+    #[arg(long = "identifier", value_name = "STRING")]
+    pub identifier: Option<String>,
+
+    /// Seed string for deterministic UUID v5 publication identifier generation
+    #[arg(long = "identifier-seed", value_name = "STRING")]
+    pub identifier_seed: Option<String>,
+
     /// Print the planned structure and TOC; write nothing
     #[arg(long = "dry-run")]
     pub dry_run: bool,
