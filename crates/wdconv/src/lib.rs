@@ -270,6 +270,7 @@ pub fn build_book(
     metadata.identifier = options.identifier.clone();
     metadata.identifier_seed = options.identifier_seed.clone();
 
+    // Consume the asset store directly via Arc::try_unwrap, avoiding a full clone of all asset payloads.
     let final_assets = match std::sync::Arc::try_unwrap(asset_store_arc) {
         Ok(mutex) => mutex
             .into_inner()
@@ -437,5 +438,30 @@ mod tests {
         let report = Report::default();
         assert_eq!(report.chapters, 0);
         assert!(!report.has_warnings());
+    }
+
+    #[test]
+    fn test_build_book_asset_extraction() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(
+            in_dir.join("01_test.html"),
+            "<h1>Test</h1><p><img src=\"img.png\" alt=\"pic\" /></p>",
+        )
+        .unwrap();
+        let png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0];
+        std::fs::write(in_dir.join("img.png"), png).unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("Asset Test")
+            .author("Author")
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.assets, 1);
+        assert_eq!(book.assets.len(), 1);
+        assert_eq!(book.assets[0].bytes, png);
     }
 }
