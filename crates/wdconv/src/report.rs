@@ -104,6 +104,8 @@ pub enum WarningKind {
     DomDepthCapHit,
     /// A chapter body contained no content after sanitization.
     EmptyChapterBody,
+    /// A symbolic link was skipped for security and loop avoidance.
+    SymlinkSkipped,
     /// Other miscellaneous non-fatal warning.
     Other,
 }
@@ -148,6 +150,7 @@ impl fmt::Display for WarningKind {
             Self::InvalidLanguageTag => write!(f, "invalid language tag"),
             Self::DomDepthCapHit => write!(f, "DOM depth cap exceeded"),
             Self::EmptyChapterBody => write!(f, "empty chapter body"),
+            Self::SymlinkSkipped => write!(f, "symlink skipped"),
             Self::Other => write!(f, "other warning"),
         }
     }
@@ -164,6 +167,7 @@ mod tests {
             "unsupported extension"
         );
         assert_eq!(WarningKind::MissingAltText.to_string(), "missing alt text");
+        assert_eq!(WarningKind::SymlinkSkipped.to_string(), "symlink skipped");
         assert_eq!(WarningKind::Other.to_string(), "other warning");
     }
 

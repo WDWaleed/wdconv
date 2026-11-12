@@ -184,7 +184,7 @@ fn scan_dir_recursive(
         if symlink_meta.file_type().is_symlink() {
             report.push_warning(Warning::with_path(
                 &path,
-                WarningKind::Other,
+                WarningKind::SymlinkSkipped,
                 "skipping symlink; symlinks are not followed for security",
             ));
             continue;
