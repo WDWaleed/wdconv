@@ -257,6 +257,10 @@ fn scan_dir_recursive(
                 ));
             }
         } else if symlink_meta.is_file() {
+            if is_cover_file(&path, canonical_root, options) {
+                continue;
+            }
+
             *file_count += 1;
             if *file_count > options.max_file_count {
                 return Err(Error::ResourceLimitExceeded(format!(
@@ -316,6 +320,39 @@ fn scan_dir_recursive(
     });
 
     Ok(nodes)
+}
+
+pub(crate) fn is_cover_file(path: &Path, canonical_root: &Path, options: &ConvertOptions) -> bool {
+    if let Some(ref cover) = options.cover {
+        let cover_resolved = if cover.is_relative() {
+            canonical_root.join(cover)
+        } else {
+            cover.clone()
+        };
+        if let Ok(cover_canonical) = cover_resolved.canonicalize() {
+            if path == cover_canonical {
+                return true;
+            }
+        } else if path == cover_resolved {
+            return true;
+        }
+        return false;
+    }
+
+    if path.parent() == Some(canonical_root) {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            if stem.eq_ignore_ascii_case("cover") {
+                if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+                    let ext_lower = ext.to_ascii_lowercase();
+                    if matches!(ext_lower.as_str(), "png" | "jpg" | "jpeg" | "gif" | "svg") {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    false
 }
 
 impl SourceNode {

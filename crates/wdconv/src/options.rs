@@ -59,6 +59,8 @@ pub struct ConvertOptions {
     pub max_dom_depth: usize,
     /// Maximum allowed total number of files scanned in a directory.
     pub max_file_count: usize,
+    /// Optional path to a cover image file.
+    pub cover: Option<std::path::PathBuf>,
     /// Optional custom document format converter registry.
     pub converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
@@ -128,6 +130,7 @@ pub struct ConvertOptionsBuilder {
     max_image_size: Option<u64>,
     max_dom_depth: Option<usize>,
     max_file_count: Option<usize>,
+    cover: Option<std::path::PathBuf>,
     converter_registry: Option<std::sync::Arc<crate::convert::ConverterRegistry>>,
 }
 
@@ -219,6 +222,12 @@ impl ConvertOptionsBuilder {
     /// Sets the maximum total file count limit.
     pub fn max_file_count(mut self, count: usize) -> Self {
         self.max_file_count = Some(count);
+        self
+    }
+
+    /// Sets an explicit path to a cover image file.
+    pub fn cover(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.cover = Some(path.into());
         self
     }
 
@@ -324,6 +333,7 @@ impl ConvertOptionsBuilder {
             max_image_size,
             max_dom_depth,
             max_file_count,
+            cover: self.cover,
             converter_registry: self.converter_registry,
         })
     }

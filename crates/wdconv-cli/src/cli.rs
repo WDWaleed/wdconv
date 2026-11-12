@@ -79,6 +79,10 @@ pub struct Cli {
     #[arg(long = "force")]
     pub force: bool,
 
+    /// Path to a cover image file (optional; overrides auto-discovery)
+    #[arg(long = "cover", value_name = "FILE")]
+    pub cover: Option<PathBuf>,
+
     /// Print the planned structure and TOC; write nothing
     #[arg(long = "dry-run")]
     pub dry_run: bool,

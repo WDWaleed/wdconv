@@ -394,3 +394,36 @@ fn test_cli_missing_alt_warning() {
 
     assert!(out_epub.exists());
 }
+
+#[test]
+fn test_cli_cover_flag() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>Cover Test</h1><p>Content</p>",
+    )
+    .unwrap();
+    let cover_file = temp.path().join("my_cover.png");
+    let png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00];
+    fs::write(&cover_file, png).unwrap();
+
+    let out_epub = temp.path().join("cover.epub");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Cover Test")
+        .arg("--author")
+        .arg("Jane Doe")
+        .arg("--cover")
+        .arg(&cover_file)
+        .arg("-o")
+        .arg(&out_epub)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+
+    assert!(out_epub.exists());
+}

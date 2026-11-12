@@ -274,6 +274,56 @@ pub fn build_book(
     metadata.identifier = options.identifier.clone();
     metadata.identifier_seed = options.identifier_seed.clone();
 
+    // Process cover image if provided explicitly or discovered in input root.
+    if let Some(cover_candidate) = resolve_cover_file(&tree.root, options) {
+        match std::fs::read(&cover_candidate) {
+            Ok(bytes) => {
+                if bytes.len() as u64 > options.max_image_size {
+                    report.push_warning(Warning::with_path(
+                        &cover_candidate,
+                        WarningKind::OversizedAsset,
+                        format!(
+                            "cover image '{}' ({} bytes) exceeds maximum image size limit ({} bytes)",
+                            cover_candidate.display(),
+                            bytes.len(),
+                            options.max_image_size
+                        ),
+                    ));
+                } else {
+                    let ext = cover_candidate
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("");
+                    if let Some(img_format) = assets::detect_image_format(ext, &bytes) {
+                        let mut store = asset_store_arc.lock().unwrap_or_else(|p| p.into_inner());
+                        let oebps_path =
+                            store.store_image(bytes, img_format.ext, img_format.media_type);
+                        metadata.cover = Some(AssetRef(oebps_path));
+                    } else {
+                        report.push_warning(Warning::with_path(
+                            &cover_candidate,
+                            WarningKind::UnsupportedExtension,
+                            format!(
+                                "unsupported cover image format for file '{}'",
+                                cover_candidate.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            Err(e) => {
+                report.push_warning(Warning::with_path(
+                    &cover_candidate,
+                    WarningKind::MissingAsset,
+                    format!(
+                        "failed to read cover image at '{}': {e}",
+                        cover_candidate.display()
+                    ),
+                ));
+            }
+        }
+    }
+
     // Consume the asset store directly via Arc::try_unwrap, avoiding a full clone of all asset payloads.
     let final_assets = match std::sync::Arc::try_unwrap(asset_store_arc) {
         Ok(mutex) => mutex
@@ -296,6 +346,55 @@ pub fn build_book(
     };
 
     Ok((book, report))
+}
+
+fn resolve_cover_file(input_root: &Path, options: &ConvertOptions) -> Option<std::path::PathBuf> {
+    if let Some(ref cover) = options.cover {
+        let candidate = if cover.is_relative() {
+            let joined = input_root.join(cover);
+            if joined.exists() {
+                joined
+            } else {
+                cover.clone()
+            }
+        } else {
+            cover.clone()
+        };
+        return Some(candidate);
+    }
+
+    let priority_exts = ["png", "jpg", "jpeg", "gif", "svg"];
+    for ext in &priority_exts {
+        let candidate = input_root.join(format!("cover.{ext}"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    if let Ok(entries) = std::fs::read_dir(input_root) {
+        let mut matches = Vec::new();
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    if stem.eq_ignore_ascii_case("cover") {
+                        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                            let ext_lower = ext.to_ascii_lowercase();
+                            if let Some(idx) = priority_exts.iter().position(|&e| e == ext_lower) {
+                                matches.push((idx, p));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        matches.sort_by_key(|(idx, _)| *idx);
+        if let Some((_, p)) = matches.into_iter().next() {
+            return Some(p);
+        }
+    }
+
+    None
 }
 
 fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
@@ -510,5 +609,86 @@ mod tests {
         assert_eq!(report.chapters, 1);
         assert_eq!(book.chapters.len(), 1);
         assert!(book.chapters[0].xhtml.contains("Custom Markdown Content"));
+    }
+
+    #[test]
+    fn test_cover_image_auto_discovery() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(in_dir.join("01_test.html"), "<h1>Chapter 1</h1><p>Text</p>").unwrap();
+        let png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00];
+        std::fs::write(in_dir.join("cover.png"), png).unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("Cover Test")
+            .author("Author")
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.chapters, 1);
+        assert!(!report.has_warnings());
+        assert!(book.metadata.cover.is_some());
+        assert_eq!(book.assets.len(), 1);
+
+        let opf = epub::opf::generate_opf(
+            &book,
+            "urn:uuid:test",
+            std::time::SystemTime::UNIX_EPOCH,
+            Direction::Auto,
+        )
+        .unwrap();
+        assert!(opf.contains("properties=\"cover-image\""));
+    }
+
+    #[test]
+    fn test_cover_image_explicit_option() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(in_dir.join("01_test.html"), "<h1>Chapter 1</h1><p>Text</p>").unwrap();
+
+        let cover_path = temp.path().join("custom_cover.jpg");
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00];
+        std::fs::write(&cover_path, jpg).unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("Cover Test")
+            .author("Author")
+            .cover(&cover_path)
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.chapters, 1);
+        assert!(!report.has_warnings());
+        assert!(book.metadata.cover.is_some());
+        assert_eq!(book.assets.len(), 1);
+    }
+
+    #[test]
+    fn test_cover_image_missing_emits_warning() {
+        let temp = tempfile::tempdir().unwrap();
+        let in_dir = temp.path().join("in");
+        std::fs::create_dir_all(&in_dir).unwrap();
+        std::fs::write(in_dir.join("01_test.html"), "<h1>Chapter 1</h1><p>Text</p>").unwrap();
+
+        let opts = ConvertOptions::builder()
+            .title("Missing Cover Test")
+            .author("Author")
+            .cover(in_dir.join("does_not_exist.png"))
+            .build()
+            .unwrap();
+
+        let (book, report) = build_book(&in_dir, &opts).unwrap();
+        assert_eq!(report.chapters, 1);
+        assert!(book.metadata.cover.is_none());
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::MissingAsset)
+        );
     }
 }

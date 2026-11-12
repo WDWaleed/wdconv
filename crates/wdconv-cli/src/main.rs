@@ -78,6 +78,10 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .max_image_size(args.max_image_size)
         .overwrite(args.force);
 
+    if let Some(cover) = args.cover {
+        builder = builder.cover(cover);
+    }
+
     if let Some(m) = modified {
         builder = builder.modified(m);
     }
