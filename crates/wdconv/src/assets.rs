@@ -21,7 +21,7 @@ pub enum ImageDecision {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct AssetStore {
     assets: Vec<Asset>,
-    by_content: HashMap<Vec<u8>, String>,
+    by_content: HashMap<[u8; 32], String>,
     used_names: HashMap<String, usize>,
 }
 
@@ -38,11 +38,11 @@ impl AssetStore {
     /// resolves collisions by appending a numeric suffix, and returns the OEBPS-relative
     /// path (e.g. `images/3fa9c1d2a8b7e4f1.png`).
     pub fn store_image(&mut self, bytes: Vec<u8>, ext: &str, media_type: &str) -> String {
-        if let Some(existing_path) = self.by_content.get(&bytes) {
+        let hash_bytes = sha256(&bytes);
+        if let Some(existing_path) = self.by_content.get(&hash_bytes) {
             return existing_path.clone();
         }
 
-        let hash_bytes = sha256(&bytes);
         let hash_hex: String = hash_bytes[..8].iter().map(|b| format!("{b:02x}")).collect();
 
         let base_name = format!("{hash_hex}.{ext}");
@@ -57,7 +57,7 @@ impl AssetStore {
         };
 
         let oebps_path = format!("images/{final_filename}");
-        self.by_content.insert(bytes.clone(), oebps_path.clone());
+        self.by_content.insert(hash_bytes, oebps_path.clone());
         self.assets.push(Asset {
             path: oebps_path.clone(),
             media_type: media_type.to_string(),
@@ -341,6 +341,12 @@ mod tests {
         let path2 = store.store_image(png_bytes, "png", "image/png");
         assert_eq!(path1, path2);
         assert_eq!(store.len(), 1);
+
+        // Distinct content produces a separate asset
+        let other_png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6];
+        let path3 = store.store_image(other_png, "png", "image/png");
+        assert_ne!(path1, path3);
+        assert_eq!(store.len(), 2);
     }
 
     #[test]

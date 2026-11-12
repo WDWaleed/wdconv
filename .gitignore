@@ -28,4 +28,14 @@ desktop.ini
 docs/m2_audit.md
 docs/issues.md
 docs/improvements.md
+docs/benchmarking_implementation.md
+
+# Benchmark corpora (generated — not committed)
+bench/corpora/
+
+# Raw benchmark result exports
+bench/results/
+
+# Criterion HTML reports (regenerated on each run)
+target/criterion/
 
