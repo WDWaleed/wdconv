@@ -1,5 +1,6 @@
 //! Diagnostic reporting and warning types.
 
+use std::fmt;
 use std::path::PathBuf;
 
 /// Diagnostic summary report returned after planning or conversion.
@@ -105,4 +106,104 @@ pub enum WarningKind {
     EmptyChapterBody,
     /// Other miscellaneous non-fatal warning.
     Other,
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let warn_text = match self.warnings.len() {
+            1 => "1 warning".to_string(),
+            n => format!("{n} warnings"),
+        };
+        write!(
+            f,
+            "{} chapters, {} sections, {} assets ({warn_text})",
+            self.chapters, self.sections, self.assets
+        )
+    }
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(ref path) = self.path {
+            write!(f, "{}: {}: {}", path.display(), self.kind, self.message)
+        } else {
+            write!(f, "{}: {}", self.kind, self.message)
+        }
+    }
+}
+
+impl fmt::Display for WarningKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedExtension => write!(f, "unsupported extension"),
+            Self::BrokenInternalLink => write!(f, "broken internal link"),
+            Self::DisallowedScheme => write!(f, "disallowed scheme"),
+            Self::MissingAsset => write!(f, "missing asset"),
+            Self::OversizedAsset => write!(f, "oversized asset"),
+            Self::MissingAltText => write!(f, "missing alt text"),
+            Self::EmptySectionOmitted => write!(f, "empty section omitted"),
+            Self::DeepNesting => write!(f, "deep nesting"),
+            Self::NonUtf8Filename => write!(f, "non-UTF-8 filename"),
+            Self::CharsetDetectionFallback => write!(f, "charset detection fallback"),
+            Self::InvalidLanguageTag => write!(f, "invalid language tag"),
+            Self::DomDepthCapHit => write!(f, "DOM depth cap exceeded"),
+            Self::EmptyChapterBody => write!(f, "empty chapter body"),
+            Self::Other => write!(f, "other warning"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_warning_kind_display() {
+        assert_eq!(
+            WarningKind::UnsupportedExtension.to_string(),
+            "unsupported extension"
+        );
+        assert_eq!(WarningKind::MissingAltText.to_string(), "missing alt text");
+        assert_eq!(WarningKind::Other.to_string(), "other warning");
+    }
+
+    #[test]
+    fn test_warning_display_with_and_without_path() {
+        let w1 = Warning::new(WarningKind::InvalidLanguageTag, "invalid tag 'xx'");
+        assert_eq!(w1.to_string(), "invalid language tag: invalid tag 'xx'");
+
+        let w2 = Warning::with_path(
+            PathBuf::from("chapter1.html"),
+            WarningKind::MissingAsset,
+            "image not found",
+        );
+        assert_eq!(
+            w2.to_string(),
+            "chapter1.html: missing asset: image not found"
+        );
+    }
+
+    #[test]
+    fn test_report_display() {
+        let mut report = Report::new();
+        report.chapters = 3;
+        report.sections = 1;
+        report.assets = 5;
+        assert_eq!(
+            report.to_string(),
+            "3 chapters, 1 sections, 5 assets (0 warnings)"
+        );
+
+        report.push_warning(Warning::new(WarningKind::Other, "warning 1"));
+        assert_eq!(
+            report.to_string(),
+            "3 chapters, 1 sections, 5 assets (1 warning)"
+        );
+
+        report.push_warning(Warning::new(WarningKind::Other, "warning 2"));
+        assert_eq!(
+            report.to_string(),
+            "3 chapters, 1 sections, 5 assets (2 warnings)"
+        );
+    }
 }

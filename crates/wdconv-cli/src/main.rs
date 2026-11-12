@@ -121,11 +121,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         if !args.quiet {
             if args.verbose {
                 for w in &report.warnings {
-                    if let Some(ref path) = w.path {
-                        reporter.warn(&format!("{}: {}", path.display(), w.message));
-                    } else {
-                        reporter.warn(&w.message);
-                    }
+                    reporter.warn(&w.to_string());
                 }
             }
             let warn_text = if report.warnings.len() == 1 {

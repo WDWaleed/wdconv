@@ -39,25 +39,11 @@ impl ConsoleReporter {
         if !self.quiet {
             if self.verbose {
                 for w in &report.warnings {
-                    if let Some(ref path) = w.path {
-                        self.warn(&format!("{}: {}", path.display(), w.message));
-                    } else {
-                        self.warn(&w.message);
-                    }
+                    self.warn(&w.to_string());
                 }
             }
 
-            let warning_count = report.warnings.len();
-            let warn_text = if warning_count == 1 {
-                "1 warning".to_string()
-            } else {
-                format!("{warning_count} warnings")
-            };
-
-            eprintln!(
-                "Wrote {output_path} ({} chapters, {} sections, {} assets, {warn_text})",
-                report.chapters, report.sections, report.assets
-            );
+            eprintln!("Wrote {output_path} ({report})");
         }
     }
 
