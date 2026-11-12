@@ -230,7 +230,7 @@ impl<'a> DomWalker<'a> {
         let mut stack: Vec<StackAction<'a>> = Vec::new();
 
         // Push children in reverse order so they are processed in document order
-        for child in parent.children().collect::<Vec<_>>().into_iter().rev() {
+        for child in parent.children().rev() {
             stack.push(StackAction::Enter(child, 1));
         }
 
@@ -292,12 +292,7 @@ impl<'a> DomWalker<'a> {
                                                     self.pending_hoisted_ids
                                                         .push(id_val.to_string());
                                                 }
-                                                for child in node
-                                                    .children()
-                                                    .collect::<Vec<_>>()
-                                                    .into_iter()
-                                                    .rev()
-                                                {
+                                                for child in node.children().rev() {
                                                     stack.push(StackAction::Enter(child, depth));
                                                 }
                                                 continue;
@@ -390,9 +385,7 @@ impl<'a> DomWalker<'a> {
                                     self.last_was_space = false;
                                     stack.push(StackAction::Leave(canonical_tag));
 
-                                    for child in
-                                        node.children().collect::<Vec<_>>().into_iter().rev()
-                                    {
+                                    for child in node.children().rev() {
                                         stack.push(StackAction::Enter(child, depth + 1));
                                     }
                                 }
@@ -401,7 +394,7 @@ impl<'a> DomWalker<'a> {
                                 if let Some(id_val) = el.attr("id") {
                                     self.pending_hoisted_ids.push(id_val.to_string());
                                 }
-                                for child in node.children().collect::<Vec<_>>().into_iter().rev() {
+                                for child in node.children().rev() {
                                     stack.push(StackAction::Enter(child, depth));
                                 }
                             }
