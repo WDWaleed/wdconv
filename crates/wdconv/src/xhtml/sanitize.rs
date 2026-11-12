@@ -521,27 +521,53 @@ impl<'a> DomWalker<'a> {
     }
 }
 
+#[inline]
+fn check_node_meaningful<'a>(
+    node: ego_tree::NodeRef<'a, Node>,
+    pending: &mut Vec<ego_tree::NodeRef<'a, Node>>,
+) -> bool {
+    match node.value() {
+        Node::Text(t) => t.chars().any(|c| !c.is_whitespace() && c != '\u{00A0}'),
+        Node::Element(el) => {
+            let name = el.name();
+            if is_dropped_with_contents(name) {
+                false
+            } else if matches!(
+                name,
+                "img" | "br" | "hr" | "table" | "ul" | "ol" | "pre" | "blockquote" | "figure"
+            ) {
+                true
+            } else {
+                pending.push(node);
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Checks if an element has meaningful visible content (not just whitespace or non-breaking spaces).
+///
+/// Prunes dropped subtrees (e.g. `<script>`, `<style>`) and evaluates immediate children first to
+/// short-circuit in O(1) for standard text and media containers without performing full quadratic
+/// descendant walks.
 fn has_meaningful_content(node: &ego_tree::NodeRef<Node>) -> bool {
-    for desc in node.descendants() {
-        match desc.value() {
-            Node::Text(t) => {
-                if t.chars().any(|c| !c.is_whitespace() && c != '\u{00A0}') {
-                    return true;
-                }
-            }
-            Node::Element(el) => {
-                let name = el.name();
-                if matches!(
-                    name,
-                    "img" | "br" | "hr" | "table" | "ul" | "ol" | "pre" | "blockquote" | "figure"
-                ) {
-                    return true;
-                }
-            }
-            _ => {}
+    let mut pending = Vec::new();
+
+    for child in node.children() {
+        if check_node_meaningful(child, &mut pending) {
+            return true;
         }
     }
+
+    while let Some(current) = pending.pop() {
+        for child in current.children() {
+            if check_node_meaningful(child, &mut pending) {
+                return true;
+            }
+        }
+    }
+
     false
 }
 
@@ -916,5 +942,28 @@ mod tests {
 
         assert!(doc.xhtml.contains("<img alt=\"A cat\" src=\"../images/"));
         assert_eq!(store.lock().unwrap_or_else(|p| p.into_inner()).len(), 1);
+    }
+
+    #[test]
+    fn test_has_meaningful_content_nested_and_dropped() {
+        let mut report = Report::new();
+        let options = SanitizeOptions::default();
+
+        // Deeply nested container with meaningful text at the leaf
+        let html_nested = "<div><div><div><p><span>Deep content</span></p></div></div></div>";
+        let doc_nested = sanitize_html(html_nested, "ch1", None, &options, &mut report);
+        assert!(doc_nested.xhtml.contains("Deep content"));
+
+        // Container containing only dropped tags (script, style) should be dropped
+        let html_script = "<div><script>alert('ignored');</script></div><p>Visible</p>";
+        let doc_script = sanitize_html(html_script, "ch2", None, &options, &mut report);
+        assert!(doc_script.xhtml.contains("<p>Visible</p>"));
+        assert!(!doc_script.xhtml.contains("<div>"));
+
+        // Container with image (without an asset store, missing image degrades to alt text)
+        let html_img = "<div><span><img src=\"test.png\" alt=\"An image\" /></span></div>";
+        let doc_img = sanitize_html(html_img, "ch3", None, &options, &mut report);
+        assert!(doc_img.xhtml.contains("An image"));
+        assert!(doc_img.xhtml.contains("<div><span>An image</span></div>"));
     }
 }
