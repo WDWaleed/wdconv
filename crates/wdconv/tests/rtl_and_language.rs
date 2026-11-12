@@ -1,8 +1,10 @@
 use std::fs;
 use tempfile::tempdir;
 use wdconv::epub::opf::{is_rtl_language, resolve_is_rtl};
-use wdconv::options::validate_bcp47_shape;
-use wdconv::{ConvertOptions, Direction, Error, WarningKind, convert_dir, plan_dir_with_report};
+use wdconv::{
+    ConvertOptions, Direction, Error, WarningKind, convert_dir, plan_dir_with_report,
+    validate_bcp47_shape,
+};
 use zip::ZipArchive;
 
 #[test]

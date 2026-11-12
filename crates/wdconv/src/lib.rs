@@ -55,7 +55,9 @@ pub use model::{
     Asset, AssetRef, Book, Chapter, ChapterId, ChapterKind, CustomMeta, EmbeddedAsset, Metadata,
     SourceFile, SourceNode, TocEntry,
 };
-pub use options::{ConvertOptions, ConvertOptionsBuilder, Direction, SectionPages};
+pub use options::{
+    ConvertOptions, ConvertOptionsBuilder, Direction, SectionPages, validate_bcp47_shape,
+};
 pub use plan::{Plan, PlanEntry, create_plan};
 pub use report::{Report, Warning, WarningKind};
 pub use scan::{SourceTree, scan_dir};
@@ -560,6 +562,9 @@ mod tests {
         let report = Report::default();
         assert_eq!(report.chapters, 0);
         assert!(!report.has_warnings());
+
+        assert!(validate_bcp47_shape("en-US"));
+        assert!(!validate_bcp47_shape("invalid_tag"));
     }
 
     #[test]
