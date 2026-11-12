@@ -3,6 +3,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tracing::Level;
 
 mod cli;
 mod output;
@@ -13,6 +14,20 @@ use wdconv::ConvertOptions;
 
 fn main() {
     let args = Cli::parse();
+
+    // Initialise structured logging. Level follows --verbose / --quiet flags.
+    let log_level = if args.verbose {
+        Level::DEBUG
+    } else if args.quiet {
+        Level::ERROR
+    } else {
+        Level::INFO
+    };
+    tracing_subscriber::fmt()
+        .with_max_level(log_level)
+        .with_writer(std::io::stderr)
+        .init();
+
     let reporter = ConsoleReporter::new(args.verbose, args.quiet);
 
     if let Err(err) = run(args, &reporter) {

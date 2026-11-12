@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::io::{Seek, Write};
+use tracing::{debug, info};
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 use crate::error::Error;
@@ -229,6 +230,13 @@ pub fn system_time_to_zip_datetime(t: std::time::SystemTime) -> Option<zip::Date
 pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error> {
     validate_book(book)?;
 
+    info!(
+        title = %book.metadata.title,
+        chapters = book.chapters.len(),
+        assets = book.assets.len(),
+        "packaging EPUB"
+    );
+
     let modified_time = book
         .metadata
         .modified
@@ -307,6 +315,7 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
         writer.write_all(ch.xhtml.as_bytes()).map_err(|e| {
             Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}"))
         })?;
+        debug!(path = %zip_path, "wrote chapter");
     }
 
     // Write all assets
@@ -320,12 +329,14 @@ pub fn write_epub<W: Write + Seek>(book: &Book, mut out: W) -> Result<(), Error>
         writer.write_all(&asset.bytes).map_err(|e| {
             Error::Packaging(format!("failed to write asset content '{zip_path}': {e}"))
         })?;
+        debug!(path = %zip_path, "wrote asset");
     }
 
     writer
         .finish()
         .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
 
+    info!("EPUB packaging complete");
     Ok(())
 }
 

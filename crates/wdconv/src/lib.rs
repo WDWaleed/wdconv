@@ -63,6 +63,7 @@ pub use xhtml::{SanitizeOptions, SanitizedDocument, extract_chapter_title, sanit
 
 use std::io::{Seek, Write};
 use std::path::Path;
+use tracing::{debug, info, warn};
 
 /// Compiles an input directory of documents into an EPUB file at the specified output path.
 ///
@@ -168,6 +169,7 @@ pub fn build_book(
     options: &ConvertOptions,
 ) -> Result<(Book, Report), Error> {
     let mut report = Report::new();
+    info!(title = %options.title, input = %input.as_ref().display(), "starting book build");
     let tree = scan_dir(&input, options, &mut report)?;
     let plan = create_plan(&tree, options, &mut report)?;
 
@@ -186,6 +188,7 @@ pub fn build_book(
     for entry in &plan.entries {
         match entry.kind {
             ChapterKind::SectionPage { depth } => {
+                debug!(title = %entry.title, depth, "rendering section page");
                 let xhtml = epub::template::render_section_page(
                     &entry.title,
                     depth,
@@ -211,6 +214,7 @@ pub fn build_book(
                     .unwrap_or("")
                     .to_lowercase();
 
+                debug!(path = %source_path.display(), ext = %ext, "converting chapter");
                 let converter = registry.get(&ext).ok_or_else(|| {
                     Error::Conversion(format!(
                         "unsupported file format '.{ext}' for path: {}",
@@ -276,9 +280,11 @@ pub fn build_book(
 
     // Process cover image if provided explicitly or discovered in input root.
     if let Some(cover_candidate) = resolve_cover_file(&tree.root, options) {
+        debug!(path = %cover_candidate.display(), "processing cover image");
         match std::fs::read(&cover_candidate) {
             Ok(bytes) => {
                 if bytes.len() as u64 > options.max_image_size {
+                    warn!(path = %cover_candidate.display(), bytes = bytes.len(), "cover image exceeds maximum size limit; skipping");
                     report.push_warning(Warning::with_path(
                         &cover_candidate,
                         WarningKind::OversizedAsset,
@@ -298,8 +304,10 @@ pub fn build_book(
                         let mut store = asset_store_arc.lock().unwrap_or_else(|p| p.into_inner());
                         let oebps_path =
                             store.store_image(bytes, img_format.ext, img_format.media_type);
+                        info!(oebps_path = %oebps_path, media_type = img_format.media_type, "cover image embedded");
                         metadata.cover = Some(AssetRef(oebps_path));
                     } else {
+                        warn!(path = %cover_candidate.display(), "unsupported cover image format; skipping");
                         report.push_warning(Warning::with_path(
                             &cover_candidate,
                             WarningKind::UnsupportedExtension,
@@ -312,6 +320,7 @@ pub fn build_book(
                 }
             }
             Err(e) => {
+                warn!(path = %cover_candidate.display(), error = %e, "failed to read cover image");
                 report.push_warning(Warning::with_path(
                     &cover_candidate,
                     WarningKind::MissingAsset,
@@ -338,6 +347,12 @@ pub fn build_book(
     };
     report.assets = final_assets.len();
 
+    info!(
+        chapters = report.chapters,
+        assets = report.assets,
+        warnings = report.warnings.len(),
+        "book build complete"
+    );
     let book = Book {
         metadata,
         chapters,

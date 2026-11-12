@@ -8,6 +8,7 @@ use crate::util::compare_natural;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tracing::{debug, info, warn};
 
 /// The complete scanned source directory tree.
 #[non_exhaustive]
@@ -84,6 +85,7 @@ pub fn scan_dir(
     report: &mut Report,
 ) -> Result<SourceTree, Error> {
     let input_path = input.as_ref();
+    info!(path = %input_path.display(), "scanning input directory");
     if !input_path.exists() {
         return Err(Error::NotFound(input_path.to_path_buf()));
     }
@@ -114,6 +116,10 @@ pub fn scan_dir(
 
     // Rule 7: Single summary warning if depth exceeds 4
     if max_depth_seen > 4 {
+        warn!(
+            depth = max_depth_seen,
+            "directory tree nesting exceeds 4 levels; some e-readers may display deep TOC hierarchies poorly"
+        );
         report.push_warning(Warning::new(
             WarningKind::DeepNesting,
             format!(
@@ -124,6 +130,7 @@ pub fn scan_dir(
 
     // Language validation: non-fatal warning if tag doesn't conform to BCP 47
     if !crate::options::validate_bcp47_shape(&options.language) {
+        warn!(tag = %options.language, "language tag does not conform to standard BCP 47 formatting");
         report.push_warning(Warning::new(
             WarningKind::InvalidLanguageTag,
             format!(
@@ -133,6 +140,11 @@ pub fn scan_dir(
         ));
     }
 
+    info!(
+        files = file_count,
+        max_depth = max_depth_seen,
+        "scan complete"
+    );
     Ok(SourceTree {
         root: canonical_root,
         nodes,
@@ -285,6 +297,7 @@ fn scan_dir_recursive(
                     )));
                 }
 
+                debug!(path = %child_rel.display(), ext = %ext, bytes = file_len, "discovered source file");
                 nodes.push(SourceNode::File(SourceFile {
                     path,
                     rel: child_rel,
@@ -292,6 +305,7 @@ fn scan_dir_recursive(
                 }));
             } else {
                 // Rule 9: Unsupported extension skipped with warning
+                warn!(path = %child_rel.display(), ext = %ext, "skipping unsupported file extension");
                 report.push_warning(Warning::with_path(
                     &child_rel,
                     WarningKind::UnsupportedExtension,

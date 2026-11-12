@@ -22,6 +22,7 @@ ego-tree.workspace = true
 zip.workspace = true
 uuid.workspace = true
 tempfile.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
