@@ -1,7 +1,7 @@
 # wdconv
 
 [![CI](https://github.com/WDWaleed/wdconv/actions/workflows/ci.yml/badge.svg)](https://github.com/WDWaleed/wdconv/actions)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Rust: 1.85.0+](https://img.shields.io/badge/MSRV-1.85.0-orange.svg)](https://www.rust-lang.org)
 
 `wdconv` is a reusable Rust library, plus a fast command-line interface (`wdconv-cli`), that compiles a structured folder of source documents into a cleanly formatted, valid **EPUB 3.3** publication with an automatically generated, properly nested Table of Contents.
@@ -320,9 +320,4 @@ This crate requires **Rust 1.85.0** or newer.
 
 ## License
 
-Licensed under either of:
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
+Licensed under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE)).
