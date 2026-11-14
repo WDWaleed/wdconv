@@ -24,38 +24,25 @@ pub fn is_valid_xml_char(c: char) -> bool {
 }
 
 /// Escapes special XML characters for text nodes.
+#[inline]
 pub fn escape_xml_text(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if !is_valid_xml_char(c) {
-            continue;
-        }
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            other => out.push(other),
-        }
+    if s.chars().any(|c| !is_valid_xml_char(c)) {
+        let clean: String = s.chars().filter(|&c| is_valid_xml_char(c)).collect();
+        quick_xml::escape::partial_escape(&clean).into_owned()
+    } else {
+        quick_xml::escape::partial_escape(s).into_owned()
     }
-    out
 }
 
 /// Escapes special XML characters for attribute values.
+#[inline]
 pub fn escape_xml_attr(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if !is_valid_xml_char(c) {
-            continue;
-        }
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            other => out.push(other),
-        }
+    if s.chars().any(|c| !is_valid_xml_char(c)) {
+        let clean: String = s.chars().filter(|&c| is_valid_xml_char(c)).collect();
+        quick_xml::escape::escape(&clean).into_owned()
+    } else {
+        quick_xml::escape::escape(s).into_owned()
     }
-    out
 }
 
 /// Options controlling HTML sanitization and XHTML generation.
@@ -1125,5 +1112,19 @@ mod tests {
         direct_opts.set_asset_store(crate::assets::AssetStore::new());
         assert!(direct_opts.path_map.is_some());
         assert!(direct_opts.asset_store.is_some());
+    }
+
+    #[test]
+    fn test_xml_escaping_helpers() {
+        assert_eq!(
+            escape_xml_text("Hello & <World> \"quotes\""),
+            "Hello &amp; &lt;World&gt; \"quotes\""
+        );
+        assert_eq!(
+            escape_xml_attr("val & <\"test\"> 'single'"),
+            "val &amp; &lt;&quot;test&quot;&gt; &apos;single&apos;"
+        );
+        assert_eq!(escape_xml_text("Illegal \x00\x08 text"), "Illegal  text");
+        assert_eq!(escape_xml_attr("Illegal \x00\x08 attr"), "Illegal  attr");
     }
 }

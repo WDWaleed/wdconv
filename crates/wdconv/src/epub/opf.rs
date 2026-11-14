@@ -8,20 +8,10 @@ use std::time::SystemTime;
 use uuid::Uuid;
 
 /// Helper to escape XML special characters: `&`, `<`, `>`, `"`, and `'`.
+#[inline]
 #[must_use]
 pub fn xml_escape(s: &str) -> String {
-    let mut escaped = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&apos;"),
-            other => escaped.push(other),
-        }
-    }
-    escaped
+    quick_xml::escape::escape(s).into_owned()
 }
 
 /// Formats a [`SystemTime`] into EPUB 3.3 `dcterms:modified` format: `YYYY-MM-DDThh:mm:ssZ`.
@@ -361,5 +351,14 @@ mod tests {
         let v5_meta_2 = resolve_identifier(&book_with_seed, None);
         assert_eq!(v5_meta_1, v5_meta_2);
         assert!(v5_meta_1.starts_with("urn:uuid:"));
+    }
+
+    #[test]
+    fn test_xml_escape() {
+        assert_eq!(
+            xml_escape("Tom & Jerry <'special'> \"edition\""),
+            "Tom &amp; Jerry &lt;&apos;special&apos;&gt; &quot;edition&quot;"
+        );
+        assert_eq!(xml_escape("plain text"), "plain text");
     }
 }
