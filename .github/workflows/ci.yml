@@ -73,10 +73,10 @@ jobs:
 
       - name: Pin transitive dependencies to MSRV-compatible versions
         run: |
-          cargo update encoding_rs --precise 0.8.39
-          cargo update uuid --precise 1.24.1
-          cargo update proptest --precise 1.6.0
-          cargo update zopfli --precise 0.8.3
+          cargo update -p encoding_rs --precise 0.8.35
+          cargo update -p uuid --precise 1.24.1
+          cargo update -p proptest --precise 1.6.0
+          cargo update -p zopfli --precise 0.8.3
 
       - name: Verify build on MSRV
         run: cargo check --workspace --all-targets
