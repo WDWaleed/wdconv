@@ -39,3 +39,7 @@ bench/results/
 # Criterion HTML reports (regenerated on each run)
 target/criterion/
 
+# EPUBCheck validator
+epubcheck-5.1.0/
+
+TODO.md
