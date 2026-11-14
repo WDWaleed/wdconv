@@ -1,0 +1,32 @@
+# Configuration for cargo-audit (https://github.com/rustsec/rustsec/tree/main/cargo-audit)
+
+[advisories]
+ignore = [
+    # fxhash: Unmaintained transitive dependency pulled by scraper / ego-tree.
+    "RUSTSEC-2025-0057",
+
+    # quick-xml: Quadratic run time when checking start tag for duplicate attribute names.
+    # wdconv does not parse untrusted XML with attribute duplication checking in production;
+    # quick-xml is solely used for XML entity escaping in production.
+    "RUSTSEC-2026-0194",
+
+    # quick-xml: Unbounded namespace-declaration allocation in NsReader.
+    # wdconv does not use NsReader in production.
+    "RUSTSEC-2026-0195",
+
+    # zip: Insecure preservation of SUID/SGID bits during ZIP extraction.
+    # wdconv only packages/writes ZIP archives and never extracts untrusted ZIP archives.
+    "RUSTSEC-2026-0367",
+
+    # zip: ZipArchive::extract creates symbolic links outside destination directory.
+    # wdconv only packages/writes ZIP archives and never extracts untrusted ZIP archives.
+    "RUSTSEC-2026-0368",
+
+    # zip: ZipStreamReader::extract and ZipArchive::extract apply Unix permissions through symlinks.
+    # wdconv only packages/writes ZIP archives and never extracts untrusted ZIP archives.
+    "RUSTSEC-2026-0369",
+
+    # zip: ZipArchive::extract aborts process on symlink entry with large declared size.
+    # wdconv only packages/writes ZIP archives and never extracts untrusted ZIP archives.
+    "RUSTSEC-2026-0429",
+]
