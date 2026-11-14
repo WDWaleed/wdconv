@@ -18,8 +18,10 @@
   - Decodes foreign encodings (UTF-8, UTF-8 BOM, ISO-8859-1 / Latin-1, Shift-JIS, Windows-1252) into valid UTF-8.
   - Cleans typography, hoists anchored IDs out of stripped markup, and generates fallback chapter headings if none are present.
 - **Content-Hashed Asset Pipeline**:
-  - Discovers local images, deduplicates identical binaries via SHA-256 content hashes, and stores them in `OEBPS/images/`.
+  - Discovers local images (PNG, JPEG, GIF, **SVG**), deduplicates identical binaries via SHA-256 content hashes (via the audited `sha2` crate), and stores them in `OEBPS/images/`.
   - Missing or oversized images degrade gracefully to descriptive fallback text and emit diagnostics.
+- **Cover Image Support**: Automatically discovers a cover image at the root of the input directory (`cover.png`, `cover.jpg`, `cover.jpeg`, `cover.gif`, `cover.svg`), or accept an explicit path via `--cover`. Embeds it with the EPUB `properties="cover-image"` manifest entry.
+- **Custom CSS Stylesheets**: Inject per-book typography, fonts, and branding via `--css <FILE>`. Custom rules are appended to the built-in stylesheet inside `styles/main.css`.
 - **Link Rewriting & Scheme Allow-List**:
   - Rewrites internal cross-document links between source files (`href="subfolder/chapter.html#anchor"`) to EPUB internal package paths (`href="text/0002_chapter.xhtml#anchor"`).
   - External links are restricted to safe schemes (`http:`, `https:`, `mailto:`). Unsafe links (`javascript:`, `file:`, `data:`) are neutralized.
@@ -30,7 +32,10 @@
   - Inspects `<img>` elements and reports diagnostic warnings for missing `alt` attributes.
 - **Deterministic & Reproducible**:
   - Deterministic natural sorting (`01_intro.html`, `02_chapter.html`, `10_epilogue.html`).
-  - Reproducible ZIP archives with deterministic timestamp support (`SOURCE_DATE_EPOCH`) and deterministic UUID v5 generation.
+  - Reproducible ZIP archives with deterministic timestamp support (`SOURCE_DATE_EPOCH`) and deterministic UUID v5 generation from a custom `--identifier-seed`.
+  - Set an explicit `--identifier` (UUID, ISBN, or URI) for stable publication IDs across builds.
+- **Structured Logging**: Real-time progress events via the [`tracing`](https://docs.rs/tracing) ecosystem. Use `--verbose` for per-file DEBUG traces or `--quiet` for errors only.
+- **Extensible Format Registry**: Plug in custom format converters (`FormatConverter` trait + `ConverterRegistry`) to support additional input formats beyond HTML.
 - **Hardened Resource Limits**:
   - Safety caps on folder recursion depth, total scanned file count, file sizes, image sizes, and DOM nesting depth.
   - `#![forbid(unsafe_code)]` across the entire codebase.
@@ -74,6 +79,15 @@ wdconv ./arabic_novel -t "رواية جديدة" -a "مؤلف أول" -a "مؤل
 
 # Suppress divider pages for section folders
 wdconv ./my_book -t "My Book" -a "Author" --section-pages none
+
+# Custom cover image and CSS stylesheet
+wdconv ./my_book -t "My Book" -a "Author" --cover ./cover.png --css ./custom.css
+
+# Deterministic build with explicit identifier seed
+wdconv ./my_book -t "My Book" -a "Author" --identifier-seed "my-book-v1"
+
+# Verbose real-time progress output
+wdconv ./my_book -t "My Book" -a "Author" -v
 ```
 
 #### CLI Options Reference
@@ -87,13 +101,17 @@ wdconv ./my_book -t "My Book" -a "Author" --section-pages none
 | `-l, --language <TAG>` | BCP 47 language tag (e.g. `en`, `ar`, `fr`, `zh`) | `en` |
 | `--direction <auto\|ltr\|rtl>` | Reading progression direction | `auto` |
 | `--section-pages <all\|none>` | Generate standalone divider pages for section folders | `all` |
+| `--cover <FILE>` | Path to a cover image (overrides auto-discovery of `cover.{png,jpg,gif,svg}`) | auto-discovered |
+| `--css <FILE>` | Path to a custom CSS stylesheet (appended to built-in styles) | none |
+| `--identifier <STRING>` | Explicit unique publication identifier (UUID, ISBN, or URI) | auto-generated |
+| `--identifier-seed <STRING>` | Seed for deterministic UUID v5 publication identifier generation | none |
 | `--max-depth <N>` | Maximum allowed folder nesting depth | `32` |
 | `--max-file-size <BYTES>` | Maximum individual source file size in bytes | `52428800` (50 MiB) |
 | `--max-file-count <N>` | Maximum total number of scanned files | `10000` |
 | `--max-image-size <BYTES>` | Maximum individual image size before degrading | `20971520` (20 MiB) |
 | `--force` | Overwrite output file if it already exists | `false` |
 | `--dry-run` | Print planned structure and TOC without writing files | `false` |
-| `-v, --verbose` | Print detailed per-file progress and diagnostics | `false` |
+| `-v, --verbose` | Print detailed per-file progress and diagnostics (DEBUG level) | `false` |
 | `-q, --quiet` | Suppress non-error output | `false` |
 
 ---
@@ -115,6 +133,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .section_pages(SectionPages::All)
         .max_depth(16)
         .overwrite(true)
+        // Optional: embed a cover image
+        // .cover(std::path::PathBuf::from("cover.png"))
+        // Optional: append custom CSS rules
+        // .custom_css("body { font-family: serif; }".to_string())
+        // Optional: deterministic publication identifier
+        // .identifier_seed("my-book-v1")
         .build()?;
 
     let report = convert_dir("./book_source", "book.epub", &options)?;
@@ -126,14 +150,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         report.warnings.len()
     );
 
+    for warning in &report.warnings {
+        eprintln!("Warning: {warning}");
+    }
+
     Ok(())
 }
 ```
 
-#### Inspect or Dry-Run Plan
+#### Inspect Warnings with `plan_dir_with_report`
+
+Use `plan_dir_with_report` (preferred) to inspect the scan plan and any diagnostics before committing to a full build. The older `plan_dir` is deprecated.
 
 ```rust,no_run
-use wdconv::{plan_dir, ConvertOptions};
+use wdconv::{plan_dir_with_report, ConvertOptions};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = ConvertOptions::builder()
@@ -141,9 +171,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .author("Jane Doe")
         .build()?;
 
-    let plan = plan_dir("./book_source", &options)?;
+    let (plan, report) = plan_dir_with_report("./book_source", &options)?;
     for entry in &plan.entries {
         println!("{:?} => {}", entry.kind, entry.title);
+    }
+    for warning in &report.warnings {
+        eprintln!("Warning: {warning}");
     }
 
     Ok(())
@@ -184,6 +217,53 @@ See [`crates/wdconv/examples/basic.rs`](crates/wdconv/examples/basic.rs) for an 
 
 ```bash
 cargo run --example basic -p wdconv
+```
+
+#### Structured Diagnostics
+
+All warnings implement `Display` for easy reporting. `WarningKind` has dedicated variants (e.g. `SymlinkSkipped`, `MissingAlt`, `OversizedImage`) for programmatic filtering:
+
+```rust,no_run
+use wdconv::WarningKind;
+
+for warning in &report.warnings {
+    // Print using the standard Display impl: "path/to/file: MissingAlt: ..."
+    eprintln!("{warning}");
+
+    // Or pattern-match on the kind for custom handling
+    if warning.kind == WarningKind::SymlinkSkipped {
+        // handle symlink notice specifically
+    }
+}
+```
+
+#### Custom Format Converters
+
+Register custom format converters to extend input format support beyond HTML:
+
+```rust,no_run
+use wdconv::{ConvertOptions, Context, ConvertedDoc, ConverterRegistry, FormatConverter};
+
+struct MarkdownConverter;
+
+impl FormatConverter for MarkdownConverter {
+    fn supported_extensions(&self) -> &[&str] { &["md", "markdown"] }
+    fn convert(&self, ctx: &Context) -> Result<ConvertedDoc, Box<dyn std::error::Error + Send + Sync>> {
+        // convert Markdown bytes to XHTML
+        let html = format!("<html><body><p>{}</p></body></html>",
+                           String::from_utf8_lossy(&ctx.bytes));
+        Ok(ConvertedDoc { xhtml: html, title: None })
+    }
+}
+
+let mut registry = ConverterRegistry::default();
+registry.register(Box::new(MarkdownConverter));
+
+let options = ConvertOptions::builder()
+    .title("My Book")
+    .author("Author")
+    .converter_registry(registry)
+    .build()?;
 ```
 
 ---
