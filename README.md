@@ -1,6 +1,6 @@
 # wdconv
 
-[![CI](https://github.com/wd/wdconv/actions/workflows/ci.yml/badge.svg)](https://github.com/wd/wdconv/actions)
+[![CI](https://github.com/WDWaleed/wdconv/actions/workflows/ci.yml/badge.svg)](https://github.com/WDWaleed/wdconv/actions)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust: 1.85.0+](https://img.shields.io/badge/MSRV-1.85.0-orange.svg)](https://www.rust-lang.org)
 
