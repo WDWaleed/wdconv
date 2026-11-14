@@ -157,20 +157,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
 
 /// Generates the default output filename from the title: `./<slug>.epub`, or `./book.epub`.
 fn default_output_path(title: &str) -> PathBuf {
-    let mut slug = String::new();
-    let mut prev_dash = false;
-
-    for c in title.chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c.to_ascii_lowercase());
-            prev_dash = false;
-        } else if !prev_dash && !slug.is_empty() {
-            slug.push('-');
-            prev_dash = true;
-        }
-    }
-
-    let slug = slug.trim_end_matches('-');
+    let slug = wdconv::generate_slug(title, 40);
     let filename = if slug.is_empty() {
         "book.epub".to_string()
     } else {
@@ -192,5 +179,28 @@ fn parse_source_date_epoch() -> Result<Option<SystemTime>, String> {
         }
         Err(env::VarError::NotPresent) => Ok(None),
         Err(e) => Err(format!("failed to read SOURCE_DATE_EPOCH: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_output_path() {
+        assert_eq!(
+            default_output_path("My Book"),
+            PathBuf::from("my-book.epub")
+        );
+        assert_eq!(
+            default_output_path("Éléphant & Co"),
+            PathBuf::from("elephant-co.epub")
+        );
+        assert_eq!(default_output_path(""), PathBuf::from("book.epub"));
+        assert_eq!(default_output_path("!@#$%^"), PathBuf::from("book.epub"));
+        assert_eq!(
+            default_output_path("日本語"),
+            PathBuf::from("ri-ben-yu.epub")
+        );
     }
 }

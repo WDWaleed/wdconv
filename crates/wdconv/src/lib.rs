@@ -61,6 +61,7 @@ pub use options::{
 pub use plan::{Plan, PlanEntry, create_plan};
 pub use report::{Report, Warning, WarningKind};
 pub use scan::{SourceTree, scan_dir};
+pub use util::generate_slug;
 pub use xhtml::{
     SanitizeOptions, SanitizeOptionsBuilder, SanitizedDocument, extract_chapter_title,
     sanitize_html,
