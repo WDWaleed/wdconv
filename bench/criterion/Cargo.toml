@@ -1,0 +1,17 @@
+[package]
+name    = "wdconv-bench-criterion"
+version = "0.1.0"
+edition = "2024"
+
+# Keep this crate outside the workspace [members] list so Criterion
+# never becomes a transitive dependency of wdconv itself.
+[workspace]
+
+[[bench]]
+name    = "epub_pipeline"
+harness = false   # use Criterion's own harness, not libtest
+
+[dependencies]
+wdconv    = { path = "../../crates/wdconv" }
+criterion = { version = "0.5", features = ["html_reports"] }
+tempfile  = "3"
