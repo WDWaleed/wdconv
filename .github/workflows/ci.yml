@@ -83,6 +83,7 @@ jobs:
 
   epubcheck:
     name: EPUBCheck Validation Gate
+    needs: [test, lint]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
