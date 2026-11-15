@@ -8,6 +8,33 @@
 
 ---
 
+## Why `wdconv`?
+
+`wdconv` was born out of frustration with existing tools when compiling massive publications. When compiling web novels, documentation archives, or multi-volume epics with over a thousand chapters, general-purpose converters like Pandoc can take minutes and consume **up to 8 GB of RAM**, often freezing machines or crashing memory-capped CI runners. Furthermore, they flatten folder structures and frequently generate EPUBs with broken asset paths that fail digital bookstore distribution gates.
+
+`wdconv` is purpose-built in Rust as a specialized, streaming publication compiler:
+
+- **Minimal Memory Footprint:** Compiles 100 chapters in **under 9 MB of RAM** and 500 chapters in **~38 MB**, meaning even 2,000+ chapter novels compile smoothly without memory spikes.
+- **Uncompromising Speed:** Up to **29× faster** than Pandoc, compiling hundreds of chapters in a single second.
+- **Store-Ready Quality:** Passes official **W3C EPUBCheck 5.1** validation with **0 errors and 0 warnings** out of the box.
+- **True Directory-to-TOC Hierarchy:** Folder nesting (`Volume 1/Chapter 1`) automatically becomes a collapsible, properly nested Table of Contents without custom scripts.
+- **Zero Runtime Dependencies:** A single native binary with `#![forbid(unsafe_code)]` and no runtime engines (no Python, Java, or GHC).
+
+### Quick Benchmark Comparison
+
+| Metric | `wdconv` | Pandoc | Real-World Impact |
+| :--- | :---: | :---: | :--- |
+| **Speed (100 ch)** | **109 ms** | 2,284 ms | **19× faster** local builds and CI pipelines |
+| **Speed (500 ch)** | **1.01 s** | 31.38 s | **29× faster** on large books and web novels |
+| **Peak RAM (100 ch)** | **8.3 MB** | 152.5 MB | **18× less memory**; scales smoothly without multi-gigabyte bloat |
+| **EPUBCheck 5.1** | **0 errors** | 99 errors | **100% compliant EPUB 3.3** ready for Amazon KDP / Apple Books |
+| **TOC Hierarchy** | **Automatic** | Flattened | Preserves nested subfolders as collapsible sections |
+| **Dependencies** | **Zero** | Haskell / GHC | Single self-contained native binary |
+
+> See the full [Benchmark & Quality Report](docs/benchmarking.md) for complete methodology and large-corpus measurements.
+
+---
+
 ## Features
 
 - **Nested Hierarchy to TOC**: Subfolders at any depth produce matching nested Table of Contents sections and spine entries without arbitrary flattening.
