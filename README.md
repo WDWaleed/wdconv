@@ -18,7 +18,7 @@
   - Decodes foreign encodings (UTF-8, UTF-8 BOM, ISO-8859-1 / Latin-1, Shift-JIS, Windows-1252) into valid UTF-8.
   - Cleans typography, hoists anchored IDs out of stripped markup, and generates fallback chapter headings if none are present.
 - **Content-Hashed Asset Pipeline**:
-  - Discovers local images (PNG, JPEG, GIF, **SVG**), deduplicates identical binaries via SHA-256 content hashes (via the audited `sha2` crate), and stores them in `OEBPS/images/`.
+  - Discovers local images (PNG, JPEG, GIF, **SVG**), deduplicates identical binaries via SHA-256 content hashes, and stores them in `OEBPS/images/`.
   - Missing or oversized images degrade gracefully to descriptive fallback text and emit diagnostics.
 - **Cover Image Support**: Automatically discovers a cover image at the root of the input directory (`cover.png`, `cover.jpg`, `cover.jpeg`, `cover.gif`, `cover.svg`), or accept an explicit path via `--cover`. Embeds it with the EPUB `properties="cover-image"` manifest entry.
 - **Custom CSS Stylesheets**: Inject per-book typography, fonts, and branding via `--css <FILE>`. Custom rules are appended to the built-in stylesheet inside `styles/main.css`.
@@ -160,7 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #### Inspect Warnings with `plan_dir_with_report`
 
-Use `plan_dir_with_report` (preferred) to inspect the scan plan and any diagnostics before committing to a full build. The older `plan_dir` is deprecated.
+Use `plan_dir_with_report` to inspect the planned structure and any diagnostics before compiling:
 
 ```rust,no_run
 use wdconv::{plan_dir_with_report, ConvertOptions};
@@ -242,22 +242,33 @@ for warning in &report.warnings {
 Register custom format converters to extend input format support beyond HTML:
 
 ```rust,no_run
-use wdconv::{ConvertOptions, Context, ConvertedDoc, ConverterRegistry, FormatConverter};
+use std::sync::Arc;
+use wdconv::{
+    Context, ConvertedDoc, ConverterRegistry, ConvertOptions, Error, FormatConverter, SourceFile,
+};
 
 struct MarkdownConverter;
 
 impl FormatConverter for MarkdownConverter {
-    fn supported_extensions(&self) -> &[&str] { &["md", "markdown"] }
-    fn convert(&self, ctx: &Context) -> Result<ConvertedDoc, Box<dyn std::error::Error + Send + Sync>> {
-        // convert Markdown bytes to XHTML
-        let html = format!("<html><body><p>{}</p></body></html>",
-                           String::from_utf8_lossy(&ctx.bytes));
-        Ok(ConvertedDoc { xhtml: html, title: None })
+    fn name(&self) -> &'static str {
+        "markdown"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["md", "markdown"]
+    }
+
+    fn to_html(&self, src: &SourceFile, _ctx: &mut Context) -> Result<ConvertedDoc, Error> {
+        let content = std::fs::read_to_string(&src.path)
+            .map_err(|e| Error::io(e, &src.path))?;
+        // Convert Markdown content into intermediate HTML
+        let html = format!("<h1>{}</h1><p>{content}</p>", src.rel_path.display());
+        Ok(ConvertedDoc::new(html))
     }
 }
 
-let mut registry = ConverterRegistry::default();
-registry.register(Box::new(MarkdownConverter));
+let mut registry = ConverterRegistry::with_defaults();
+registry.register(Arc::new(MarkdownConverter));
 
 let options = ConvertOptions::builder()
     .title("My Book")
@@ -309,6 +320,8 @@ my_book/
 - [`crates/wdconv`](crates/wdconv): The core reusable library.
 - [`crates/wdconv-cli`](crates/wdconv-cli): The command-line executable.
 - [`fixtures`](fixtures): Test suites covering flat structures, nested directories, images, link rewriting, foreign encodings, RTL, and empty bodies.
+- [`bench`](bench): Comprehensive benchmarking suite (corpus generator, Criterion microbenchmarks, Pandoc comparison scripts).
+- [`docs`](docs): Documentation, architecture notes, and [performance benchmarks](docs/benchmarking.md).
 
 ---
 
