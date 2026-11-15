@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -142,4 +143,55 @@ jobs:
 
       - name: Security audit check
         run: cargo audit
+
+  benchmark:
+    name: Performance Benchmarks
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install hyperfine
+        uses: taiki-e/install-action@hyperfine
+
+      - name: Install pandoc
+        run: sudo apt-get install -y pandoc
+
+      - name: Build release binary
+        run: cargo build --release --workspace
+
+      - name: Generate medium corpus
+        run: |
+          cargo run --manifest-path bench/gen/Cargo.toml --release -- \
+              --chapters 100 --words-per-chapter 1000 \
+              --images 20 --image-size-kb 50 \
+              --depth 2 --seed 42 \
+              --output bench/corpora/medium
+
+      - name: Run Hyperfine (medium corpus)
+        run: |
+          mkdir -p bench/results
+          hyperfine \
+              --warmup 2 --min-runs 10 \
+              --export-markdown bench/results/medium_wall_time.md \
+              --export-json    bench/results/medium_wall_time.json \
+              "target/release/wdconv bench/corpora/medium \
+                  --title 'Bench Book' --author 'Bench Author' \
+                  --output /tmp/wdconv.epub --force" \
+              "bash bench/pandoc_convert.sh \
+                  bench/corpora/medium /tmp/pandoc.epub 'Bench Book'"
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ github.sha }}
+          path: bench/results/
+          retention-days: 90
 
