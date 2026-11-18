@@ -1,0 +1,28 @@
+# Memory and performance budgets for wdconv
+# Recorded during Milestone M00 baseline
+
+[workload.epub_plain]
+description = "Text-focused EPUB compilation without extensive bitmap assets"
+# Linear fit envelope based on baseline measurements:
+base_mb = 6.0
+slope_mb_per_corpus_mb = 0.05
+max_rss_small_mb = 10.0
+max_rss_medium_mb = 15.0
+max_rss_large_mb = 30.0
+
+[workload.epub_assets]
+description = "EPUB compilation with hundreds of embedded images and asset deduplication"
+base_mb = 8.0
+slope_mb_per_corpus_mb = 0.15
+max_rss_500ch_mb = 25.0
+
+[baseline.measurements]
+# Shipped v0.1.0 baseline measurements:
+unicode_names_rss_mb = 5.80
+rtl_rss_mb = 5.77
+nested_deep_rss_mb = 5.83
+hostile_rss_mb = 5.79
+images_500_rss_mb = 7.20
+text_1000_rss_mb = 7.93
+epubcheck_errors = 0
+epubcheck_warnings = 0

@@ -29,6 +29,11 @@ docs/m2_audit.md
 docs/issues.md
 docs/improvements.md
 docs/benchmarking_implementation.md
+docs/next_steps.md
+docs/architecture/
+docs/copilot_audit/
+docs/wdconv_architecture_v2
+
 
 # Benchmark corpora (generated — not committed)
 bench/corpora/
@@ -41,5 +46,8 @@ target/criterion/
 
 # EPUBCheck validator
 epubcheck-5.1.0/
+
+# Differential test harness working directory
+bench/diff_work/
 
 TODO.md
