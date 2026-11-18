@@ -1,0 +1,340 @@
+//! Typst *source* writer (S-15: producing `.typ` text is separate from compiling it).
+//!
+//! Security model (S-14): Typst markup contains a scripting language (`#read(...)`, `#import`).
+//! Therefore (1) every text run is escaped with [`typst_escape`], (2) every string argument goes
+//! through [`typst_string`], (3) code blocks and inline code are emitted as `#raw("...")` string
+//! arguments, never as backtick fences, (4) Typst-notation math containing `#` or `$` is rejected,
+//! and (5) raw `typst` content passes only with `RawPolicy::Allow`.
+
+use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
+use std::io::{BufWriter, Write};
+use wdconv_assets::{strip_scheme, AssetStore};
+use wdconv_core::{Direction, Error, RawPolicy, Report, Result};
+use wdconv_ir::*;
+
+#[derive(Debug, Clone)]
+pub struct TypstOptions {
+    pub raw: RawPolicy,
+    /// Directory prefix used in `#image("<prefix><name>")` references.
+    pub asset_prefix: String,
+    pub toc: bool,
+}
+
+impl Default for TypstOptions {
+    fn default() -> Self {
+        TypstOptions { raw: RawPolicy::Strip, asset_prefix: "assets/".into(), toc: false }
+    }
+}
+
+/// Escape text for Typst *markup* mode.
+pub fn typst_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut prev: Option<char> = None;
+    for c in s.chars() {
+        let special = matches!(c, '\\' | '#' | '$' | '*' | '_' | '`' | '@' | '<' | '>' | '[' | ']' | '~' | '/' | '-' | '+' | '=')
+            || (c == '.' && prev.is_some_and(|p| p.is_ascii_digit()));
+        if special {
+            out.push('\\');
+        }
+        out.push(c);
+        prev = Some(c);
+    }
+    out
+}
+
+/// A Typst string literal (for function arguments).
+pub fn typst_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn werr(e: std::io::Error) -> Error {
+    Error::Write(e.to_string())
+}
+
+struct T<'r, 'w> {
+    out: &'w mut dyn Write,
+    report: &'r Report,
+    source: &'r str,
+    opts: &'r TypstOptions,
+    close: Vec<(TagKind, String)>,
+    code: Option<(String, String)>,
+    img: Option<(String, String)>,
+    latex_noted: bool,
+}
+
+impl T<'_, '_> {
+    fn w(&mut self, s: &str) -> Result<()> {
+        self.out.write_all(s.as_bytes()).map_err(werr)
+    }
+    fn open(&mut self, k: TagKind, open: &str, close: &str) -> Result<()> {
+        self.w(open)?;
+        self.close.push((k, close.to_string()));
+        Ok(())
+    }
+    fn start(&mut self, tag: Tag<'_>) -> Result<()> {
+        let k = tag.kind();
+        if self.img.is_some() {
+            self.close.push((k, String::new()));
+            return Ok(());
+        }
+        match tag {
+            Tag::Paragraph => self.open(k, "", "\n\n"),
+            Tag::Plain => self.open(k, "", ""),
+            Tag::Heading { level, .. } => self.open(k, &format!("#heading(level: {})[", level.clamp(1, 6)), "]\n\n"),
+            Tag::BlockQuote => self.open(k, "#quote(block: true)[", "]\n\n"),
+            Tag::Callout(_) => self.open(k, "#block(inset: 8pt, stroke: (left: 2pt))[", "]\n\n"),
+            Tag::CodeBlock { lang, .. } => {
+                self.code = Some((lang.to_string(), String::new()));
+                self.close.push((k, String::new()));
+                Ok(())
+            }
+            Tag::List { start: None } => self.open(k, "#list(", ")\n\n"),
+            Tag::List { start: Some(n) } => self.open(k, &format!("#enum(start: {n}, "), ")\n\n"),
+            Tag::ListItem { checked } => {
+                let mark = match checked {
+                    Some(true) => "\u{2611} ",
+                    Some(false) => "\u{2610} ",
+                    None => "",
+                };
+                self.open(k, &format!("[{mark}"), "],")
+            }
+            Tag::DefinitionList => self.open(k, "#terms(", ")\n\n"),
+            Tag::DefinitionTerm => self.open(k, "terms.item([", "], "),
+            Tag::DefinitionDef => self.open(k, "[", "]),"),
+            Tag::LineBlock => self.open(k, "#block[", "]\n\n"),
+            Tag::Line => self.open(k, "", " \\\n"),
+            Tag::Table { aligns, .. } => {
+                let n = aligns.len().max(1);
+                let al: Vec<&str> = (0..n)
+                    .map(|i| match aligns.get(i) {
+                        Some(Align::Left) => "left",
+                        Some(Align::Center) => "center",
+                        Some(Align::Right) => "right",
+                        _ => "auto",
+                    })
+                    .collect();
+                self.open(k, &format!("#table(columns: {n}, align: ({},), ", al.join(", ")), ")\n\n")
+            }
+            Tag::TableHead => self.open(k, "table.header(", "),"),
+            Tag::TableFoot => self.open(k, "table.footer(", "),"),
+            Tag::TableBody | Tag::TableRow => self.open(k, "", ""),
+            Tag::TableCell { colspan, rowspan, .. } => self.open(k, &format!("table.cell(colspan: {colspan}, rowspan: {rowspan})["), "],"),
+            Tag::Caption => self.open(k, "#text(size: 0.9em, style: \"italic\")[", "]\n\n"),
+            Tag::Div { .. } | Tag::Figure { .. } => self.open(k, "#block[", "]\n\n"),
+            Tag::FootnoteDefinition { label } => self.open(k, &format!("#block(inset: (left: 1em))[#super[{}] ", typst_escape(label)), "]\n\n"),
+            Tag::Emphasis => self.open(k, "#emph[", "]"),
+            Tag::Strong => self.open(k, "#strong[", "]"),
+            Tag::Strikethrough => self.open(k, "#strike[", "]"),
+            Tag::Superscript => self.open(k, "#super[", "]"),
+            Tag::Subscript => self.open(k, "#sub[", "]"),
+            Tag::Underline => self.open(k, "#underline[", "]"),
+            Tag::SmallCaps => self.open(k, "#smallcaps[", "]"),
+            Tag::Link { url, .. } => {
+                if url.is_empty() || !wdconv_core::text::url_is_safe(url) || (!url.starts_with('#') && !wdconv_core::text::url_has_scheme(url)) {
+                    // relative/unsafe links have no target in a single PDF: keep the text only
+                    self.open(k, "", "")
+                } else if url.starts_with('#') {
+                    self.open(k, "", "")
+                } else {
+                    self.open(k, &format!("#link({})[", typst_string(url)), "]")
+                }
+            }
+            Tag::Image { url, .. } => {
+                self.img = Some((url.to_string(), String::new()));
+                self.close.push((k, String::new()));
+                Ok(())
+            }
+            Tag::Span { .. } | Tag::CiteCluster => self.open(k, "#[", "]"),
+            Tag::Quoted(QuoteKind::Double) => self.open(k, "\u{201C}", "\u{201D}"),
+            Tag::Quoted(QuoteKind::Single) => self.open(k, "\u{2018}", "\u{2019}"),
+            Tag::Ruby => self.open(k, "", ""),
+            Tag::RubyText => self.open(k, "(", ")"),
+        }
+    }
+}
+
+impl T<'_, '_> {
+    fn end(&mut self, kind: TagKind) -> Result<()> {
+        let (k, close) = self.close.pop().ok_or_else(|| Error::Write("unbalanced stream: End without Start".into()))?;
+        if k != kind {
+            return Err(Error::Write(format!("unbalanced stream: expected End({k:?}), found End({kind:?})")));
+        }
+        if kind == TagKind::CodeBlock {
+            if let Some((lang, text)) = self.code.take() {
+                let l = if lang.is_empty() { String::new() } else { format!("lang: {}, ", typst_string(&lang)) };
+                return self.w(&format!("#raw(block: true, {l}{})\n\n", typst_string(text.trim_end_matches('\n'))));
+            }
+        }
+        if kind == TagKind::Image {
+            if let Some((url, alt)) = self.img.take() {
+                return match strip_scheme(&url) {
+                    Some(name) => {
+                        let path = format!("{}{}", self.opts.asset_prefix, name);
+                        self.w(&format!("#image({}, alt: {})", typst_string(&path), typst_string(&alt)))
+                    }
+                    None => self.w(&format!("#emph[{}]", typst_escape(&alt))),
+                };
+            }
+        }
+        if self.img.is_some() {
+            return Ok(());
+        }
+        self.w(&close)
+    }
+
+    fn atom(&mut self, a: Atom<'_>) -> Result<()> {
+        if let Some((_, alt)) = self.img.as_mut() {
+            match a {
+                Atom::Text(t) => alt.push_str(t),
+                Atom::Code { text, .. } => alt.push_str(text),
+                Atom::SoftBreak | Atom::HardBreak => alt.push(' '),
+                _ => {}
+            }
+            return Ok(());
+        }
+        if let Some((_, text)) = self.code.as_mut() {
+            if let Atom::Text(t) = a {
+                text.push_str(t);
+            }
+            return Ok(());
+        }
+        match a {
+            Atom::Text(t) => self.w(&typst_escape(t)),
+            Atom::Code { text, .. } => self.w(&format!("#raw({})", typst_string(text))),
+            Atom::SoftBreak => self.w("\n"),
+            Atom::HardBreak => self.w(" \\\n"),
+            Atom::Rule => self.w("#line(length: 100%)\n\n"),
+            Atom::Math { notation, display, source } => {
+                let safe = !source.contains(['#', '$']);
+                if notation == MathNotation::Typst && safe {
+                    if display {
+                        self.w(&format!("$ {source} $"))
+                    } else {
+                        self.w(&format!("${source}$"))
+                    }
+                } else {
+                    if notation == MathNotation::Typst {
+                        self.report.warn("math-typst-rejected", self.source, "Typst math containing `#` or `$` rejected (code injection guard)");
+                    } else if !self.latex_noted {
+                        self.report.info("math-source", self.source, "LaTeX math emitted as literal source (no LaTeX->Typst converter in H1)");
+                        self.latex_noted = true;
+                    }
+                    self.w(&format!("#raw({})", typst_string(source)))
+                }
+            }
+            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
+                if format == "typst" && self.opts.raw == RawPolicy::Allow {
+                    self.w(text)
+                } else {
+                    self.report.warn("raw-dropped", self.source, format!("raw {format} content dropped"));
+                    Ok(())
+                }
+            }
+            Atom::FootnoteReference(l) => self.w(&format!("#super[{}]", typst_escape(l))),
+            Atom::Citation(c) => self.w(&format!("[{}]", typst_escape(c.key).replace('[', "\\[").replace(']', "\\]"))),
+        }
+    }
+}
+
+/// Write the whole book as one Typst source file.
+pub fn write_typst(
+    provider: &dyn ChapterProvider,
+    plan: &BookPlan,
+    assets: &AssetStore,
+    opts: &TypstOptions,
+    report: &Report,
+    out: &mut dyn Write,
+) -> Result<WriteSummary> {
+    if plan.chapters.is_empty() {
+        return Err(Error::Write("no chapters to write".into()));
+    }
+    let mut w = BufWriter::with_capacity(64 * 1024, out);
+    let lang = {
+        let p = plan.meta.language.split('-').next().unwrap_or("en").to_ascii_lowercase();
+        if (2..=3).contains(&p.len()) && p.chars().all(|c| c.is_ascii_lowercase()) {
+            p
+        } else {
+            "en".to_string()
+        }
+    };
+    let authors: Vec<String> = plan.meta.authors.iter().map(|a| typst_string(a)).collect();
+    let mut head = format!(
+        "#set document(title: {}, author: ({}))\n#set page(paper: \"a4\")\n#set text(lang: {}{})\n#set par(justify: true)\n",
+        typst_string(&plan.meta.title),
+        if authors.is_empty() { String::new() } else { authors.join(", ") + "," },
+        typst_string(&lang),
+        if plan.meta.direction == Direction::Rtl { ", dir: rtl" } else { "" }
+    );
+    head.push_str(&format!("#align(center)[#text(size: 22pt, weight: \"bold\")[{}]]\n\n", typst_escape(&plan.meta.title)));
+    if !plan.meta.authors.is_empty() {
+        head.push_str(&format!("#align(center)[{}]\n\n", typst_escape(&plan.meta.authors.join(", "))));
+    }
+    if opts.toc {
+        head.push_str("#outline()\n\n");
+    }
+    w.write_all(head.as_bytes()).map_err(werr)?;
+    let mut bytes = head.len() as u64;
+    let _ = &mut bytes;
+    for (i, entry) in plan.chapters.iter().enumerate() {
+        if i > 0 {
+            w.write_all(b"#pagebreak(weak: true)\n\n").map_err(werr)?;
+        }
+        let source = entry.source.display().to_string();
+        provider.with_chapter(entry, &mut |ro| {
+            let mut t = T { out: &mut w, report, source: &source, opts, close: Vec::new(), code: None, img: None, latex_noted: false };
+            for ev in ro.events {
+                match ev.map_err(|e| Error::Read { source_name: source.clone(), message: e.message })? {
+                    Event::Start(tag) => t.start(tag)?,
+                    Event::End(k) => t.end(k)?,
+                    Event::Atom(a) => t.atom(a)?,
+                }
+            }
+            if !t.close.is_empty() {
+                return Err(Error::Read { source_name: source.clone(), message: "event stream ended with unclosed elements".into() });
+            }
+            Ok(())
+        })?;
+    }
+    w.flush().map_err(werr)?;
+    Ok(WriteSummary { chapters: plan.chapters.len(), assets: assets.list().len(), bytes: 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaping_neutralizes_markup_and_code() {
+        let e = typst_escape("#read(\"/etc/passwd\") $x$ *b* _i_ `c` @ref <l> [a] // /* - + = 1. a~b");
+        // no unescaped special char survives: every special is preceded by a backslash
+        let mut prev_backslash = false;
+        for c in e.chars() {
+            if !prev_backslash && matches!(c, '#' | '$' | '*' | '_' | '`' | '@' | '<' | '[' | ']' | '~') {
+                panic!("unescaped {c:?} in {e}");
+            }
+            prev_backslash = c == '\\' && !prev_backslash;
+        }
+        assert_eq!(typst_escape("1.5"), "1\\.5");
+        assert_eq!(typst_escape("a\\b"), "a\\\\b");
+    }
+
+    #[test]
+    fn strings_are_closed_and_escaped() {
+        assert_eq!(typst_string("a\"b\\c\nd"), "\"a\\\"b\\\\c\\nd\"");
+        assert_eq!(typst_string("\u{1}"), "\"\\u{1}\"");
+    }
+}

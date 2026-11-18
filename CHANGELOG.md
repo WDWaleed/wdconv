@@ -9,7 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **M03:** Added IR extensions and front-matter metadata parsing.
+- **M04:** Strangler port of Architecture v2 features:
+  - Added `wdconv-assets` crate: Content-addressed asset store with deterministic SHA-256 naming
+    (`img_<hash16>.<ext>`), file-backed lazy streaming, and sync access.
+  - Added `wdconv-readers` crate: Decoupled Markdown (`pulldown-cmark`) and HTML (`scraper`) readers
+    producing fallible IR event streams with URL sanitization and root-confinement asset registration.
+  - Added `wdconv-writers` crate: EPUB 3.3 and Typst-source writers consuming IR event streams via
+    pull-based `ChapterProvider` with O(largest chapter) peak heap memory.
+  - Added `wdconv::v2` module with `convert`, `ConvertOptions`, `plan_chapters`, and `FsProvider`.
+  - Added CLI `--v2` and `--to` flags in `wdconv-cli` routing to the v2 pipeline, while leaving
+    the shipped v0.1.0 pipeline as the default.
+  - Verified v2 memory invariant: 10× input increase (3 MB → 30 MB) yields < 6% peak heap increase
+    (2,549 KiB → 2,695 KiB), confirmed by `crates/wdconv/tests/v2_memory.rs`.
+
+
   - `wdconv-ir`: Added arena-allocated `MetaValue<'a>` (`String`, `Bool`, `Number`, `List`, `Map`)
     and attached `meta` to `Document<'a>`.
   - Added `Span` and `SourceMap` side table for non-invasive AST/event source location mapping,

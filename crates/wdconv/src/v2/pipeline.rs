@@ -1,0 +1,210 @@
+use super::config::Config;
+use super::plan::plan_chapters;
+use super::provider::FsProvider;
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use wdconv_assets::AssetStore;
+use wdconv_core::text::{humanize, iso8601_utc};
+use wdconv_core::{Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity};
+use wdconv_writers::{write_epub, write_typst, BookPlan, EpubOptions, TypstOptions};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Epub,
+    Typst,
+}
+
+impl Format {
+    pub fn parse(s: &str) -> Result<Format> {
+        match s.to_ascii_lowercase().as_str() {
+            "epub" | "epub3" => Ok(Format::Epub),
+            "typst" | "typ" => Ok(Format::Typst),
+            other => Err(Error::Config(format!("unknown output format `{other}` (supported: epub, typst)"))),
+        }
+    }
+    /// Resolve from an explicit `--to` or the output file's extension.
+    pub fn resolve(explicit: Option<&str>, output: &Path) -> Result<Format> {
+        match explicit {
+            Some(s) => Format::parse(s),
+            None => match output.extension().and_then(|e| e.to_str()) {
+                Some(e) => Format::parse(e).map_err(|_| Error::Config(format!("cannot infer format from `.{e}`; pass --to epub|typst"))),
+                None => Err(Error::Config("output has no extension; pass --to epub|typst".into())),
+            },
+        }
+    }
+}
+
+/// Everything `convert` needs. CLI flags are already merged over the config by the caller via
+/// the `Option` fields: `Some` = CLI override.
+#[derive(Debug, Clone, Default)]
+pub struct ConvertOptions {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub format: Option<String>,
+    pub config: Option<PathBuf>,
+    pub title: Option<String>,
+    pub authors: Vec<String>,
+    pub language: Option<String>,
+    pub identifier: Option<String>,
+    pub rtl: bool,
+    pub raw: Option<String>,
+    pub css: Option<PathBuf>,
+    pub toc: bool,
+}
+
+#[derive(Debug)]
+pub struct ConvertSummary {
+    pub chapters: usize,
+    pub assets: usize,
+    pub bytes: u64,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl ConvertSummary {
+    pub fn warnings(&self) -> usize {
+        self.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count()
+    }
+}
+
+fn parse_raw(s: &str) -> Result<RawPolicy> {
+    match s.to_ascii_lowercase().as_str() {
+        "strip" => Ok(RawPolicy::Strip),
+        "escape" => Ok(RawPolicy::Escape),
+        "allow" => Ok(RawPolicy::Allow),
+        other => Err(Error::Config(format!("unknown raw policy `{other}` (strip|escape|allow)"))),
+    }
+}
+
+fn modified_now(meta: &Metadata) -> String {
+    if let Some(m) = &meta.modified {
+        return m.clone();
+    }
+    if let Some(secs) = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
+        return iso8601_utc(secs);
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    iso8601_utc(secs)
+}
+
+pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
+    let report = Report::new();
+    let root: PathBuf = if opts.input.is_dir() { opts.input.clone() } else { opts.input.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")) };
+
+    // config: explicit path, else <root>/wdconv.toml if present
+    let (cfg, cfg_dir) = match &opts.config {
+        Some(p) => (Config::load(p)?, p.parent().map(Path::to_path_buf).unwrap_or_default()),
+        None => {
+            let p = root.join("wdconv.toml");
+            if p.is_file() {
+                (Config::load(&p)?, root.clone())
+            } else {
+                (Config::default(), PathBuf::new())
+            }
+        }
+    };
+
+    let raw = match &opts.raw {
+        Some(s) => parse_raw(s)?,
+        None => match &cfg.input.raw {
+            Some(s) => parse_raw(s)?,
+            None => RawPolicy::Strip,
+        },
+    };
+
+    let limits = Limits {
+        max_depth: cfg.input.max_depth.unwrap_or(16),
+        max_files: cfg.input.max_files.unwrap_or(20_000),
+        max_file_bytes: cfg.input.max_file_mib.unwrap_or(64) * 1024 * 1024,
+        max_image_bytes: 32 * 1024 * 1024,
+        max_nesting: 256,
+    };
+
+    let chapters = plan_chapters(&opts.input, &limits, &report)?;
+
+    // Book-level metadata: CLI overrides config overrides default
+    let default_title = if opts.input.is_file() {
+        opts.input.file_stem().and_then(|s| s.to_str()).map(humanize).unwrap_or_else(|| "Untitled".into())
+    } else {
+        root.file_name().and_then(|s| s.to_str()).map(humanize).unwrap_or_else(|| "Untitled".into())
+    };
+    let title = opts.title.clone().or(cfg.book.title).unwrap_or(default_title);
+    let authors = if !opts.authors.is_empty() {
+        opts.authors.clone()
+    } else if !cfg.book.authors.is_empty() {
+        cfg.book.authors
+    } else {
+        Vec::new()
+    };
+    let language = opts.language.clone().or(cfg.book.language).unwrap_or_else(|| "en".into());
+    let identifier = opts.identifier.clone().or(cfg.book.identifier);
+    let direction = if opts.rtl || cfg.book.direction.as_deref() == Some("rtl") { Direction::Rtl } else { Direction::Ltr };
+    let mut meta = Metadata { title, authors, language, identifier, direction, modified: None };
+    meta.modified = Some(modified_now(&meta));
+
+    let plan = BookPlan { meta: meta.clone(), chapters };
+
+    let assets = AssetStore::new();
+    let provider = FsProvider { root: &root, assets: &assets, report: &report, limits: &limits, raw };
+
+    // Format & temporary sink in the target directory (atomic rename)
+    let format = Format::resolve(opts.format.as_deref(), &opts.output)?;
+    let out_dir = opts.output.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(out_dir).map_err(|e| Error::io(out_dir, e))?;
+    let tmp_path = out_dir.join(format!(".wdconv-tmp-{}-{}", std::process::id(), opts.output.file_name().and_then(|s| s.to_str()).unwrap_or("out")));
+    let sink = File::create(&tmp_path).map_err(|e| Error::io(&tmp_path, e))?;
+    let mut writer = BufWriter::new(sink);
+
+    let summary = match format {
+        Format::Epub => {
+            let css = match &opts.css {
+                Some(p) => Some(std::fs::read_to_string(p).map_err(|e| Error::io(p, e))?),
+                None => match &cfg.output.css {
+                    Some(rel) => {
+                        let p = cfg_dir.join(rel);
+                        Some(std::fs::read_to_string(&p).map_err(|e| Error::io(&p, e))?)
+                    }
+                    None => None,
+                },
+            };
+            let epub_opts = EpubOptions {
+                custom_css: css,
+                raw,
+                modified: meta.modified.clone().unwrap_or_default(),
+            };
+            write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
+        }
+        Format::Typst => {
+            let typst_opts = TypstOptions {
+                raw,
+                asset_prefix: "assets/".into(),
+                toc: opts.toc,
+            };
+            write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut writer)?
+        }
+    };
+
+    drop(writer);
+    std::fs::rename(&tmp_path, &opts.output).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        Error::io(&opts.output, e)
+    })?;
+
+    if format == Format::Typst && summary.assets > 0 {
+        let adir = out_dir.join("assets");
+        std::fs::create_dir_all(&adir).map_err(|e| Error::io(&adir, e))?;
+        for a in assets.list() {
+            let dest = adir.join(&a.name);
+            let mut r = AssetStore::open(&a)?;
+            let mut w = File::create(&dest).map_err(|e| Error::io(&dest, e))?;
+            std::io::copy(&mut r, &mut w).map_err(|e| Error::io(&dest, e))?;
+        }
+    }
+
+    Ok(ConvertSummary {
+        chapters: summary.chapters,
+        assets: summary.assets,
+        bytes: summary.bytes,
+        diagnostics: report.into_diagnostics(),
+    })
+}

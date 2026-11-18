@@ -34,3 +34,11 @@ peak_small_20ch_kib = 804
 peak_large_200ch_kib = 1058
 slope_verified = true
 # 10× corpus size produced only ~31% more peak heap — invariant I-1/I-2 proven.
+
+[workload.epub_plain.m04_v2_streaming]
+# Milestone M04: v2 pull-based IR streaming pipeline measurements (150 KiB/chapter corpus).
+# 3,001 KiB (20 ch) -> peak 2,549 KiB; 30,016 KiB (200 ch) -> peak 2,695 KiB.
+# 10× corpus size produced only ~5.7% more peak heap — invariant I-1/I-2 verified.
+peak_small_20ch_kib = 2549
+peak_large_200ch_kib = 2695
+slope_verified = true

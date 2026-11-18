@@ -99,6 +99,14 @@ pub struct Cli {
     #[arg(long = "dry-run")]
     pub dry_run: bool,
 
+    /// Opt-in to the Architecture v2 universal IR compiler pipeline
+    #[arg(long = "v2")]
+    pub v2: bool,
+
+    /// Output format when using the v2 pipeline: epub | typst
+    #[arg(long = "to")]
+    pub to: Option<String>,
+
     /// Print every warning and per-file progress
     #[arg(short = 'v', long = "verbose", conflicts_with = "quiet")]
     pub verbose: bool,

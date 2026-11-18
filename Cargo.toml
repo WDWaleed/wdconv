@@ -5,6 +5,9 @@ members = [
     "crates/wdconv-core",
     "crates/wdconv-ir",
     "crates/wdconv-testkit",
+    "crates/wdconv-assets",
+    "crates/wdconv-readers",
+    "crates/wdconv-writers",
 ]
 resolver = "2"
 
@@ -28,7 +31,13 @@ wdconv = { path = "crates/wdconv", version = "0.1.0" }
 wdconv-core = { path = "crates/wdconv-core" }
 wdconv-ir = { path = "crates/wdconv-ir" }
 wdconv-testkit = { path = "crates/wdconv-testkit" }
+wdconv-assets = { path = "crates/wdconv-assets" }
+wdconv-readers = { path = "crates/wdconv-readers" }
+wdconv-writers = { path = "crates/wdconv-writers" }
 bumpalo = { version = "3", features = ["collections"] }
+pulldown-cmark = { version = "0.12", default-features = false }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 thiserror = "2.0"
 natord = "1.0"
 deunicode = "1.6"

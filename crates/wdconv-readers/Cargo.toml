@@ -1,0 +1,23 @@
+[package]
+name = "wdconv-readers"
+description = "Markdown and HTML readers producing IR events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+wdconv-ir.workspace = true
+
+[dependencies]
+wdconv-core.workspace = true
+wdconv-ir.workspace = true
+wdconv-assets.workspace = true
+bumpalo.workspace = true
+pulldown-cmark.workspace = true
+scraper.workspace = true
+ego-tree.workspace = true
+
+[lints]
+workspace = true

@@ -37,6 +37,10 @@ fn main() {
 }
 
 fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
+    if args.v2 || args.to.is_some() {
+        return run_v2(args, reporter);
+    }
+
     // Validate title presence (declared optional in clap to allow future metadata.txt fallback)
     let title = match args.title {
         Some(ref t) if !t.trim().is_empty() => t.trim().to_string(),
@@ -180,6 +184,51 @@ fn parse_source_date_epoch() -> Result<Option<SystemTime>, String> {
         Err(env::VarError::NotPresent) => Ok(None),
         Err(e) => Err(format!("failed to read SOURCE_DATE_EPOCH: {e}")),
     }
+}
+
+fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
+    let output_path = match args.output {
+        Some(p) => p,
+        None => {
+            let title = args.title.as_deref().unwrap_or("book");
+            default_output_path(title)
+        }
+    };
+    if output_path.exists() && !args.force {
+        return Err(format!(
+            "output file already exists: {} (pass --force to overwrite)",
+            output_path.display()
+        ));
+    }
+    let opts = wdconv::v2::ConvertOptions {
+        input: args.input_dir,
+        output: output_path.clone(),
+        format: args.to,
+        config: None,
+        title: args.title,
+        authors: args.authors,
+        language: Some(args.language),
+        identifier: args.identifier,
+        rtl: matches!(args.direction, cli::CliDirection::Rtl),
+        raw: None,
+        css: args.css,
+        toc: true,
+    };
+    let summary = wdconv::v2::convert(&opts).map_err(|e| e.to_string())?;
+    for d in &summary.diagnostics {
+        if d.severity == wdconv_core::Severity::Warning {
+            eprintln!("warning[{}]: {}", d.code, d.message);
+        }
+    }
+    if !args.quiet {
+        eprintln!(
+            "Compiled {} chapters, {} assets into {}",
+            summary.chapters,
+            summary.assets,
+            output_path.display()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

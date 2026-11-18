@@ -1,0 +1,64 @@
+use bumpalo::Bump;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+use wdconv_assets::AssetStore;
+use wdconv_core::text::humanize;
+use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
+use wdconv_ir::ReadOutput;
+use wdconv_readers::{read_html, read_markdown, ReadCtx};
+use wdconv_writers::ChapterProvider;
+
+/// Reads chapters lazily from disk. One chapter's source text and arena live at a time.
+pub struct FsProvider<'p> {
+    pub root: &'p Path,
+    pub assets: &'p AssetStore,
+    pub report: &'p Report,
+    pub limits: &'p Limits,
+    pub raw: RawPolicy,
+}
+
+fn decode(bytes: Vec<u8>, source: &str, report: &Report) -> String {
+    let bytes = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        Some(rest) => rest.to_vec(),
+        None => bytes,
+    };
+    match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(e) => {
+            let bytes = e.into_bytes();
+            let mut det = chardetng::EncodingDetector::new();
+            det.feed(&bytes, true);
+            let enc = det.guess(None, true);
+            report.warn("encoding-detected", source, format!("not valid UTF-8; decoded as {}", enc.name()));
+            enc.decode_without_bom_handling(&bytes).0.into_owned()
+        }
+    }
+}
+
+impl ChapterProvider for FsProvider<'_> {
+    fn with_chapter(&self, entry: &ChapterEntry, f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>) -> Result<()> {
+        let source = entry.source.display().to_string();
+        let file = File::open(&entry.source).map_err(|e| Error::io(&entry.source, e))?;
+        let len = file.metadata().map_err(|e| Error::io(&entry.source, e))?.len();
+        if len > self.limits.max_file_bytes {
+            return Err(Error::Limit(format!("{source} is {len} bytes (limit {})", self.limits.max_file_bytes)));
+        }
+        // read at most limit+1 bytes: the file could grow between stat and read
+        let mut bytes = Vec::with_capacity(len as usize);
+        file.take(self.limits.max_file_bytes + 1).read_to_end(&mut bytes).map_err(|e| Error::io(&entry.source, e))?;
+        if bytes.len() as u64 > self.limits.max_file_bytes {
+            return Err(Error::Limit(format!("{source} exceeds {} bytes", self.limits.max_file_bytes)));
+        }
+        let text = decode(bytes, &source, self.report);
+        let base_dir = entry.source.parent().unwrap_or(self.root);
+        let ctx = ReadCtx { assets: self.assets, report: self.report, root: self.root, base_dir, limits: self.limits, raw: self.raw, source: &source };
+        let arena = Bump::new();
+        let ext = entry.source.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let mut out = if matches!(ext.as_str(), "html" | "htm" | "xhtml") { read_html(&arena, &text, &ctx) } else { read_markdown(&arena, &text, &ctx) };
+        if out.meta.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).is_none() {
+            out.meta.title = Some(humanize(&entry.stem));
+        }
+        f(out)
+    }
+}

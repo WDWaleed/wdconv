@@ -44,6 +44,7 @@ pub mod plan;
 pub mod report;
 pub mod scan;
 pub mod util;
+pub mod v2;
 pub mod xhtml;
 
 pub use assets::AssetStore;

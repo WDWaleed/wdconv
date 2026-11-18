@@ -1,0 +1,14 @@
+//! Readers: source text -> fallible IR event stream.
+//!
+//! Contract (S-10): a reader never panics on hostile input, never silently truncates (errors are
+//! in-band `Err` items), applies the URL/raw-content policy before events leave the reader, and
+//! resolves local images through the shared [`wdconv_assets::AssetStore`] with a root-confinement
+//! check (S-16).
+
+mod common;
+mod html;
+mod markdown;
+
+pub use common::ReadCtx;
+pub use html::read_html;
+pub use markdown::{read_markdown, split_front_matter};

@@ -45,6 +45,10 @@ impl Report {
         self.items.lock().expect("report mutex poisoned").clone()
     }
 
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.items.into_inner().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn count(&self, severity: Severity) -> usize {
         self.snapshot().iter().filter(|d| d.severity == severity).count()
     }

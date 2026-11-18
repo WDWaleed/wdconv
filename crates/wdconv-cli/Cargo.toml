@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 wdconv = { workspace = true }
+wdconv-core = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 tracing.workspace = true

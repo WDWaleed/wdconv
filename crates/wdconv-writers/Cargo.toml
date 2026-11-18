@@ -1,0 +1,20 @@
+[package]
+name = "wdconv-writers"
+description = "EPUB 3.3 and Typst-source writers consuming IR events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+wdconv-core.workspace = true
+wdconv-ir.workspace = true
+wdconv-assets.workspace = true
+bumpalo.workspace = true
+zip.workspace = true
+uuid.workspace = true
+quick-xml.workspace = true
+
+[lints]
+workspace = true
