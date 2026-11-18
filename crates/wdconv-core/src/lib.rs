@@ -1,0 +1,12 @@
+//! Shared vocabulary for every wdconv crate: errors, diagnostics, limits, metadata and
+//! the small text utilities (natural sort, XML escaping, timestamps) that must behave
+//! identically in every reader and writer.
+
+pub mod error;
+pub mod model;
+pub mod report;
+pub mod text;
+
+pub use error::{Error, Result};
+pub use model::{ChapterEntry, Direction, Limits, Metadata, RawPolicy};
+pub use report::{Diagnostic, Report, Severity};

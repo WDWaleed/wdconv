@@ -1,0 +1,15 @@
+[package]
+name = "wdconv-testkit"
+description = "Dev-only test helpers (counting allocator). Never published, never a runtime dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# I-3 exception #2 (test-only): a GlobalAlloc wrapper cannot be written without `unsafe`.
+# The unsafe code is confined to this one tiny crate; no shipped crate depends on it.
+[lints.rust]
+unsafe_code = "deny"
+unused_imports = "deny"

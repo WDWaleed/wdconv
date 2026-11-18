@@ -2,8 +2,18 @@
 members = [
     "crates/wdconv",
     "crates/wdconv-cli",
+    "crates/wdconv-core",
+    "crates/wdconv-ir",
+    "crates/wdconv-testkit",
 ]
 resolver = "2"
+
+# I-3: forbid(unsafe_code) workspace-wide.
+# Exceptions: crates/wdconv/tests/memory.rs (global allocator, inline allow)
+#             crates/wdconv-testkit (dev-only counting allocator, lints override in its Cargo.toml)
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_imports = "deny"
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +25,10 @@ authors = ["Waleed Ahmed <0100waleedahmed0100@gmail.com>"]
 
 [workspace.dependencies]
 wdconv = { path = "crates/wdconv", version = "0.1.0" }
+wdconv-core = { path = "crates/wdconv-core" }
+wdconv-ir = { path = "crates/wdconv-ir" }
+wdconv-testkit = { path = "crates/wdconv-testkit" }
+bumpalo = { version = "3", features = ["collections"] }
 thiserror = "2.0"
 natord = "1.0"
 deunicode = "1.6"

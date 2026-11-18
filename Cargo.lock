@@ -1497,6 +1497,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "wdconv-core"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "wdconv-ir"
+version = "0.1.0"
+dependencies = [
+ "bumpalo",
+ "wdconv-testkit",
+]
+
+[[package]]
+name = "wdconv-testkit"
+version = "0.1.0"
+
+[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
