@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **M02:** Adopted `wdconv-ir`, `wdconv-core`, and `wdconv-testkit` crates into the workspace
+  from the Architecture v2 reference implementation. `wdconv-ir` provides the arena-native event
+  stream IR (`Event`, `Tag`, `Atom`, `Document`) with verified round-trip identity (3,000
+  pseudo-random trees), bounded nesting, no-leak guarantee (arena drop releases everything), and
+  `size_of::<Event>() == 48` bytes. `wdconv-core` provides shared error/diagnostic/model types.
+  `wdconv-testkit` provides the counting `GlobalAlloc` used by memory regression tests. Workspace
+  now carries `forbid(unsafe_code)` workspace-lint with `wdconv-testkit` exempted to `deny`.
+  Rust 2024 edition keyword `gen` renamed to `gen_events` in `roundtrip.rs`.
+
 ### Changed
 
 - **M01:** `convert_dir` now uses a streaming pipeline (`convert_dir_streaming`) that writes each
