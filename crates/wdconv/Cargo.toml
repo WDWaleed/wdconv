@@ -17,6 +17,7 @@ wdconv-ir = { workspace = true }
 wdconv-assets = { workspace = true }
 wdconv-readers = { workspace = true }
 wdconv-writers = { workspace = true }
+wdconv-pandoc = { workspace = true }
 bumpalo = { workspace = true }
 thiserror = { workspace = true }
 natord = { workspace = true }

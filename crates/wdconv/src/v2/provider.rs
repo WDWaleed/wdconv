@@ -6,7 +6,8 @@ use wdconv_assets::AssetStore;
 use wdconv_core::text::humanize;
 use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
 use wdconv_ir::ReadOutput;
-use wdconv_readers::{read_html, read_markdown, ReadCtx};
+use wdconv_pandoc::PandocReader;
+use wdconv_readers::{MarkdownReader, ReadCtx, ReaderRegistry};
 use wdconv_writers::ChapterProvider;
 
 /// Reads chapters lazily from disk. One chapter's source text and arena live at a time.
@@ -50,12 +51,15 @@ impl ChapterProvider for FsProvider<'_> {
         if bytes.len() as u64 > self.limits.max_file_bytes {
             return Err(Error::Limit(format!("{source} exceeds {} bytes", self.limits.max_file_bytes)));
         }
+        let sample = bytes[..bytes.len().min(512)].to_vec();
         let text = decode(bytes, &source, self.report);
         let base_dir = entry.source.parent().unwrap_or(self.root);
         let ctx = ReadCtx { assets: self.assets, report: self.report, root: self.root, base_dir, limits: self.limits, raw: self.raw, source: &source };
         let arena = Bump::new();
-        let ext = entry.source.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        let mut out = if matches!(ext.as_str(), "html" | "htm" | "xhtml") { read_html(&arena, &text, &ctx) } else { read_markdown(&arena, &text, &ctx) };
+        let mut registry = ReaderRegistry::with_defaults();
+        registry.register(Box::new(PandocReader));
+        let reader = registry.resolve(None, &entry.source, &sample).unwrap_or(&MarkdownReader);
+        let mut out = reader.read(&arena, &text, &ctx);
         if out.meta.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).is_none() {
             out.meta.title = Some(humanize(&entry.stem));
         }

@@ -8,7 +8,9 @@
 mod common;
 mod html;
 mod markdown;
+mod registry;
 
 pub use common::ReadCtx;
 pub use html::read_html;
 pub use markdown::{read_markdown, split_front_matter};
+pub use registry::{HtmlReader, MarkdownReader, Reader, ReaderRegistry};

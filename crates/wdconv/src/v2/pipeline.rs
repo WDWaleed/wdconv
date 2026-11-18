@@ -13,6 +13,7 @@ use wdconv_writers::{write_epub, write_typst, BookPlan, EpubOptions, TypstOption
 pub enum Format {
     Epub,
     Typst,
+    PandocJson,
 }
 
 impl Format {
@@ -20,7 +21,8 @@ impl Format {
         match s.to_ascii_lowercase().as_str() {
             "epub" | "epub3" => Ok(Format::Epub),
             "typst" | "typ" => Ok(Format::Typst),
-            other => Err(Error::Config(format!("unknown output format `{other}` (supported: epub, typst)"))),
+            "pandoc-json" | "pandoc" | "json" => Ok(Format::PandocJson),
+            other => Err(Error::Config(format!("unknown output format `{other}` (supported: epub, typst, json)"))),
         }
     }
     /// Resolve from an explicit `--to` or the output file's extension.
@@ -28,8 +30,8 @@ impl Format {
         match explicit {
             Some(s) => Format::parse(s),
             None => match output.extension().and_then(|e| e.to_str()) {
-                Some(e) => Format::parse(e).map_err(|_| Error::Config(format!("cannot infer format from `.{e}`; pass --to epub|typst"))),
-                None => Err(Error::Config("output has no extension; pass --to epub|typst".into())),
+                Some(e) => Format::parse(e).map_err(|_| Error::Config(format!("cannot infer format from `.{e}`; pass --to epub|typst|json"))),
+                None => Err(Error::Config("output has no extension; pass --to epub|typst|json".into())),
             },
         }
     }
@@ -181,6 +183,11 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 toc: opts.toc,
             };
             write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut writer)?
+        }
+        Format::PandocJson => {
+            use wdconv_writers::Writer;
+            let pandoc_writer = wdconv_pandoc::PandocWriter;
+            pandoc_writer.write(&provider, &plan, &assets, &report, &mut writer)?
         }
     };
 

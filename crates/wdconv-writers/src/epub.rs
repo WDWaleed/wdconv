@@ -21,6 +21,17 @@ pub struct EpubOptions {
     pub modified: String,
 }
 
+impl Default for EpubOptions {
+    fn default() -> Self {
+        Self {
+            custom_css: None,
+            raw: RawPolicy::default(),
+            modified: "1970-01-01T00:00:00Z".to_string(),
+        }
+    }
+}
+
+
 const BASE_CSS: &str = "body{line-height:1.5;margin:1em}\nimg{max-width:100%;height:auto}\npre{white-space:pre-wrap;overflow-wrap:anywhere}\ntable{border-collapse:collapse}\nth,td{border:1px solid #888;padding:.25em .5em}\n.callout{border-left:4px solid #888;padding:.25em 1em;margin:1em 0}\n.line{display:block}\n.missing-image{font-style:italic}\n.math.display{display:block;text-align:center}\n";
 
 fn wz(e: zip::result::ZipError) -> Error {

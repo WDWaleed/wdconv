@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M05:** Reader/Writer Registries and Pandoc-JSON Adapter:
+  - `Reader` trait (`Send + Sync + Debug`) + `ReaderRegistry` in `wdconv-readers`: extension-first
+    resolution, content-sniffing fallback, explicit-override support via `resolve(explicit, path, sample)`.
+  - `Writer` trait (`Send + Sync + Debug`) + `WriterRegistry` in `wdconv-writers`: explicit-override
+    and extension-based resolution with named-choices error reporting.
+  - `MarkdownReader` and `HtmlReader` as named `Reader` impls (backward-compatible with existing free
+    functions `read_markdown` / `read_html` which remain exported and unchanged).
+  - `EpubWriter` and `TypstWriter` as named `Writer` impls wrapping the existing free functions.
+  - New crate `wdconv-pandoc`: bidirectional Pandoc AST JSON (pandoc-types 1.23+) ↔ wdconv-ir adapter:
+    - `pandoc_to_events()`: iterative Pandoc AST → wdconv-ir event stream (no recursion; handles all
+      Pandoc block and inline node types including tables, figures, footnotes, citations, math, divs).
+    - `IrToPandoc::convert_events()`: iterative wdconv-ir events → Pandoc AST (frame-stack approach,
+      no arena dependency; two-pass for footnote definition table).
+    - `PandocReader` implementing `Reader` (sniffs `"pandoc-api-version"` bytes; extensions: `json`,
+      `pandoc`, `pandoc-json`, `pandoc.json`).
+    - `PandocWriter` implementing `Writer` (streams chapters via event conversion).
+    - `UNSUPPORTED_NODES`: explicit inventory of 7 lossy/unsupported node types (Callout, Ruby/RubyText,
+      Table ColWidth, TableCell Attr, Figure short-caption, Citation noteNum/hash, LineBreak in Math).
+    - 5 tests including live pandoc CLI compatibility round-trip (markdown → Pandoc JSON → IR → Pandoc
+      JSON → pandoc CLI → markdown, structural verification).
+  - `crates/wdconv/src/v2/`: `Format::PandocJson` variant with `"pandoc-json"` / `"pandoc"` / `"json"`
+    aliases; registry-based `FsProvider` dispatch via `ReaderRegistry` and `PandocReader`.
+  - `serde_json = "1.0"` added to workspace dependencies.
+  - All 5 `wdconv-pandoc` tests pass; `cargo test --workspace` 100% green.
+
 - **M04:** Strangler port of Architecture v2 features:
   - Added `wdconv-assets` crate: Content-addressed asset store with deterministic SHA-256 naming
     (`img_<hash16>.<ext>`), file-backed lazy streaming, and sync access.

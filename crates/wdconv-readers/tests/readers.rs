@@ -210,3 +210,34 @@ fn html_timing_probe() {
         eprintln!("{n} nested b: {:?}", t.elapsed());
     }
 }
+
+#[test]
+fn reader_registry_resolution() {
+    use std::path::Path;
+
+    let reg = ReaderRegistry::with_defaults();
+
+    // 1. Explicit ID
+    let r1 = reg.resolve(Some("markdown"), Path::new("test.unknown"), b"").unwrap();
+    assert_eq!(r1.id(), "markdown");
+    let r2 = reg.resolve(Some("html"), Path::new("test.unknown"), b"").unwrap();
+    assert_eq!(r2.id(), "html");
+    let r3 = reg.resolve(Some("md"), Path::new("test.unknown"), b"").unwrap();
+    assert_eq!(r3.id(), "markdown");
+
+    // 2. Extension
+    let r4 = reg.resolve(None, Path::new("chapter.md"), b"").unwrap();
+    assert_eq!(r4.id(), "markdown");
+    let r5 = reg.resolve(None, Path::new("chapter.xhtml"), b"").unwrap();
+    assert_eq!(r5.id(), "html");
+
+    // 3. Content sniffing
+    let r6 = reg.resolve(None, Path::new("chapter"), b"<!DOCTYPE html><html><body></body></html>").unwrap();
+    assert_eq!(r6.id(), "html");
+    let r7 = reg.resolve(None, Path::new("chapter"), b"# Heading\n\nContent").unwrap();
+    assert_eq!(r7.id(), "markdown");
+
+    // 4. Unknown
+    assert!(reg.resolve(None, Path::new("binary.bin"), &[0x00, 0x01, 0x02]).is_none());
+}
+

@@ -10,9 +10,11 @@
 
 mod epub;
 mod provider;
+mod registry;
 mod typst;
 mod xhtml;
 
 pub use epub::{write_epub, EpubOptions};
 pub use provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
+pub use registry::{EpubWriter, TypstWriter, Writer, WriterRegistry};
 pub use typst::{typst_escape, typst_string, write_typst, TypstOptions};

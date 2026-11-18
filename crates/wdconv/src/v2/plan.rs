@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use wdconv_core::text::natural_cmp;
 use wdconv_core::{ChapterEntry, Error, Limits, Report, Result};
 
-pub const SOURCE_EXTS: &[&str] = &["md", "markdown", "html", "htm", "xhtml"];
+pub const SOURCE_EXTS: &[&str] = &["md", "markdown", "html", "htm", "xhtml", "json", "pandoc"];
 
 fn is_source(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| SOURCE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
