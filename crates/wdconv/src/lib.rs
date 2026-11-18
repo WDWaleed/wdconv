@@ -116,15 +116,13 @@ pub fn convert_dir(
         }
     }
 
-    let (book, report) = build_book(input, options)?;
-
     let parent_dir = output_path.parent().unwrap_or_else(|| Path::new("."));
     let mut temp_file = tempfile::Builder::new()
         .prefix(".wdconv-tmp-")
         .tempfile_in(parent_dir)
         .map_err(|e| Error::io(e, parent_dir))?;
 
-    write_epub(&book, &mut temp_file)?;
+    let report = convert_dir_streaming(input, options, &mut temp_file)?;
 
     if options.overwrite {
         temp_file.persist(output_path).map_err(|e| {
@@ -141,6 +139,318 @@ pub fn convert_dir(
                 _ => Error::Packaging(format!("failed to finalize output file: {}", e.error)),
             })?;
     }
+
+    Ok(report)
+}
+
+/// Compiles an input directory of documents into an EPUB archive, streaming chapters directly
+/// into a [`Write`] + [`Seek`] destination to maintain a bounded O(largest chapter) memory footprint.
+///
+/// Unlike [`build_book`] followed by [`write_epub`], this function avoids buffering all chapter
+/// documents and binary assets in memory simultaneously.
+pub fn convert_dir_streaming<W: Write + Seek>(
+    input: impl AsRef<Path>,
+    options: &ConvertOptions,
+    mut out: W,
+) -> Result<Report, Error> {
+    let mut report = Report::new();
+    info!(
+        title = %options.title,
+        input = %input.as_ref().display(),
+        "starting streaming book build"
+    );
+    let tree = scan_dir(&input, options, &mut report)?;
+    let mut plan = create_plan(&tree, options, &mut report)?;
+
+    let is_rtl = epub::opf::resolve_is_rtl(options.direction, &options.language);
+    let registry = options
+        .converter_registry
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(convert::ConverterRegistry::with_defaults);
+    let path_map_arc = std::sync::Arc::new(plan.path_map);
+    let asset_store_arc = std::sync::Arc::new(std::sync::Mutex::new(assets::AssetStore::new()));
+    let input_root_buf = input.as_ref().to_path_buf();
+
+    let modified_time = options
+        .modified
+        .unwrap_or_else(std::time::SystemTime::now);
+    let zip_time = epub::system_time_to_zip_datetime(modified_time);
+    let mut deflated_options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if let Some(zt) = zip_time {
+        deflated_options = deflated_options.last_modified_time(zt);
+    }
+
+    let mut writer = zip::write::ZipWriter::new(&mut out);
+    epub::write_ocf_container(&mut writer, zip_time)?;
+
+    // Write OEBPS/styles/main.css
+    writer
+        .start_file("OEBPS/styles/main.css", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write main.css entry: {e}")))?;
+    let css_content = match &options.custom_css {
+        Some(custom) if !custom.trim().is_empty() => {
+            format!(
+                "{}\n\n/* Custom Styles */\n{}\n",
+                epub::template::DEFAULT_CSS,
+                custom.trim()
+            )
+        }
+        _ => epub::template::DEFAULT_CSS.to_string(),
+    };
+    writer
+        .write_all(css_content.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write main.css data: {e}")))?;
+
+    let mut chapter_skeletons = Vec::with_capacity(plan.entries.len());
+
+    for entry in &plan.entries {
+        let zip_path = format!("OEBPS/{}", entry.epub_path);
+        match entry.kind {
+            ChapterKind::SectionPage { depth } => {
+                debug!(title = %entry.title, depth, "rendering section page");
+                let xhtml = epub::template::render_section_page(
+                    &entry.title,
+                    depth,
+                    &options.language,
+                    is_rtl,
+                );
+                writer
+                    .start_file(&zip_path, deflated_options)
+                    .map_err(|e| Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}")))?;
+                writer
+                    .write_all(xhtml.as_bytes())
+                    .map_err(|e| Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}")))?;
+
+                chapter_skeletons.push(Chapter {
+                    id: entry.id,
+                    kind: entry.kind,
+                    title: entry.title.clone(),
+                    path: entry.epub_path.clone(),
+                    xhtml: String::new(),
+                });
+            }
+            ChapterKind::Content => {
+                let source_path = entry.source_path.as_ref().ok_or_else(|| {
+                    Error::Conversion(format!("missing source path for entry '{}'", entry.title))
+                })?;
+
+                let ext = source_path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+
+                debug!(path = %source_path.display(), ext = %ext, "converting chapter");
+                let converter = registry.get(&ext).ok_or_else(|| {
+                    Error::Conversion(format!(
+                        "unsupported file format '.{ext}' for path: {}",
+                        source_path.display()
+                    ))
+                })?;
+
+                let rel_path = entry
+                    .rel_source_path
+                    .clone()
+                    .unwrap_or_else(|| source_path.clone());
+
+                let src_file = SourceFile::new(source_path.clone(), rel_path.clone(), ext);
+                let mut ctx = convert::Context::new(&mut report);
+                let converted_doc = converter.to_html(&src_file, &mut ctx)?;
+
+                let stem = source_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+
+                let sanitize_opts = SanitizeOptions::builder()
+                    .language(&options.language)
+                    .max_dom_depth(options.max_dom_depth)
+                    .is_rtl(is_rtl)
+                    .path_map(std::sync::Arc::clone(&path_map_arc))
+                    .shared_asset_store(std::sync::Arc::clone(&asset_store_arc))
+                    .input_root(input_root_buf.clone())
+                    .max_image_size(options.max_image_size)
+                    .build();
+
+                let sanitized = sanitize_html(
+                    &converted_doc.html,
+                    stem,
+                    Some(&rel_path),
+                    &sanitize_opts,
+                    &mut report,
+                );
+
+                writer
+                    .start_file(&zip_path, deflated_options)
+                    .map_err(|e| Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}")))?;
+                writer
+                    .write_all(sanitized.xhtml.as_bytes())
+                    .map_err(|e| Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}")))?;
+
+                chapter_skeletons.push(Chapter {
+                    id: entry.id,
+                    kind: entry.kind,
+                    title: sanitized.title,
+                    path: entry.epub_path.clone(),
+                    xhtml: String::new(),
+                });
+            }
+        }
+    }
+
+    let mut metadata = Metadata::new(
+        options.title.clone(),
+        options.authors.clone(),
+        options.language.clone(),
+    );
+    metadata.modified = options.modified;
+    metadata.direction = Some(options.direction);
+    metadata.identifier = options.identifier.clone();
+    metadata.identifier_seed = options.identifier_seed.clone();
+
+    // Process cover image if provided explicitly or discovered in input root.
+    if let Some(cover_candidate) = resolve_cover_file(&tree.root, options) {
+        debug!(path = %cover_candidate.display(), "processing cover image");
+        match std::fs::read(&cover_candidate) {
+            Ok(bytes) => {
+                if bytes.len() as u64 > options.max_image_size {
+                    warn!(path = %cover_candidate.display(), bytes = bytes.len(), "cover image exceeds maximum size limit; skipping");
+                    report.push_warning(Warning::with_path(
+                        &cover_candidate,
+                        WarningKind::OversizedAsset,
+                        format!(
+                            "cover image '{}' ({} bytes) exceeds maximum image size limit ({} bytes)",
+                            cover_candidate.display(),
+                            bytes.len(),
+                            options.max_image_size
+                        ),
+                    ));
+                } else {
+                    let ext = cover_candidate
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("");
+                    if let Some(img_format) = assets::detect_image_format(ext, &bytes) {
+                        let mut store = asset_store_arc.lock().unwrap_or_else(|p| p.into_inner());
+                        let oebps_path =
+                            store.store_image(bytes, img_format.ext, img_format.media_type);
+                        info!(oebps_path = %oebps_path, media_type = img_format.media_type, "cover image embedded");
+                        metadata.cover = Some(AssetRef(oebps_path));
+                    } else {
+                        warn!(path = %cover_candidate.display(), "unsupported cover image format; skipping");
+                        report.push_warning(Warning::with_path(
+                            &cover_candidate,
+                            WarningKind::UnsupportedExtension,
+                            format!(
+                                "unsupported cover image format for file '{}'",
+                                cover_candidate.display()
+                            ),
+                        ));
+                    }
+                }
+            }
+            Err(e) => {
+                warn!(path = %cover_candidate.display(), error = %e, "failed to read cover image");
+                report.push_warning(Warning::with_path(
+                    &cover_candidate,
+                    WarningKind::MissingAsset,
+                    format!(
+                        "failed to read cover image at '{}': {e}",
+                        cover_candidate.display()
+                    ),
+                ));
+            }
+        }
+    }
+
+    let mut final_assets = match std::sync::Arc::try_unwrap(asset_store_arc) {
+        Ok(mutex) => mutex
+            .into_inner()
+            .unwrap_or_else(|p| p.into_inner())
+            .into_assets(),
+        Err(arc) => arc
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .into_assets(),
+    };
+
+    // Write all assets to ZIP and drop payloads
+    for asset in &mut final_assets {
+        let zip_path = format!("OEBPS/{}", asset.path);
+        writer
+            .start_file(&zip_path, deflated_options)
+            .map_err(|e| Error::Packaging(format!("failed to write asset entry '{zip_path}': {e}")))?;
+        writer
+            .write_all(&asset.bytes)
+            .map_err(|e| Error::Packaging(format!("failed to write asset content '{zip_path}': {e}")))?;
+        // Free payload immediately to keep peak memory minimal
+        asset.bytes = Vec::new();
+    }
+
+    update_toc_titles(&mut plan.toc, &chapter_skeletons);
+    // report.chapters and report.sections were already set correctly by create_plan
+    // (which distinguishes ChapterKind::Content vs ChapterKind::SectionPage).
+    // Only update assets, which are known after the asset store is drained.
+    report.assets = final_assets.len();
+
+    let book_skeleton = Book {
+        metadata,
+        chapters: chapter_skeletons,
+        toc: plan.toc,
+        assets: final_assets,
+        custom_css: options.custom_css.clone(),
+    };
+
+    let identifier = epub::opf::resolve_identifier(
+        &book_skeleton,
+        book_skeleton.metadata.identifier_seed.as_deref(),
+    );
+
+    // Write OEBPS/content.opf
+    let opf_xml = epub::opf::generate_opf(
+        &book_skeleton,
+        &identifier,
+        modified_time,
+        options.direction,
+    )?;
+    writer
+        .start_file("OEBPS/content.opf", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write content.opf entry: {e}")))?;
+    writer
+        .write_all(opf_xml.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write content.opf data: {e}")))?;
+
+    // Write OEBPS/nav.xhtml
+    let nav_xhtml = epub::nav::generate_nav_xhtml(&book_skeleton, is_rtl)?;
+    writer
+        .start_file("OEBPS/nav.xhtml", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write nav.xhtml entry: {e}")))?;
+    writer
+        .write_all(nav_xhtml.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write nav.xhtml data: {e}")))?;
+
+    // Write OEBPS/toc.ncx
+    let toc_ncx = epub::nav::generate_toc_ncx(&book_skeleton, &identifier)?;
+    writer
+        .start_file("OEBPS/toc.ncx", deflated_options)
+        .map_err(|e| Error::Packaging(format!("failed to write toc.ncx entry: {e}")))?;
+    writer
+        .write_all(toc_ncx.as_bytes())
+        .map_err(|e| Error::Packaging(format!("failed to write toc.ncx data: {e}")))?;
+
+    writer
+        .finish()
+        .map_err(|e| Error::Packaging(format!("failed to finalize EPUB archive: {e}")))?;
+
+    info!(
+        chapters = report.chapters,
+        assets = report.assets,
+        warnings = report.warnings.len(),
+        "streaming book build complete"
+    );
 
     Ok(report)
 }

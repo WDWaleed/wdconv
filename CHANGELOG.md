@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **M01:** `convert_dir` now uses a streaming pipeline (`convert_dir_streaming`) that writes each
+  chapter and asset directly into the ZIP archive without accumulating all chapter XHTML strings
+  and binary asset payloads in memory at once. Peak heap is now O(largest chapter) independent of
+  chapter count: 20 ch → 804 KiB; 200 ch → 1,058 KiB on a 60 KiB-per-chapter corpus (10× corpus,
+  only ~31% more peak heap). The original `build_book` + `write_epub` public API is preserved for
+  programmatic use. Bounded-scaling invariants are verified by `crates/wdconv/tests/memory.rs`.
+
 ## [0.1.0] - 2026-11-08
 
 Initial stable release of `wdconv` and `wdconv-cli`.

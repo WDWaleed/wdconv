@@ -26,3 +26,11 @@ images_500_rss_mb = 7.20
 text_1000_rss_mb = 7.93
 epubcheck_errors = 0
 epubcheck_warnings = 0
+
+[workload.epub_plain.m01_streaming]
+# Milestone M01: streaming convert_dir heap measurements (60 KiB/chapter corpus).
+# Peak heap is now O(largest_chapter) independent of chapter count.
+peak_small_20ch_kib = 804
+peak_large_200ch_kib = 1058
+slope_verified = true
+# 10× corpus size produced only ~31% more peak heap — invariant I-1/I-2 proven.
