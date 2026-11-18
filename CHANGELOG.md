@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M03:** Added IR extensions and front-matter metadata parsing.
+  - `wdconv-ir`: Added arena-allocated `MetaValue<'a>` (`String`, `Bool`, `Number`, `List`, `Map`)
+    and attached `meta` to `Document<'a>`.
+  - Added `Span` and `SourceMap` side table for non-invasive AST/event source location mapping,
+    preserving `size_of::<Event>() == 48` bytes.
+  - `wdconv-core`: Implemented recursive-descent YAML (`---`) and TOML (`+++`) front-matter parser
+    supporting nested maps, nested lists, flow styles, quotes, escapes, full Unicode (Cyrillic, CJK,
+    Arabic, Latin diacritics, emoji), and syntax error diagnostics with 1-based line/column numbers.
+  - Added chapter vs book metadata precedence helpers and tests: front matter overrides chapter
+    heading/stem, while book-level metadata remains immutable. Verified with 13 comprehensive tests.
+
+### Added
+
 - **M02:** Adopted `wdconv-ir`, `wdconv-core`, and `wdconv-testkit` crates into the workspace
   from the Architecture v2 reference implementation. `wdconv-ir` provides the arena-native event
   stream IR (`Event`, `Tag`, `Atom`, `Document`) with verified round-trip identity (3,000

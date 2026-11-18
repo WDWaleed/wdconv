@@ -13,9 +13,13 @@
 //! * **Bounded.** Tree building enforces a nesting limit and rejects unbalanced input.
 
 mod event;
+mod meta;
+mod span;
 mod tree;
 
 pub use event::*;
+pub use meta::*;
+pub use span::*;
 pub use tree::*;
 
 pub use bumpalo::Bump;

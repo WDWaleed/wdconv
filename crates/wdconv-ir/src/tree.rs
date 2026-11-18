@@ -1,4 +1,5 @@
 use crate::event::*;
+use crate::meta::MetaValue;
 use bumpalo::collections::Vec as BVec;
 use bumpalo::Bump;
 
@@ -18,7 +19,26 @@ pub enum Item<'a> {
 
 #[derive(Debug)]
 pub struct Document<'a> {
+    /// Document-level metadata map (arena-allocated), e.g. from YAML/TOML front matter.
+    pub meta: Option<&'a [(&'a str, MetaValue<'a>)]>,
     pub children: BVec<'a, Node<'a>>,
+}
+
+impl<'a> Document<'a> {
+    /// Attach metadata to the document.
+    #[must_use]
+    pub fn with_meta(mut self, meta: Option<&'a [(&'a str, MetaValue<'a>)]>) -> Self {
+        self.meta = meta;
+        self
+    }
+
+    /// Look up a top-level metadata key.
+    #[must_use]
+    pub fn get_meta(&self, key: &str) -> Option<&MetaValue<'a>> {
+        self.meta.and_then(|kvs| {
+            kvs.iter().find_map(|(k, v)| if *k == key { Some(v) } else { None })
+        })
+    }
 }
 
 /// Maximum nesting depth enforced by [`build`] unless the caller passes another limit.
@@ -92,7 +112,10 @@ where
     if let Some(f) = stack.last() {
         return Err(BuildError::Unclosed(f.tag.kind()));
     }
-    Ok(Document { children: root })
+    Ok(Document {
+        meta: None,
+        children: root,
+    })
 }
 
 /// Convenience for infallible sources (tests, filters that already hold events).

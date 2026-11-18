@@ -1508,6 +1508,7 @@ name = "wdconv-ir"
 version = "0.1.0"
 dependencies = [
  "bumpalo",
+ "wdconv-core",
  "wdconv-testkit",
 ]
 
