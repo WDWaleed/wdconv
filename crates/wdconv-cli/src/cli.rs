@@ -103,9 +103,17 @@ pub struct Cli {
     #[arg(long = "v2")]
     pub v2: bool,
 
-    /// Output format when using the v2 pipeline: epub | typst
+    /// Output format when using the v2 pipeline: epub | typst | pandoc-json
     #[arg(long = "to")]
     pub to: Option<String>,
+
+    /// Raw HTML policy: strip (default) | escape | allow
+    #[arg(long = "raw", value_name = "POLICY")]
+    pub raw: Option<String>,
+
+    /// Emit an outline / table of contents (default: true for v2)
+    #[arg(long = "toc", num_args = 0..=1, default_missing_value = "true")]
+    pub toc: Option<bool>,
 
     /// Print every warning and per-file progress
     #[arg(short = 'v', long = "verbose", conflicts_with = "quiet")]

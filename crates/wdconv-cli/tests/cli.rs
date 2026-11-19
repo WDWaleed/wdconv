@@ -554,3 +554,70 @@ fn test_cli_identifier_seed_flag() {
     assert!(opf1.contains("<dc:identifier id=\"book-id\">urn:uuid:"));
     assert_eq!(opf1, opf2);
 }
+
+#[test]
+fn test_cli_typst_output_and_flags() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.md"),
+        "# Typst CLI Test\n\nHello from CLI test.",
+    )
+    .unwrap();
+
+    let out = temp.path().join("book.typ");
+
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Typst CLI Book")
+        .arg("--author")
+        .arg("Test Author")
+        .arg("--to")
+        .arg("typst")
+        .arg("--toc")
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .success();
+
+    let content = fs::read_to_string(&out).unwrap();
+    assert!(
+        content.contains("#set document(title: \"Typst CLI Book\", author: (\"Test Author\",))")
+    );
+    assert!(content.contains("#outline()"));
+    assert!(content.contains("#heading(level: 1)[Typst CLI Test]"));
+}
+
+#[test]
+fn test_cli_typst_extension_inference() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("01_test.html"),
+        "<h1>Inferred Typst</h1><p>Paragraph content.</p>",
+    )
+    .unwrap();
+
+    let out = temp.path().join("inferred.typ");
+
+    // Pass -o with .typ extension without --to or --v2
+    let mut cmd = Command::cargo_bin("wdconv").unwrap();
+    cmd.arg(&in_dir)
+        .arg("--title")
+        .arg("Inferred Book")
+        .arg("--author")
+        .arg("Inferred Author")
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .success();
+
+    let content = fs::read_to_string(&out).unwrap();
+    assert!(
+        content.contains("#set document(title: \"Inferred Book\", author: (\"Inferred Author\",))")
+    );
+    assert!(content.contains("#heading(level: 1)[Inferred Typst]"));
+}

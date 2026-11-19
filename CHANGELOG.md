@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M07:** Typst Source Writer and CLI Integration:
+  - **Function-Call Typst Emission**: Production-hardened Typst source generation emitting function calls
+    rather than bare markup (`#heading`, `#list`, `#enum`, `#terms`, `#table`, `#quote`, `#emph`, `#strong`,
+    `#strike`, `#super`, `#sub`, `#underline`, `#smallcaps`, `#raw`, `#image`, `#link`), avoiding whitespace-sensitive
+    indentation fragility.
+  - **Script Injection Neutralization (S-14, S-15)**: Complete defense against arbitrary code execution in Typst:
+    all user text runs escaped via `typst_escape` (protecting `#`, `$`, `@`, backticks, backslashes, etc.),
+    all function argument strings escaped via `typst_string`, code blocks emitted as `#raw("...")` literals
+    preventing backtick fence breakouts, and Typst-notation math containing `#` or `$` rejected with security diagnostics.
+  - **Asset Integration**: Content-addressed images copied to `assets/` relative to `.typ` output and referenced
+    via `#image("assets/...", alt: "...")`.
+  - **CLI Flags & Auto-Inference**: Added `--raw <strip|escape|allow>` and `--toc` CLI flags. Auto-infers Typst format
+    when output file has `.typ` or `.typst` extension without requiring `--to typst` or `--v2`.
+  - **Quality & Security Verification**: 6 comprehensive integration tests covering hostile input neutralization,
+    structural element verification, TOC control, RTL/language configuration, CLI inference, and optional
+    real-compiler compilation when `typst` or `TYPST_PYLIB` is available. Workspace tests, clippy, and differential
+    baseline gate 100% green.
+
 - **M06:** EPUB Hardening and Accessibility Features:
   - **Cover Image Pipeline**: Auto-discovery of cover images (`cover.{png,jpg,jpeg,webp,svg,gif}`) in book root,
     explicit `cover` configuration key in `book.toml`, and `--cover <PATH>` CLI option. Injects synthetic

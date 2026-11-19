@@ -37,7 +37,20 @@ fn main() {
 }
 
 fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
-    if args.v2 || args.to.is_some() {
+    let output_ext_v2 = args
+        .output
+        .as_ref()
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            ext.eq_ignore_ascii_case("typ")
+                || ext.eq_ignore_ascii_case("typst")
+                || ext.eq_ignore_ascii_case("json")
+                || ext.eq_ignore_ascii_case("pandoc")
+        })
+        .unwrap_or(false);
+
+    if args.v2 || args.to.is_some() || output_ext_v2 {
         return run_v2(args, reporter);
     }
 
@@ -210,10 +223,10 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         language: Some(args.language),
         identifier: args.identifier,
         rtl: matches!(args.direction, cli::CliDirection::Rtl),
-        raw: None,
+        raw: args.raw,
         css: args.css,
         cover: args.cover,
-        toc: true,
+        toc: args.toc.unwrap_or(true),
     };
     let summary = wdconv::v2::convert(&opts).map_err(|e| e.to_string())?;
     for d in &summary.diagnostics {
