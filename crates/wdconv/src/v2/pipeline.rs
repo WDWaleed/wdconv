@@ -64,6 +64,8 @@ pub struct ConvertOptions {
     pub css: Option<PathBuf>,
     pub cover: Option<PathBuf>,
     pub toc: bool,
+    /// Number of worker threads for parallel parse (None = from config or default 1, Some(0) = auto, Some(N) = N).
+    pub jobs: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -297,19 +299,24 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 None
             };
 
+            let jobs = opts.jobs.or(cfg.build.jobs).unwrap_or(1);
+
             let epub_opts = EpubOptions {
                 custom_css: css,
                 raw,
                 modified: meta.modified.clone().unwrap_or_default(),
                 cover_image: cover_image_name,
+                jobs,
             };
             write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
         }
         Format::Typst => {
+            let jobs = opts.jobs.or(cfg.build.jobs).unwrap_or(1);
             let typst_opts = TypstOptions {
                 raw,
                 asset_prefix: "assets/".into(),
                 toc: opts.toc,
+                jobs,
             };
             write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut writer)?
         }

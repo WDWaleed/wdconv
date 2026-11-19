@@ -621,3 +621,54 @@ fn test_cli_typst_extension_inference() {
     );
     assert!(content.contains("#heading(level: 1)[Inferred Typst]"));
 }
+
+#[test]
+fn test_cli_jobs_flag_determinism() {
+    let temp = tempdir().unwrap();
+    let in_dir = temp.path().join("in");
+    fs::create_dir_all(&in_dir).unwrap();
+    for i in 0..8 {
+        fs::write(
+            in_dir.join(format!("{:02}_ch.md", i)),
+            format!("# Chapter {i}\n\nParallel CLI test chapter {i}."),
+        )
+        .unwrap();
+    }
+
+    let out1 = temp.path().join("out_j1.epub");
+    let out2 = temp.path().join("out_j4.epub");
+
+    let mut cmd1 = Command::cargo_bin("wdconv").unwrap();
+    cmd1.env("SOURCE_DATE_EPOCH", "1700000000")
+        .arg(&in_dir)
+        .arg("--title")
+        .arg("Jobs Test")
+        .arg("--author")
+        .arg("Author")
+        .arg("-j")
+        .arg("1")
+        .arg("--v2")
+        .arg("-o")
+        .arg(&out1)
+        .assert()
+        .success();
+
+    let mut cmd2 = Command::cargo_bin("wdconv").unwrap();
+    cmd2.env("SOURCE_DATE_EPOCH", "1700000000")
+        .arg(&in_dir)
+        .arg("--title")
+        .arg("Jobs Test")
+        .arg("--author")
+        .arg("Author")
+        .arg("-j")
+        .arg("4")
+        .arg("--v2")
+        .arg("-o")
+        .arg(&out2)
+        .assert()
+        .success();
+
+    let b1 = fs::read(&out1).unwrap();
+    let b2 = fs::read(&out2).unwrap();
+    assert_eq!(b1, b2, "-j 1 and -j 4 must produce byte-identical output");
+}

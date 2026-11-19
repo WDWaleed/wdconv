@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M08:** Parallel Parse and Ordered Commit:
+  - **Bounded Worker Pool**: Concurrently parses and renders chapters into memory buffers using `std::thread::scope`,
+    `std::sync::mpsc::sync_channel(workers * 2)`, and a worker pool bounded to `min(workers, num_chapters)`.
+  - **Strict Ordered Commit**: Single committer commits parsed chapters in sequential plan order to the destination ZIP/stream
+    via a reorder buffer (`HashMap<usize, ChapterOutput>`), strictly maintaining deterministic archive and file layout.
+  - **Bounded Memory Footprint**: Peak heap memory bounded to $O(\text{workers} \times \text{largest chapter})$,
+    independent of total chapter count, verified against memory scaling test harnesses.
+  - **Byte-for-Byte Determinism**: Verified byte-for-byte identical output between `-j1` and `-j8` across 100 runs
+    with randomized loom-style delay injection for EPUB and 50 runs for Typst.
+  - **CLI & Config Integration**: Added `-j / --jobs <N>` CLI flag and `[build] jobs = N` configuration key, defaulting
+    to sequential (1) for minimum memory usage, and supporting `0` for core auto-detection.
+  - **Thread-Safe Architecture**: Validated `Send + Sync` on `ChapterProvider`, `Report`, and `AssetStore` with zero
+    unsafe code (`#![forbid(unsafe_code)]`).
+
 - **M07:** Typst Source Writer and CLI Integration:
   - **Function-Call Typst Emission**: Production-hardened Typst source generation emitting function calls
     rather than bare markup (`#heading`, `#list`, `#enum`, `#terms`, `#table`, `#quote`, `#emph`, `#strong`,

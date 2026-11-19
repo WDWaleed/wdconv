@@ -227,6 +227,7 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         css: args.css,
         cover: args.cover,
         toc: args.toc.unwrap_or(true),
+        jobs: args.jobs,
     };
     let summary = wdconv::v2::convert(&opts).map_err(|e| e.to_string())?;
     for d in &summary.diagnostics {

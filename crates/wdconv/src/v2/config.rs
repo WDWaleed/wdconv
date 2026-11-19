@@ -8,8 +8,16 @@ use wdconv_core::{Error, Result};
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     pub book: BookConfig,
+    pub build: BuildConfig,
     pub input: InputConfig,
     pub output: OutputConfig,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BuildConfig {
+    /// Number of worker threads for parallel parse.
+    pub jobs: Option<usize>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]

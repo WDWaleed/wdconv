@@ -115,6 +115,10 @@ pub struct Cli {
     #[arg(long = "toc", num_args = 0..=1, default_missing_value = "true")]
     pub toc: Option<bool>,
 
+    /// Number of parallel worker threads (default: 1, 0 = auto-detect)
+    #[arg(short = 'j', long = "jobs")]
+    pub jobs: Option<usize>,
+
     /// Print every warning and per-file progress
     #[arg(short = 'v', long = "verbose", conflicts_with = "quiet")]
     pub verbose: bool,

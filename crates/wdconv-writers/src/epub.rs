@@ -24,6 +24,8 @@ pub struct EpubOptions {
     /// When `Some`, the item in the manifest gets `properties="cover-image"` and a synthetic
     /// cover-page XHTML is prepended to the spine.
     pub cover_image: Option<String>,
+    /// M08: number of parallel parse workers (0 = auto, 1 = sequential).
+    pub jobs: usize,
 }
 
 impl Default for EpubOptions {
@@ -33,6 +35,7 @@ impl Default for EpubOptions {
             raw: RawPolicy::default(),
             modified: "1970-01-01T00:00:00Z".to_string(),
             cover_image: None,
+            jobs: 1,
         }
     }
 }
@@ -243,46 +246,227 @@ pub fn write_epub(
     } else {
         "ltr"
     };
-    let mut titles: Vec<String> = Vec::with_capacity(plan.chapters.len());
-    // M06: per-chapter flags (svg, mathml properties).
-    let mut chapter_flags: Vec<ChapterFlags> = Vec::with_capacity(plan.chapters.len());
+    let num_chapters = plan.chapters.len();
+    let workers = match opts.jobs {
+        0 => std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .min(16),
+        n => n,
+    };
 
-    for (i, entry) in plan.chapters.iter().enumerate() {
-        zip.start_file(format!("OEBPS/text/{}", chapter_file(i)), deflated())
-            .map_err(wz)?;
-        let source = entry.source.display().to_string();
-        let ctx = RenderCtx {
-            report,
-            source: &source,
-            raw: opts.raw,
-            hrefs: &hrefs,
-            chapter_dirs: &entry.dirs,
-        };
-        let mut title = String::new();
-        let mut flags = ChapterFlags::default();
-        provider.with_chapter(entry, &mut |out| {
-            title = out
-                .meta
-                .title
-                .clone()
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| humanize(&entry.stem));
-            let lang = out.meta.language.clone().unwrap_or_else(|| plan.meta.language.clone());
-            let mut w = BufWriter::with_capacity(64 * 1024, &mut zip);
-            write!(
-                w,
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{l}\" xml:lang=\"{l}\" dir=\"{dir_attr}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{t}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"../styles/main.css\" />\n</head>\n<body>\n",
-                l = xml_attr(&lang),
-                t = xml_text(&title)
-            )
-            .map_err(wio)?;
-            flags = render_body(out.events, &mut w, &ctx)?;
-            w.write_all(b"</body>\n</html>\n").map_err(wio)?;
-            w.flush().map_err(wio)
+    let (titles, chapter_flags) = if workers <= 1 || num_chapters <= 1 {
+        let mut titles: Vec<String> = Vec::with_capacity(num_chapters);
+        let mut chapter_flags: Vec<ChapterFlags> = Vec::with_capacity(num_chapters);
+
+        for (i, entry) in plan.chapters.iter().enumerate() {
+            crate::provider::inject_delay(i);
+            let source = entry.source.display().to_string();
+            let ctx = RenderCtx {
+                report,
+                source: &source,
+                raw: opts.raw,
+                hrefs: &hrefs,
+                chapter_dirs: &entry.dirs,
+            };
+            let mut title = String::new();
+            let mut flags = ChapterFlags::default();
+            let mut bytes = Vec::with_capacity(32 * 1024);
+            provider.with_chapter(entry, &mut |out| {
+                title = out
+                    .meta
+                    .title
+                    .clone()
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| humanize(&entry.stem));
+                let lang = out
+                    .meta
+                    .language
+                    .clone()
+                    .unwrap_or_else(|| plan.meta.language.clone());
+                let mut w = BufWriter::with_capacity(32 * 1024, &mut bytes);
+                write!(
+                    w,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{l}\" xml:lang=\"{l}\" dir=\"{dir_attr}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{t}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"../styles/main.css\" />\n</head>\n<body>\n",
+                    l = xml_attr(&lang),
+                    t = xml_text(&title)
+                )
+                .map_err(wio)?;
+                flags = render_body(out.events, &mut w, &ctx)?;
+                w.write_all(b"</body>\n</html>\n").map_err(wio)?;
+                w.flush().map_err(wio)
+            })?;
+            zip.start_file(format!("OEBPS/text/{}", chapter_file(i)), deflated())
+                .map_err(wz)?;
+            zip.write_all(&bytes).map_err(wio)?;
+            titles.push(title);
+            chapter_flags.push(flags);
+        }
+        (titles, chapter_flags)
+    } else {
+        // Parallel parse, ordered commit: bounded worker pool with strictly ordered committer
+        let pool_size = workers.min(num_chapters);
+        let mut titles: Vec<String> = vec![String::new(); num_chapters];
+        let mut chapter_flags: Vec<ChapterFlags> = vec![ChapterFlags::default(); num_chapters];
+
+        struct ChapterOutput {
+            index: usize,
+            title: String,
+            flags: ChapterFlags,
+            bytes: Vec<u8>,
+        }
+
+        let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<usize>(pool_size * 2);
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<Result<ChapterOutput>>();
+
+        std::thread::scope(|s| -> Result<()> {
+            let job_rx = std::sync::Arc::new(std::sync::Mutex::new(job_rx));
+
+            for _ in 0..pool_size {
+                let job_rx = std::sync::Arc::clone(&job_rx);
+                let res_tx = res_tx.clone();
+                let hrefs = &hrefs;
+
+                s.spawn(move || {
+                    loop {
+                        let idx = {
+                            let Ok(guard) = job_rx.lock() else { break };
+                            match guard.recv() {
+                                Ok(i) => i,
+                                Err(_) => break,
+                            }
+                        };
+
+                        crate::provider::inject_delay(idx);
+
+                        let entry = &plan.chapters[idx];
+                        let source = entry.source.display().to_string();
+                        let ctx = RenderCtx {
+                            report,
+                            source: &source,
+                            raw: opts.raw,
+                            hrefs,
+                            chapter_dirs: &entry.dirs,
+                        };
+
+                        let mut title = String::new();
+                        let mut flags = ChapterFlags::default();
+                        let mut bytes = Vec::with_capacity(32 * 1024);
+
+                        let res = provider.with_chapter(entry, &mut |out| {
+                            title = out
+                                .meta
+                                .title
+                                .clone()
+                                .filter(|t| !t.trim().is_empty())
+                                .unwrap_or_else(|| humanize(&entry.stem));
+                            let lang = out
+                                .meta
+                                .language
+                                .clone()
+                                .unwrap_or_else(|| plan.meta.language.clone());
+                            let mut w = BufWriter::with_capacity(32 * 1024, &mut bytes);
+                            write!(
+                                w,
+                                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{l}\" xml:lang=\"{l}\" dir=\"{dir_attr}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>{t}</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"../styles/main.css\" />\n</head>\n<body>\n",
+                                l = xml_attr(&lang),
+                                t = xml_text(&title)
+                            )
+                            .map_err(wio)?;
+                            flags = render_body(out.events, &mut w, &ctx)?;
+                            w.write_all(b"</body>\n</html>\n").map_err(wio)?;
+                            w.flush().map_err(wio)
+                        });
+
+                        let send_res = match res {
+                            Ok(()) => res_tx.send(Ok(ChapterOutput {
+                                index: idx,
+                                title,
+                                flags,
+                                bytes,
+                            })),
+                            Err(e) => res_tx.send(Err(e)),
+                        };
+                        if send_res.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(res_tx);
+
+            let initial_dispatch = (pool_size * 2).min(num_chapters);
+            for i in 0..initial_dispatch {
+                let _ = job_tx.send(i);
+            }
+            let mut next_dispatch = initial_dispatch;
+
+            let mut reorder_buf: HashMap<usize, ChapterOutput> = HashMap::new();
+            let mut next_commit = 0;
+            let mut first_error: Option<Error> = None;
+
+            while next_commit < num_chapters {
+                if let Some(ch) = reorder_buf.remove(&next_commit) {
+                    zip.start_file(
+                        format!("OEBPS/text/{}", chapter_file(next_commit)),
+                        deflated(),
+                    )
+                    .map_err(wz)?;
+                    zip.write_all(&ch.bytes).map_err(wio)?;
+                    titles[next_commit] = ch.title;
+                    chapter_flags[next_commit] = ch.flags;
+                    next_commit += 1;
+
+                    if next_dispatch < num_chapters {
+                        let _ = job_tx.send(next_dispatch);
+                        next_dispatch += 1;
+                    }
+                    continue;
+                }
+
+                match res_rx.recv() {
+                    Ok(Ok(ch)) => {
+                        if ch.index == next_commit {
+                            zip.start_file(
+                                format!("OEBPS/text/{}", chapter_file(next_commit)),
+                                deflated(),
+                            )
+                            .map_err(wz)?;
+                            zip.write_all(&ch.bytes).map_err(wio)?;
+                            titles[next_commit] = ch.title;
+                            chapter_flags[next_commit] = ch.flags;
+                            next_commit += 1;
+
+                            if next_dispatch < num_chapters {
+                                let _ = job_tx.send(next_dispatch);
+                                next_dispatch += 1;
+                            }
+                        } else {
+                            reorder_buf.insert(ch.index, ch);
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        first_error = Some(e);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+
+            drop(job_tx);
+
+            if let Some(e) = first_error {
+                return Err(e);
+            }
+            if next_commit < num_chapters {
+                return Err(Error::Write("worker pool terminated prematurely".into()));
+            }
+
+            Ok(())
         })?;
-        titles.push(title);
-        chapter_flags.push(flags);
-    }
+
+        (titles, chapter_flags)
+    };
 
     // Images (sorted by content hash name => deterministic).
     let all_assets = assets.list();
