@@ -21,6 +21,8 @@ pub struct BookConfig {
     pub identifier: Option<String>,
     /// `"ltr"` or `"rtl"`.
     pub direction: Option<String>,
+    /// Path to cover image file.
+    pub cover: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -53,7 +55,9 @@ mod tests {
 
     #[test]
     fn parses_and_rejects_unknown_keys() {
-        let c: Config = toml::from_str("[book]\ntitle=\"T\"\nauthors=[\"A\"]\n[input]\nraw=\"escape\"\n").unwrap();
+        let c: Config =
+            toml::from_str("[book]\ntitle=\"T\"\nauthors=[\"A\"]\n[input]\nraw=\"escape\"\n")
+                .unwrap();
         assert_eq!(c.book.title.as_deref(), Some("T"));
         assert_eq!(c.input.raw.as_deref(), Some("escape"));
         assert!(toml::from_str::<Config>("[book]\ntitel=\"x\"\n").is_err());

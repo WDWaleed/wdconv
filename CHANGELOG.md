@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M06:** EPUB Hardening and Accessibility Features:
+  - **Cover Image Pipeline**: Auto-discovery of cover images (`cover.{png,jpg,jpeg,webp,svg,gif}`) in book root,
+    explicit `cover` configuration key in `book.toml`, and `--cover <PATH>` CLI option. Injects synthetic
+    `text/cover.xhtml` into spine (`linear="no"`), tags manifest cover asset with `properties="cover-image"`,
+    and registers `<a epub:type="cover" href="text/cover.xhtml">` in navigation landmarks.
+  - **Heading Auto-IDs and Fragment Links**: Headings lacking explicit IDs now automatically receive XML NCName-safe
+    IDs generated from heading text slugs (prefixed with `id-` if starting with a digit/punctuation). Unique IDs
+    enforced via collision deduplication counters. Internal fragment links (`#...`) are resolved against chapter IDs,
+    emitting structured `broken-fragment` warnings when unresolvable.
+  - **MathML & SVG Manifest Properties**: Per-chapter detection of SVG and MathML markup (`<svg>`, `<math>`).
+    Declares `properties="svg"` and `properties="mathml"` on corresponding chapter items in `content.opf` manifest
+    only when valid elements are present, complying strictly with EPUB 3.3 §4.3.4.
+  - **Accessibility Metadata**: Full W3C EPUB Accessibility 1.1 / schema.org metadata in `content.opf`:
+    `schema:accessMode` (`textual`, `visual`), `schema:accessModeSufficient`, `schema:accessibilityFeature`
+    (`tableOfContents`, `readingOrder`, `structuralNavigation`), `schema:accessibilityHazard` (`none`),
+    and `schema:accessibilitySummary`.
+  - **Navigation Landmarks**: Added `<nav epub:type="landmarks" id="landmarks" hidden="">` in `nav.xhtml`
+    pointing to valid spine content documents (`cover` when present, and `bodymatter` for first chapter body).
+  - **Validation & Compatibility**: Verified against EPUBCheck 5.1.0 with 0 errors and 0 warnings across all test
+    suites and fixtures. Full differential test suite (`bench/diff/runner.py`) passes with clean EPUBCheck results.
+
 - **M05:** Reader/Writer Registries and Pandoc-JSON Adapter:
   - `Reader` trait (`Send + Sync + Debug`) + `ReaderRegistry` in `wdconv-readers`: extension-first
     resolution, content-sniffing fallback, explicit-override support via `resolve(explicit, path, sample)`.

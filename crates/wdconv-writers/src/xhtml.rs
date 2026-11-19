@@ -26,9 +26,42 @@ fn io(e: std::io::Error) -> Error {
 }
 
 pub fn safe_id(raw: &str) -> String {
-    let mut s: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' }).collect();
+    let mut s: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     if !s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
         s.insert_str(0, "id-");
+    }
+    s
+}
+
+/// Generate a URL-safe slug from heading text for auto-id assignment (M06).
+/// Lowercases ASCII letters, replaces non-alphanumeric (including non-ASCII) with hyphens,
+/// collapses runs, strips leading/trailing hyphens.
+pub fn slug(text: &str) -> String {
+    let mut s = String::new();
+    let mut last_hyphen = true; // suppress leading hyphens
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+            last_hyphen = false;
+        } else if !last_hyphen && !s.is_empty() {
+            s.push('-');
+            last_hyphen = true;
+        }
+    }
+    if s.ends_with('-') {
+        s.pop();
+    }
+    if s.is_empty() {
+        s.push('h');
     }
     s
 }
@@ -51,7 +84,14 @@ pub fn link_key(dirs: &[String], rel: &str) -> Option<String> {
     }
     let last = parts.pop()?;
     let stem = match last.rsplit_once('.') {
-        Some((s, ext)) if matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "html" | "htm" | "xhtml") => s.to_string(),
+        Some((s, ext))
+            if matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "md" | "markdown" | "html" | "htm" | "xhtml"
+            ) =>
+        {
+            s.to_string()
+        }
         _ => last,
     };
     parts.push(stem);
@@ -59,13 +99,33 @@ pub fn link_key(dirs: &[String], rel: &str) -> Option<String> {
 }
 
 /// Is `text` well-formed XHTML free of active content and resource references? Used for
-/// `RawPolicy::Allow`. Raw markup may not reference resources (`src`), because anything not in the
-/// package manifest is an EPUB error, and may not contain active or document-level elements.
+/// `RawPolicy::Allow`. Raw markup may not reference resources (`src`), because anything not in
+/// the package manifest is an EPUB error, and may not contain active or document-level elements.
 pub fn raw_xhtml_ok(text: &str) -> bool {
     use quick_xml::events::{BytesStart, Event as X};
     const DENY: &[&str] = &[
-        "script", "iframe", "object", "embed", "form", "input", "button", "link", "meta", "style", "base", "applet", "frame", "frameset", "img", "svg", "math",
-        "audio", "video", "source", "track", "canvas",
+        "script",
+        "iframe",
+        "object",
+        "embed",
+        "form",
+        "input",
+        "button",
+        "link",
+        "meta",
+        "style",
+        "base",
+        "applet",
+        "frame",
+        "frameset",
+        "img",
+        "image",
+        "foreignobject",
+        "audio",
+        "video",
+        "source",
+        "track",
+        "canvas",
     ];
     fn elem_ok(e: &BytesStart<'_>) -> bool {
         let name = String::from_utf8_lossy(e.local_name().as_ref()).to_ascii_lowercase();
@@ -79,8 +139,20 @@ pub fn raw_xhtml_ok(text: &str) -> bool {
             }
             let k = String::from_utf8_lossy(a.key.as_ref()).to_ascii_lowercase();
             let v = String::from_utf8_lossy(&a.value).to_ascii_lowercase();
-            if k.starts_with("on") || k == "src" || k == "srcset" || k == "style" || k.starts_with("xmlns") {
+            if k.starts_with("on") || k == "src" || k == "srcset" || k == "style" {
                 return false;
+            }
+            if k.starts_with("xmlns") {
+                let safe_ns = matches!(
+                    v.trim(),
+                    "http://www.w3.org/1999/xhtml"
+                        | "http://www.w3.org/2000/svg"
+                        | "http://www.w3.org/1998/math/mathml"
+                        | "http://www.w3.org/1999/xlink"
+                );
+                if !safe_ns {
+                    return false;
+                }
             }
             if (k == "href" || k == "xlink:href") && !wdconv_core::text::url_is_safe(v.trim()) {
                 return false;
@@ -95,7 +167,6 @@ pub fn raw_xhtml_ok(text: &str) -> bool {
     loop {
         match r.read_event() {
             Ok(X::Start(e)) => {
-                // the wrapper itself carries xmlns; everything inside must pass
                 if depth > 0 && !elem_ok(&e) {
                     return false;
                 }
@@ -131,11 +202,25 @@ struct Img {
     alt: String,
 }
 
+/// State for a heading that needs an auto-generated id (M06).
+/// We buffer all XHTML output for the heading body until End(Heading) fires,
+/// then prepend the open tag with the computed id.
+struct PendingHeading {
+    level: u8,
+    /// Attribute string (class, data-* etc.) already rendered, without id.
+    attr_str: String,
+    /// Accumulated plain text for slug generation (before escaping).
+    text_for_slug: String,
+    /// Buffered XHTML body content (escaped, ready to write).
+    body_buf: String,
+    /// Nesting depth of inline tags inside the heading (0 = we're at the heading level).
+    inner_depth: usize,
+}
+
 struct R<'r, 'w> {
     out: &'w mut dyn Write,
     ctx: &'r RenderCtx<'r>,
-    stack: Vec<(TagKind, &'static str)>,
-    close_text: Vec<String>,
+    stack: Vec<(TagKind, String)>,
     ids: HashSet<String>,
     refs: BTreeSet<String>,
     defs: BTreeSet<String>,
@@ -143,11 +228,25 @@ struct R<'r, 'w> {
     img: Option<Img>,
     in_code_block: bool,
     math_noted: bool,
+    /// M06: buffered heading for auto-id assignment. `None` when not inside a pending heading.
+    pending_heading: Option<PendingHeading>,
+    /// M06: slug counters to deduplicate auto-ids within a chapter.
+    slug_counts: HashMap<String, usize>,
+    /// M06: chapter contains MathML or math source.
+    pub has_math: bool,
+    /// M06: chapter contains SVG raw blocks.
+    pub has_svg: bool,
 }
 
 impl R<'_, '_> {
+    /// Write to the real output (or buffer if inside a pending heading).
     fn w(&mut self, s: &str) -> Result<()> {
-        self.out.write_all(s.as_bytes()).map_err(io)
+        if let Some(ph) = self.pending_heading.as_mut() {
+            ph.body_buf.push_str(s);
+            Ok(())
+        } else {
+            self.out.write_all(s.as_bytes()).map_err(io)
+        }
     }
 
     fn attr(&mut self, a: Attr<'_>, extra_class: &str) -> String {
@@ -164,12 +263,19 @@ impl R<'_, '_> {
                     escape_attr(&id, &mut s);
                     s.push('"');
                 } else {
-                    self.ctx.report.warn("duplicate-id", self.ctx.source, format!("duplicate id `{}` dropped", a.id));
+                    self.ctx.report.warn(
+                        "duplicate-id",
+                        self.ctx.source,
+                        format!("duplicate id `{}` dropped", a.id),
+                    );
                 }
             }
             classes.extend(a.classes.iter().copied().filter(|c| !c.is_empty()));
             for (k, v) in a.kvs {
-                if k.len() < 40 && !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                if k.len() < 40
+                    && !k.is_empty()
+                    && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                {
                     s.push_str(" data-");
                     s.push_str(&k.to_ascii_lowercase());
                     s.push_str("=\"");
@@ -187,30 +293,51 @@ impl R<'_, '_> {
         s
     }
 
-    fn open(&mut self, kind: TagKind, open: &str, close: &str) -> Result<()> {
+    fn open(&mut self, kind: TagKind, open: &str, close: String) -> Result<()> {
         self.w(open)?;
-        self.stack.push((kind, ""));
-        self.close_text.push(close.to_string());
+        self.stack.push((kind, close));
         Ok(())
     }
 
     fn start(&mut self, tag: Tag<'_>) -> Result<()> {
         if self.img.is_some() {
-            // inside an image: only text contributes (alt); markup is dropped but must stay balanced
-            self.stack.push((tag.kind(), ""));
-            self.close_text.push(String::new());
+            // Inside an image: only text contributes (alt); markup dropped but stays balanced.
+            self.stack.push((tag.kind(), String::new()));
             return Ok(());
         }
+
+        // Inside a pending heading: track inner depth and buffer the markup.
+        if let Some(ph) = self.pending_heading.as_mut() {
+            ph.inner_depth += 1;
+            // Render the inline open tag into the buffer — fall through to normal rendering below.
+            // (We just incremented inner_depth; the stack push below happens in `open`.)
+        }
+
         let kind = tag.kind();
         match tag {
-            Tag::Paragraph => self.open(kind, "<p>", "</p>\n"),
-            Tag::Plain => self.open(kind, "", ""),
+            Tag::Paragraph => self.open(kind, "<p>", "</p>\n".into()),
+            Tag::Plain => self.open(kind, "", String::new()),
             Tag::Heading { level, attr } => {
                 let l = level.clamp(1, 6);
-                let a = self.attr(attr, "");
-                self.open(kind, &format!("<h{l}{a}>"), &format!("</h{l}>\n"))
+                let has_explicit_id = attr.is_some_and(|a| !a.id.is_empty());
+                let attr_str = self.attr(attr, "");
+                if has_explicit_id {
+                    // Explicit id: emit normally (attr_str already includes the id attribute).
+                    self.open(kind, &format!("<h{l}{attr_str}>"), format!("</h{l}>\n"))
+                } else {
+                    // No explicit id: start buffering the heading body for auto-id.
+                    self.pending_heading = Some(PendingHeading {
+                        level: l,
+                        attr_str,
+                        text_for_slug: String::new(),
+                        body_buf: String::new(),
+                        inner_depth: 0,
+                    });
+                    self.stack.push((kind, format!("</h{l}>\n")));
+                    Ok(())
+                }
             }
-            Tag::BlockQuote => self.open(kind, "<blockquote>\n", "</blockquote>\n"),
+            Tag::BlockQuote => self.open(kind, "<blockquote>\n", "</blockquote>\n".into()),
             Tag::Callout(k) => {
                 let c = match k {
                     CalloutKind::Note => "note",
@@ -219,45 +346,65 @@ impl R<'_, '_> {
                     CalloutKind::Warning => "warning",
                     CalloutKind::Caution => "caution",
                 };
-                self.open(kind, &format!("<div class=\"callout callout-{c}\">\n"), "</div>\n")
+                self.open(
+                    kind,
+                    &format!("<div class=\"callout callout-{c}\">\n"),
+                    "</div>\n".into(),
+                )
             }
             Tag::CodeBlock { lang, attr } => {
                 self.in_code_block = true;
                 let a = self.attr(attr, "");
                 if lang.is_empty() {
-                    self.open(kind, &format!("<pre{a}><code>"), "</code></pre>\n")
+                    self.open(kind, &format!("<pre{a}><code>"), "</code></pre>\n".into())
                 } else {
                     let mut l = String::new();
                     escape_attr(&format!("language-{lang}"), &mut l);
-                    self.open(kind, &format!("<pre{a}><code class=\"{l}\">"), "</code></pre>\n")
+                    self.open(
+                        kind,
+                        &format!("<pre{a}><code class=\"{l}\">"),
+                        "</code></pre>\n".into(),
+                    )
                 }
             }
-            Tag::List { start: None } => self.open(kind, "<ul>\n", "</ul>\n"),
+            Tag::List { start: None } => self.open(kind, "<ul>\n", "</ul>\n".into()),
             Tag::List { start: Some(n) } => {
                 if n == 1 {
-                    self.open(kind, "<ol>\n", "</ol>\n")
+                    self.open(kind, "<ol>\n", "</ol>\n".into())
                 } else {
-                    self.open(kind, &format!("<ol start=\"{n}\">\n"), "</ol>\n")
+                    self.open(kind, &format!("<ol start=\"{n}\">\n"), "</ol>\n".into())
                 }
             }
             Tag::ListItem { checked } => match checked {
-                None => self.open(kind, "<li>", "</li>\n"),
-                Some(c) => self.open(kind, &format!("<li class=\"task\">{} ", if c { "\u{2611}" } else { "\u{2610}" }), "</li>\n"),
+                None => self.open(kind, "<li>", "</li>\n".into()),
+                Some(c) => self.open(
+                    kind,
+                    &format!(
+                        "<li class=\"task\">{} ",
+                        if c { "\u{2611}" } else { "\u{2610}" }
+                    ),
+                    "</li>\n".into(),
+                ),
             },
-            Tag::DefinitionList => self.open(kind, "<dl>\n", "</dl>\n"),
-            Tag::DefinitionTerm => self.open(kind, "<dt>", "</dt>\n"),
-            Tag::DefinitionDef => self.open(kind, "<dd>", "</dd>\n"),
-            Tag::LineBlock => self.open(kind, "<div class=\"line-block\">\n", "</div>\n"),
-            Tag::Line => self.open(kind, "<div class=\"line\">", "</div>\n"),
+            Tag::DefinitionList => self.open(kind, "<dl>\n", "</dl>\n".into()),
+            Tag::DefinitionTerm => self.open(kind, "<dt>", "</dt>\n".into()),
+            Tag::DefinitionDef => self.open(kind, "<dd>", "</dd>\n".into()),
+            Tag::LineBlock => self.open(kind, "<div class=\"line-block\">\n", "</div>\n".into()),
+            Tag::Line => self.open(kind, "<div class=\"line\">", "</div>\n".into()),
             Tag::Table { attr, .. } => {
                 let a = self.attr(attr, "");
-                self.open(kind, &format!("<table{a}>\n"), "</table>\n")
+                self.open(kind, &format!("<table{a}>\n"), "</table>\n".into())
             }
-            Tag::TableHead => self.open(kind, "<thead>\n", "</thead>\n"),
-            Tag::TableBody => self.open(kind, "<tbody>\n", "</tbody>\n"),
-            Tag::TableFoot => self.open(kind, "<tfoot>\n", "</tfoot>\n"),
-            Tag::TableRow => self.open(kind, "<tr>", "</tr>\n"),
-            Tag::TableCell { align, colspan, rowspan, header } => {
+            Tag::TableHead => self.open(kind, "<thead>\n", "</thead>\n".into()),
+            Tag::TableBody => self.open(kind, "<tbody>\n", "</tbody>\n".into()),
+            Tag::TableFoot => self.open(kind, "<tfoot>\n", "</tfoot>\n".into()),
+            Tag::TableRow => self.open(kind, "<tr>", "</tr>\n".into()),
+            Tag::TableCell {
+                align,
+                colspan,
+                rowspan,
+                header,
+            } => {
                 let t = if header { "th" } else { "td" };
                 let mut a = String::new();
                 if colspan > 1 {
@@ -272,37 +419,41 @@ impl R<'_, '_> {
                     Align::Right => a.push_str(" style=\"text-align:right\""),
                     Align::Default => {}
                 }
-                self.open(kind, &format!("<{t}{a}>"), &format!("</{t}>"))
+                self.open(kind, &format!("<{t}{a}>"), format!("</{t}>"))
             }
             Tag::Caption => {
                 if self.stack.last().map(|s| s.0) == Some(TagKind::Table) {
-                    self.open(kind, "<caption>", "</caption>\n")
+                    self.open(kind, "<caption>", "</caption>\n".into())
                 } else {
-                    self.open(kind, "<figcaption>", "</figcaption>\n")
+                    self.open(kind, "<figcaption>", "</figcaption>\n".into())
                 }
             }
             Tag::Div { attr } => {
                 let a = self.attr(attr, "");
-                self.open(kind, &format!("<div{a}>\n"), "</div>\n")
+                self.open(kind, &format!("<div{a}>\n"), "</div>\n".into())
             }
             Tag::Figure { attr } => {
                 let a = self.attr(attr, "");
-                self.open(kind, &format!("<figure{a}>\n"), "</figure>\n")
+                self.open(kind, &format!("<figure{a}>\n"), "</figure>\n".into())
             }
             Tag::FootnoteDefinition { label } => {
                 let id = format!("fn-{}", safe_id(label));
                 self.defs.insert(label.to_string());
                 let mut e = String::new();
                 escape_attr(&id, &mut e);
-                self.open(kind, &format!("<aside id=\"{e}\" epub:type=\"footnote\">\n"), "</aside>\n")
+                self.open(
+                    kind,
+                    &format!("<aside id=\"{e}\" epub:type=\"footnote\">\n"),
+                    "</aside>\n".into(),
+                )
             }
-            Tag::Emphasis => self.open(kind, "<em>", "</em>"),
-            Tag::Strong => self.open(kind, "<strong>", "</strong>"),
-            Tag::Strikethrough => self.open(kind, "<del>", "</del>"),
-            Tag::Superscript => self.open(kind, "<sup>", "</sup>"),
-            Tag::Subscript => self.open(kind, "<sub>", "</sub>"),
-            Tag::Underline => self.open(kind, "<u>", "</u>"),
-            Tag::SmallCaps => self.open(kind, "<span class=\"smallcaps\">", "</span>"),
+            Tag::Emphasis => self.open(kind, "<em>", "</em>".into()),
+            Tag::Strong => self.open(kind, "<strong>", "</strong>".into()),
+            Tag::Strikethrough => self.open(kind, "<del>", "</del>".into()),
+            Tag::Superscript => self.open(kind, "<sup>", "</sup>".into()),
+            Tag::Subscript => self.open(kind, "<sub>", "</sub>".into()),
+            Tag::Underline => self.open(kind, "<u>", "</u>".into()),
+            Tag::SmallCaps => self.open(kind, "<span class=\"smallcaps\">", "</span>".into()),
             Tag::Link { url, title, attr } => match self.resolve_link(url) {
                 Some(href) => {
                     let a = self.attr(attr, "");
@@ -314,25 +465,28 @@ impl R<'_, '_> {
                         escape_attr(title, &mut t);
                         t.push('"');
                     }
-                    self.open(kind, &format!("<a href=\"{h}\"{t}{a}>"), "</a>")
+                    self.open(kind, &format!("<a href=\"{h}\"{t}{a}>"), "</a>".into())
                 }
-                None => self.open(kind, "", ""),
+                None => self.open(kind, "", String::new()),
             },
             Tag::Image { url, title, .. } => {
-                self.img = Some(Img { url: url.to_string(), title: title.to_string(), alt: String::new() });
-                self.stack.push((kind, ""));
-                self.close_text.push(String::new());
+                self.img = Some(Img {
+                    url: url.to_string(),
+                    title: title.to_string(),
+                    alt: String::new(),
+                });
+                self.stack.push((kind, String::new()));
                 Ok(())
             }
             Tag::Span { attr } => {
                 let a = self.attr(attr, "");
-                self.open(kind, &format!("<span{a}>"), "</span>")
+                self.open(kind, &format!("<span{a}>"), "</span>".into())
             }
-            Tag::Quoted(QuoteKind::Double) => self.open(kind, "\u{201C}", "\u{201D}"),
-            Tag::Quoted(QuoteKind::Single) => self.open(kind, "\u{2018}", "\u{2019}"),
-            Tag::Ruby => self.open(kind, "<ruby>", "</ruby>"),
-            Tag::RubyText => self.open(kind, "<rt>", "</rt>"),
-            Tag::CiteCluster => self.open(kind, "<span class=\"citation\">", "</span>"),
+            Tag::Quoted(QuoteKind::Double) => self.open(kind, "\u{201C}", "\u{201D}".into()),
+            Tag::Quoted(QuoteKind::Single) => self.open(kind, "\u{2018}", "\u{2019}".into()),
+            Tag::Ruby => self.open(kind, "<ruby>", "</ruby>".into()),
+            Tag::RubyText => self.open(kind, "<rt>", "</rt>".into()),
+            Tag::CiteCluster => self.open(kind, "<span class=\"citation\">", "</span>".into()),
         }
     }
 
@@ -348,37 +502,102 @@ impl R<'_, '_> {
         if wdconv_core::text::url_has_scheme(u) {
             return Some(u.to_string());
         }
-        let key = link_key(self.ctx.chapter_dirs, wdconv_core::text::percent_decode(u).as_str());
+        let key = link_key(
+            self.ctx.chapter_dirs,
+            wdconv_core::text::percent_decode(u).as_str(),
+        );
         match key.and_then(|k| self.ctx.hrefs.by_key.get(&k).cloned()) {
             Some(file) => {
-                let frag = u.split_once('#').map(|(_, f)| format!("#{f}")).unwrap_or_default();
+                let frag = u
+                    .split_once('#')
+                    .map(|(_, f)| format!("#{f}"))
+                    .unwrap_or_default();
                 Some(format!("{file}{frag}"))
             }
             None => {
-                self.ctx.report.warn("unresolved-link", self.ctx.source, format!("link target not part of the book: {u}"));
+                self.ctx.report.warn(
+                    "unresolved-link",
+                    self.ctx.source,
+                    format!("link target not part of the book: {u}"),
+                );
                 None
             }
         }
     }
 
     fn end(&mut self, kind: TagKind) -> Result<()> {
-        let (k, _) = self.stack.pop().ok_or_else(|| Error::Write("unbalanced stream: End without Start".into()))?;
-        let close = self.close_text.pop().unwrap_or_default();
-        if k != kind {
-            return Err(Error::Write(format!("unbalanced stream: expected End({k:?}), found End({kind:?})")));
-        }
-        if kind == TagKind::CodeBlock {
-            self.in_code_block = false;
-        }
+        // Handle image end first (before stack pop).
         if kind == TagKind::Image {
             if let Some(img) = self.img.take() {
+                self.stack.pop();
                 return self.emit_image(img);
             }
         }
         if self.img.is_some() {
+            self.stack.pop();
             return Ok(());
         }
+
+        let (k, close) = self
+            .stack
+            .pop()
+            .ok_or_else(|| Error::Write("unbalanced stream: End without Start".into()))?;
+        if k != kind {
+            return Err(Error::Write(format!(
+                "unbalanced stream: expected End({k:?}), found End({kind:?})"
+            )));
+        }
+        if kind == TagKind::CodeBlock {
+            self.in_code_block = false;
+        }
+
+        // M06: finalise pending heading.
+        if kind == TagKind::Heading {
+            if let Some(ph) = self.pending_heading.take() {
+                // inner_depth should be 0 at heading end; the close string is already on the
+                // `close` we just popped (e.g. "</h2>\n").
+                return self.flush_pending_heading(ph, &close);
+            }
+        }
+
+        // Inside a pending heading: track that an inner tag closed.
+        if let Some(ph) = self.pending_heading.as_mut() {
+            if ph.inner_depth > 0 {
+                ph.inner_depth -= 1;
+            }
+        }
+
         self.w(&close)
+    }
+
+    /// M06: Emit the buffered heading with an auto-generated id.
+    fn flush_pending_heading(&mut self, ph: PendingHeading, close: &str) -> Result<()> {
+        let base = safe_id(&slug(&ph.text_for_slug));
+        let count = self.slug_counts.entry(base.clone()).or_insert(0);
+        let id = loop {
+            *count += 1;
+            let candidate = if *count == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{count}")
+            };
+            if !self.ids.contains(&candidate) {
+                break candidate;
+            }
+        };
+        self.ids.insert(id.clone());
+
+        let l = ph.level;
+        let mut id_attr = String::new();
+        id_attr.push_str(" id=\"");
+        escape_attr(&id, &mut id_attr);
+        id_attr.push('"');
+
+        // Write: <hN id="…" [rest-attrs]>body</hN>\n
+        let open_tag = format!("<h{l}{id_attr}{attr}>", attr = ph.attr_str);
+        self.out.write_all(open_tag.as_bytes()).map_err(io)?;
+        self.out.write_all(ph.body_buf.as_bytes()).map_err(io)?;
+        self.out.write_all(close.as_bytes()).map_err(io)
     }
 
     fn emit_image(&mut self, img: Img) -> Result<()> {
@@ -398,7 +617,6 @@ impl R<'_, '_> {
                 self.w(&s)
             }
             None => {
-                // remote or rejected image: show the alt text, never a dangling resource
                 let mut s = String::from("<span class=\"missing-image\">");
                 escape_text(&img.alt, &mut s);
                 s.push_str("</span>");
@@ -408,6 +626,7 @@ impl R<'_, '_> {
     }
 
     fn atom(&mut self, a: Atom<'_>) -> Result<()> {
+        // Inside image: accumulate alt text.
         if let Some(img) = self.img.as_mut() {
             match a {
                 Atom::Text(t) => img.alt.push_str(t),
@@ -417,6 +636,18 @@ impl R<'_, '_> {
             }
             return Ok(());
         }
+
+        // M06: accumulate text for slug when inside a pending heading.
+        if let Some(ph) = self.pending_heading.as_mut() {
+            match &a {
+                Atom::Text(t) => ph.text_for_slug.push_str(t),
+                Atom::Code { text, .. } => ph.text_for_slug.push_str(text),
+                Atom::SoftBreak | Atom::HardBreak => ph.text_for_slug.push(' '),
+                _ => {}
+            }
+            // Fall through: still render the atom content into the body buffer (via self.w).
+        }
+
         let mut s = String::new();
         match a {
             Atom::Text(t) => escape_text(t, &mut s),
@@ -429,33 +660,84 @@ impl R<'_, '_> {
             Atom::SoftBreak => s.push('\n'),
             Atom::HardBreak => s.push_str("<br />"),
             Atom::Rule => s.push_str("<hr />\n"),
-            Atom::Math { display, source, .. } => {
-                if !self.math_noted {
-                    self.ctx.report.info("math-source", self.ctx.source, "math is emitted as source text (no LaTeX->MathML converter in H1)");
-                    self.math_noted = true;
+            Atom::Math {
+                display,
+                source,
+                notation,
+            } => {
+                if notation == MathNotation::MathMl && source.trim().starts_with("<math") {
+                    self.has_math = true;
+                    s.push_str(source);
+                } else {
+                    if !self.math_noted {
+                        self.ctx.report.info(
+                            "math-source",
+                            self.ctx.source,
+                            "math is emitted as source text (no LaTeX->MathML converter in H1)",
+                        );
+                        self.math_noted = true;
+                    }
+                    s.push_str(if display {
+                        "<span class=\"math display\">"
+                    } else {
+                        "<span class=\"math inline\">"
+                    });
+                    escape_text(source, &mut s);
+                    s.push_str("</span>");
                 }
-                s.push_str(if display { "<span class=\"math display\">" } else { "<span class=\"math inline\">" });
-                escape_text(source, &mut s);
-                s.push_str("</span>");
             }
             Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
                 let block = matches!(a, Atom::RawBlock { .. });
                 let html = matches!(format, "html" | "xhtml");
-                if html && self.ctx.raw == RawPolicy::Allow && raw_xhtml_ok(text) {
-                    s.push_str(text);
-                    if block {
-                        s.push('\n');
+                let svg = matches!(format, "svg");
+                let mathml = matches!(format, "mathml");
+                if self.ctx.raw == RawPolicy::Allow {
+                    if html && raw_xhtml_ok(text) {
+                        if text.contains("<svg") {
+                            self.has_svg = true;
+                        }
+                        if text.contains("<math") {
+                            self.has_math = true;
+                        }
+                        s.push_str(text);
+                        if block {
+                            s.push('\n');
+                        }
+                    } else if svg && text.trim().starts_with("<svg") && raw_xhtml_ok(text) {
+                        self.has_svg = true;
+                        s.push_str(text);
+                        if block {
+                            s.push('\n');
+                        }
+                    } else if mathml && text.trim().starts_with("<math") && raw_xhtml_ok(text) {
+                        self.has_math = true;
+                        s.push_str(text);
+                        if block {
+                            s.push('\n');
+                        }
+                    } else {
+                        self.ctx.report.warn(
+                            "raw-dropped",
+                            self.ctx.source,
+                            format!("raw {format} content dropped"),
+                        );
                     }
                 } else if self.ctx.raw == RawPolicy::Escape {
                     escape_text(text, &mut s);
                 } else {
-                    self.ctx.report.warn("raw-dropped", self.ctx.source, format!("raw {format} content dropped"));
+                    self.ctx.report.warn(
+                        "raw-dropped",
+                        self.ctx.source,
+                        format!("raw {format} content dropped"),
+                    );
                 }
             }
             Atom::FootnoteReference(label) => {
                 let id = safe_id(label);
                 self.refs.insert(format!("fn-{id}"));
-                s.push_str(&format!("<a epub:type=\"noteref\" href=\"#fn-{id}\" id=\"fnref-{id}\">"));
+                s.push_str(&format!(
+                    "<a epub:type=\"noteref\" href=\"#fn-{id}\" id=\"fnref-{id}\">"
+                ));
                 escape_text(&format!("[{label}]"), &mut s);
                 s.push_str("</a>");
                 self.ids.insert(format!("fnref-{id}"));
@@ -477,14 +759,26 @@ impl R<'_, '_> {
     }
 }
 
+/// Per-chapter flags collected during rendering; used by the EPUB writer to set OPF properties (M06).
+#[derive(Debug, Clone, Default)]
+pub struct ChapterFlags {
+    /// Chapter contains MathML notation math or raw `mathml` blocks.
+    pub has_math: bool,
+    /// Chapter contains raw `svg` blocks.
+    pub has_svg: bool,
+}
+
 /// Render one chapter's body (everything inside `<body>`) from a fallible event stream.
-/// Streaming: events are consumed one at a time and written straight to `out`.
-pub fn render_body(events: EventStream<'_>, out: &mut dyn Write, ctx: &RenderCtx<'_>) -> Result<()> {
+/// Returns [`ChapterFlags`] for OPF manifest properties.
+pub fn render_body(
+    events: EventStream<'_>,
+    out: &mut dyn Write,
+    ctx: &RenderCtx<'_>,
+) -> Result<ChapterFlags> {
     let mut r = R {
         out,
         ctx,
         stack: Vec::new(),
-        close_text: Vec::new(),
         ids: HashSet::new(),
         refs: BTreeSet::new(),
         defs: BTreeSet::new(),
@@ -492,33 +786,56 @@ pub fn render_body(events: EventStream<'_>, out: &mut dyn Write, ctx: &RenderCtx
         img: None,
         in_code_block: false,
         math_noted: false,
+        pending_heading: None,
+        slug_counts: HashMap::new(),
+        has_math: false,
+        has_svg: false,
     };
     for ev in events {
-        match ev.map_err(|e| Error::Read { source_name: ctx.source.to_string(), message: e.message })? {
+        match ev.map_err(|e| Error::Read {
+            source_name: ctx.source.to_string(),
+            message: e.message,
+        })? {
             Event::Start(t) => r.start(t)?,
             Event::End(k) => r.end(k)?,
             Event::Atom(a) => r.atom(a)?,
         }
     }
     if !r.stack.is_empty() {
-        return Err(Error::Read { source_name: ctx.source.to_string(), message: "event stream ended with unclosed elements".into() });
+        return Err(Error::Read {
+            source_name: ctx.source.to_string(),
+            message: "event stream ended with unclosed elements".into(),
+        });
     }
-    // Footnotes referenced but never defined: synthesize a stub so the fragment link is valid.
+    // Footnotes referenced but never defined: synthesize a stub.
     let missing: Vec<String> = r.notes_used.difference(&r.defs).cloned().collect();
     for label in missing {
-        ctx.report.warn("undefined-footnote", ctx.source, format!("footnote `{label}` is referenced but never defined"));
+        ctx.report.warn(
+            "undefined-footnote",
+            ctx.source,
+            format!("footnote `{label}` is referenced but never defined"),
+        );
         let id = safe_id(&label);
         let mut l = String::new();
         escape_text(&label, &mut l);
-        r.w(&format!("<aside id=\"fn-{id}\" epub:type=\"footnote\"><p>[{l}] (missing footnote)</p></aside>\n"))?;
+        r.w(&format!(
+            "<aside id=\"fn-{id}\" epub:type=\"footnote\"><p>[{l}] (missing footnote)</p></aside>\n"
+        ))?;
         r.refs.remove(&format!("fn-{id}"));
     }
     for target in r.refs.iter() {
         if !r.ids.contains(target) && !target.starts_with("fn-") {
-            ctx.report.warn("broken-fragment", ctx.source, format!("link to `#{target}` has no matching id in this chapter"));
+            ctx.report.warn(
+                "broken-fragment",
+                ctx.source,
+                format!("link to `#{target}` has no matching id in this chapter"),
+            );
         }
     }
-    Ok(())
+    Ok(ChapterFlags {
+        has_math: r.has_math,
+        has_svg: r.has_svg,
+    })
 }
 
 #[cfg(test)]
@@ -532,13 +849,19 @@ mod tests {
         assert_eq!(link_key(&d(&[]), "x.html").as_deref(), Some("x"));
         assert_eq!(link_key(&d(&[]), "../x.md"), None);
         assert_eq!(link_key(&d(&["a"]), "/abs.md"), None);
-        assert_eq!(link_key(&d(&["a"]), "img.png").as_deref(), Some("a/img.png"));
+        assert_eq!(
+            link_key(&d(&["a"]), "img.png").as_deref(),
+            Some("a/img.png")
+        );
     }
 
     #[test]
     fn raw_xhtml_gate() {
         assert!(raw_xhtml_ok("<b>ok</b> text"));
         assert!(raw_xhtml_ok("<span class=\"x\">a<br/>b</span>"));
+        assert!(raw_xhtml_ok(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>"
+        ));
         for bad in [
             "<script>x</script>",
             "<b>unclosed",
@@ -562,5 +885,17 @@ mod tests {
         assert_eq!(safe_id("intro"), "intro");
         assert_eq!(safe_id("1 a/b"), "id-1_a_b");
         assert_eq!(safe_id(""), "id-");
+    }
+
+    #[test]
+    fn slug_generation() {
+        assert_eq!(slug("Hello World"), "hello-world");
+        assert_eq!(slug("  Leading spaces"), "leading-spaces");
+        assert_eq!(slug("Special: chars! & more"), "special-chars-more");
+        assert_eq!(slug("already-slug"), "already-slug");
+        assert_eq!(slug(""), "h");
+        assert_eq!(slug("123"), "123");
+        // Non-ASCII words produce hyphens between them when separated by spaces
+        assert_eq!(slug("Arabic عربي"), "arabic");
     }
 }

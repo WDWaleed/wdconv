@@ -212,6 +212,7 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         rtl: matches!(args.direction, cli::CliDirection::Rtl),
         raw: None,
         css: args.css,
+        cover: args.cover,
         toc: true,
     };
     let summary = wdconv::v2::convert(&opts).map_err(|e| e.to_string())?;

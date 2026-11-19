@@ -6,7 +6,9 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use wdconv_assets::AssetStore;
 use wdconv_core::text::{humanize, iso8601_utc};
-use wdconv_core::{Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity};
+use wdconv_core::{
+    Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity,
+};
 use wdconv_writers::{write_epub, write_typst, BookPlan, EpubOptions, TypstOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,7 +24,9 @@ impl Format {
             "epub" | "epub3" => Ok(Format::Epub),
             "typst" | "typ" => Ok(Format::Typst),
             "pandoc-json" | "pandoc" | "json" => Ok(Format::PandocJson),
-            other => Err(Error::Config(format!("unknown output format `{other}` (supported: epub, typst, json)"))),
+            other => Err(Error::Config(format!(
+                "unknown output format `{other}` (supported: epub, typst, json)"
+            ))),
         }
     }
     /// Resolve from an explicit `--to` or the output file's extension.
@@ -30,8 +34,14 @@ impl Format {
         match explicit {
             Some(s) => Format::parse(s),
             None => match output.extension().and_then(|e| e.to_str()) {
-                Some(e) => Format::parse(e).map_err(|_| Error::Config(format!("cannot infer format from `.{e}`; pass --to epub|typst|json"))),
-                None => Err(Error::Config("output has no extension; pass --to epub|typst|json".into())),
+                Some(e) => Format::parse(e).map_err(|_| {
+                    Error::Config(format!(
+                        "cannot infer format from `.{e}`; pass --to epub|typst|json"
+                    ))
+                }),
+                None => Err(Error::Config(
+                    "output has no extension; pass --to epub|typst|json".into(),
+                )),
             },
         }
     }
@@ -52,6 +62,7 @@ pub struct ConvertOptions {
     pub rtl: bool,
     pub raw: Option<String>,
     pub css: Option<PathBuf>,
+    pub cover: Option<PathBuf>,
     pub toc: bool,
 }
 
@@ -65,7 +76,10 @@ pub struct ConvertSummary {
 
 impl ConvertSummary {
     pub fn warnings(&self) -> usize {
-        self.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count()
+        self.diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Warning)
+            .count()
     }
 }
 
@@ -74,7 +88,9 @@ fn parse_raw(s: &str) -> Result<RawPolicy> {
         "strip" => Ok(RawPolicy::Strip),
         "escape" => Ok(RawPolicy::Escape),
         "allow" => Ok(RawPolicy::Allow),
-        other => Err(Error::Config(format!("unknown raw policy `{other}` (strip|escape|allow)"))),
+        other => Err(Error::Config(format!(
+            "unknown raw policy `{other}` (strip|escape|allow)"
+        ))),
     }
 }
 
@@ -82,20 +98,36 @@ fn modified_now(meta: &Metadata) -> String {
     if let Some(m) = &meta.modified {
         return m.clone();
     }
-    if let Some(secs) = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
+    if let Some(secs) = std::env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+    {
         return iso8601_utc(secs);
     }
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     iso8601_utc(secs)
 }
 
 pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     let report = Report::new();
-    let root: PathBuf = if opts.input.is_dir() { opts.input.clone() } else { opts.input.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")) };
+    let root: PathBuf = if opts.input.is_dir() {
+        opts.input.clone()
+    } else {
+        opts.input
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
 
     // config: explicit path, else <root>/wdconv.toml if present
     let (cfg, cfg_dir) = match &opts.config {
-        Some(p) => (Config::load(p)?, p.parent().map(Path::to_path_buf).unwrap_or_default()),
+        Some(p) => (
+            Config::load(p)?,
+            p.parent().map(Path::to_path_buf).unwrap_or_default(),
+        ),
         None => {
             let p = root.join("wdconv.toml");
             if p.is_file() {
@@ -126,11 +158,22 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
 
     // Book-level metadata: CLI overrides config overrides default
     let default_title = if opts.input.is_file() {
-        opts.input.file_stem().and_then(|s| s.to_str()).map(humanize).unwrap_or_else(|| "Untitled".into())
+        opts.input
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(humanize)
+            .unwrap_or_else(|| "Untitled".into())
     } else {
-        root.file_name().and_then(|s| s.to_str()).map(humanize).unwrap_or_else(|| "Untitled".into())
+        root.file_name()
+            .and_then(|s| s.to_str())
+            .map(humanize)
+            .unwrap_or_else(|| "Untitled".into())
     };
-    let title = opts.title.clone().or(cfg.book.title).unwrap_or(default_title);
+    let title = opts
+        .title
+        .clone()
+        .or(cfg.book.title)
+        .unwrap_or(default_title);
     let authors = if !opts.authors.is_empty() {
         opts.authors.clone()
     } else if !cfg.book.authors.is_empty() {
@@ -138,22 +181,53 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     } else {
         Vec::new()
     };
-    let language = opts.language.clone().or(cfg.book.language).unwrap_or_else(|| "en".into());
+    let language = opts
+        .language
+        .clone()
+        .or(cfg.book.language)
+        .unwrap_or_else(|| "en".into());
     let identifier = opts.identifier.clone().or(cfg.book.identifier);
-    let direction = if opts.rtl || cfg.book.direction.as_deref() == Some("rtl") { Direction::Rtl } else { Direction::Ltr };
-    let mut meta = Metadata { title, authors, language, identifier, direction, modified: None };
+    let direction = if opts.rtl || cfg.book.direction.as_deref() == Some("rtl") {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
+    };
+    let mut meta = Metadata {
+        title,
+        authors,
+        language,
+        identifier,
+        direction,
+        modified: None,
+    };
     meta.modified = Some(modified_now(&meta));
 
-    let plan = BookPlan { meta: meta.clone(), chapters };
+    let plan = BookPlan {
+        meta: meta.clone(),
+        chapters,
+    };
 
     let assets = AssetStore::new();
-    let provider = FsProvider { root: &root, assets: &assets, report: &report, limits: &limits, raw };
+    let provider = FsProvider {
+        root: &root,
+        assets: &assets,
+        report: &report,
+        limits: &limits,
+        raw,
+    };
 
     // Format & temporary sink in the target directory (atomic rename)
     let format = Format::resolve(opts.format.as_deref(), &opts.output)?;
     let out_dir = opts.output.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(out_dir).map_err(|e| Error::io(out_dir, e))?;
-    let tmp_path = out_dir.join(format!(".wdconv-tmp-{}-{}", std::process::id(), opts.output.file_name().and_then(|s| s.to_str()).unwrap_or("out")));
+    let tmp_path = out_dir.join(format!(
+        ".wdconv-tmp-{}-{}",
+        std::process::id(),
+        opts.output
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("out")
+    ));
     let sink = File::create(&tmp_path).map_err(|e| Error::io(&tmp_path, e))?;
     let mut writer = BufWriter::new(sink);
 
@@ -169,10 +243,65 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                     None => None,
                 },
             };
+            let cover_path = if let Some(p) = &opts.cover {
+                if p.is_relative() {
+                    let joined = root.join(p);
+                    if joined.is_file() {
+                        Some(joined)
+                    } else {
+                        Some(p.clone())
+                    }
+                } else {
+                    Some(p.clone())
+                }
+            } else if let Some(p) = &cfg.book.cover {
+                if p.is_relative() {
+                    let joined = cfg_dir.join(p);
+                    if joined.is_file() {
+                        Some(joined)
+                    } else {
+                        Some(p.clone())
+                    }
+                } else {
+                    Some(p.clone())
+                }
+            } else {
+                ["png", "jpg", "jpeg", "webp", "svg", "gif"]
+                    .iter()
+                    .map(|ext| root.join(format!("cover.{ext}")))
+                    .find(|p| p.is_file())
+            };
+
+            let cover_image_name = if let Some(cp) = &cover_path {
+                if cp.is_file() {
+                    match assets.register_file(cp, limits.max_image_bytes) {
+                        Ok(url) => wdconv_assets::strip_scheme(&url).map(|s| s.to_string()),
+                        Err(e) => {
+                            report.warn(
+                                "cover-error",
+                                &cp.display().to_string(),
+                                format!("failed to register cover: {e}"),
+                            );
+                            None
+                        }
+                    }
+                } else {
+                    report.warn(
+                        "cover-not-found",
+                        &cp.display().to_string(),
+                        format!("cover image not found: {}", cp.display()),
+                    );
+                    None
+                }
+            } else {
+                None
+            };
+
             let epub_opts = EpubOptions {
                 custom_css: css,
                 raw,
                 modified: meta.modified.clone().unwrap_or_default(),
+                cover_image: cover_image_name,
             };
             write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
         }

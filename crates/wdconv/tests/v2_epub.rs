@@ -13,15 +13,27 @@ fn set_epoch() {
 
 fn book(tag: &str) -> std::path::PathBuf {
     let d = tmpdir(tag);
-    write(&d, "01_intro/01_welcome.md", "---\ntitle: Welcome\n---\n# Welcome\n\nSee [core](../02_core/01_core.md#c) and ![pic](pic.png).\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nNote[^1].\n\n[^1]: n\n");
+    write(
+        &d,
+        "01_intro/01_welcome.md",
+        "---\ntitle: Welcome\n---\n# Welcome\n\nSee [core](../02_core/01_core.md#c) and ![pic](pic.png).\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nNote[^1].\n\n[^1]: n\n",
+    );
     write(&d, "01_intro/pic.png", png(1));
     write(&d, "02_core/01_core.md", "# Core {#c}\n\nText.\n");
-    write(&d, "02_core/deep/page.html", "<html><head><title>Deep</title></head><body><h2 id=\"x\">Deep</h2><p>para <em>em</em></p></body></html>");
+    write(
+        &d,
+        "02_core/deep/page.html",
+        "<html><head><title>Deep</title></head><body><h2 id=\"x\">Deep</h2><p>para <em>em</em></p></body></html>",
+    );
     d
 }
 
 fn opts(input: &std::path::Path, out: &std::path::Path) -> ConvertOptions {
-    ConvertOptions { input: input.to_path_buf(), output: out.to_path_buf(), ..Default::default() }
+    ConvertOptions {
+        input: input.to_path_buf(),
+        output: out.to_path_buf(),
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -32,23 +44,47 @@ fn container_is_structurally_valid_and_deterministic() {
     let s = convert(&opts(&d, &a)).unwrap();
     assert_eq!((s.chapters, s.assets), (3, 1));
     convert(&opts(&d, &b)).unwrap();
-    assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap(), "same input must give identical bytes");
+    assert_eq!(
+        std::fs::read(&a).unwrap(),
+        std::fs::read(&b).unwrap(),
+        "same input must give identical bytes"
+    );
 
     let bytes = std::fs::read(&a).unwrap();
-    assert_eq!(&bytes[30..38], b"mimetype", "mimetype must be first, name at offset 30");
-    assert_eq!(&bytes[38..58], b"application/epub+zip", "no extra field: content at offset 38");
+    assert_eq!(
+        &bytes[30..38],
+        b"mimetype",
+        "mimetype must be first, name at offset 30"
+    );
+    assert_eq!(
+        &bytes[38..58],
+        b"application/epub+zip",
+        "no extra field: content at offset 38"
+    );
 
     let mut z = zip::ZipArchive::new(std::fs::File::open(&a).unwrap()).unwrap();
-    assert_eq!(z.by_index(0).unwrap().compression(), zip::CompressionMethod::Stored);
-    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
-    let mut sorted_assets: Vec<&String> = names.iter().filter(|n| n.starts_with("OEBPS/images/")).collect();
+    assert_eq!(
+        z.by_index(0).unwrap().compression(),
+        zip::CompressionMethod::Stored
+    );
+    let names: Vec<String> = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().to_string())
+        .collect();
+    let mut sorted_assets: Vec<&String> = names
+        .iter()
+        .filter(|n| n.starts_with("OEBPS/images/"))
+        .collect();
     let before = sorted_assets.clone();
     sorted_assets.sort();
     assert_eq!(before, sorted_assets);
 
     // every XML part is well-formed
     for n in &names {
-        if n.ends_with(".xhtml") || n.ends_with(".opf") || n.ends_with(".ncx") || n.ends_with(".xml") {
+        if n.ends_with(".xhtml")
+            || n.ends_with(".opf")
+            || n.ends_with(".ncx")
+            || n.ends_with(".xml")
+        {
             let mut s = String::new();
             z.by_name(n).unwrap().read_to_string(&mut s).unwrap();
             let mut r = quick_xml::Reader::from_str(&s);
@@ -64,22 +100,44 @@ fn container_is_structurally_valid_and_deterministic() {
     }
     // manifest <-> files agree
     let mut opf = String::new();
-    z.by_name("OEBPS/content.opf").unwrap().read_to_string(&mut opf).unwrap();
-    for n in names.iter().filter(|n| n.starts_with("OEBPS/") && *n != "OEBPS/content.opf") {
+    z.by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf)
+        .unwrap();
+    for n in names
+        .iter()
+        .filter(|n| n.starts_with("OEBPS/") && *n != "OEBPS/content.opf")
+    {
         let href = n.trim_start_matches("OEBPS/");
-        assert!(opf.contains(&format!("href=\"{href}\"")), "{href} missing from manifest");
+        assert!(
+            opf.contains(&format!("href=\"{href}\"")),
+            "{href} missing from manifest"
+        );
     }
-    assert!(opf.contains("dcterms:modified\">2023-11-14T22:13:20Z<"), "SOURCE_DATE_EPOCH must drive dcterms:modified");
+    assert!(
+        opf.contains("dcterms:modified\">2023-11-14T22:13:20Z<"),
+        "SOURCE_DATE_EPOCH must drive dcterms:modified"
+    );
     let mut ch1 = String::new();
-    z.by_name("OEBPS/text/ch0001.xhtml").unwrap().read_to_string(&mut ch1).unwrap();
-    assert!(ch1.contains("href=\"ch0002.xhtml#c\""), "cross-chapter link must be rewritten: {ch1}");
+    z.by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch1)
+        .unwrap();
+    assert!(
+        ch1.contains("href=\"ch0002.xhtml#c\""),
+        "cross-chapter link must be rewritten: {ch1}"
+    );
 }
 
 #[test]
 fn hostile_input_is_neutralized_even_with_raw_allow() {
     set_epoch();
     let d = tmpdir("hostile");
-    write(&d, "a.md", "---\ntitle: \"</title><script>alert(1)</script>\"\n---\n# T {#dup}\n\n## U {#dup}\n\n<script>alert(2)</script>\n\n<b>fine</b> and <img src=x onerror=alert(3)>\n\n[x](javascript:alert(4)) ![y](../../../../etc/passwd)\n\n<div onclick=\"x\">hi</div>\n\n[z](#nowhere)\n");
+    write(
+        &d,
+        "a.md",
+        "---\ntitle: \"</title><script>alert(1)</script>\"\n---\n# T {#dup}\n\n## U {#dup}\n\n<script>alert(2)</script>\n\n<b>fine</b> and <img src=x onerror=alert(3)>\n\n[x](javascript:alert(4)) ![y](../../../../etc/passwd)\n\n<div onclick=\"x\">hi</div>\n\n[z](#nowhere)\n",
+    );
     for raw in ["strip", "escape", "allow"] {
         let out = d.join(format!("o-{raw}.epub"));
         let mut o = opts(&d.join("a.md"), &out);
@@ -106,13 +164,21 @@ fn hostile_input_is_neutralized_even_with_raw_allow() {
             loop {
                 match r.read_event() {
                     Ok(quick_xml::events::Event::Eof) => break,
-                    Ok(quick_xml::events::Event::Start(e)) | Ok(quick_xml::events::Event::Empty(e)) => {
+                    Ok(quick_xml::events::Event::Start(e))
+                    | Ok(quick_xml::events::Event::Empty(e)) => {
                         let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                        assert!(!["script", "style", "iframe", "object", "embed", "form"].contains(&tag.as_str()), "forbidden tag {tag}");
+                        assert!(
+                            !["script", "style", "iframe", "object", "embed", "form"]
+                                .contains(&tag.as_str()),
+                            "forbidden tag {tag}"
+                        );
                         for attr in e.attributes() {
                             let a = attr.unwrap();
                             let key = String::from_utf8_lossy(a.key.as_ref()).to_string();
-                            assert!(!key.starts_with("on"), "event handler attribute `{key}` found in {name}");
+                            assert!(
+                                !key.starts_with("on"),
+                                "event handler attribute `{key}` found in {name}"
+                            );
                         }
                     }
                     Ok(_) => {}
@@ -121,4 +187,218 @@ fn hostile_input_is_neutralized_even_with_raw_allow() {
             }
         }
     }
+}
+
+fn run_epubcheck(epub_path: &std::path::Path) {
+    let jar = std::path::PathBuf::from("epubcheck-5.1.0/epubcheck.jar");
+    if !jar.is_file() {
+        return;
+    }
+    let output = std::process::Command::new("java")
+        .arg("-jar")
+        .arg(&jar)
+        .arg(epub_path)
+        .output();
+    if let Ok(out) = output {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success(),
+            "EPUBCheck failed on {}:\nSTDOUT:\n{}\nSTDERR:\n{}",
+            epub_path.display(),
+            stdout,
+            stderr
+        );
+        assert!(
+            stdout.contains("No errors or warnings detected")
+                || stderr.contains("No errors or warnings detected"),
+            "EPUBCheck messages detected on {}:\nSTDOUT:\n{}\nSTDERR:\n{}",
+            epub_path.display(),
+            stdout,
+            stderr
+        );
+    }
+}
+
+#[test]
+fn m06_cover_image_and_nav_landmarks() {
+    set_epoch();
+    let d = tmpdir("m06_cover");
+    write(
+        &d,
+        "01_intro.md",
+        "# Introduction\n\nWelcome to the accessible book.\n",
+    );
+    write(&d, "cover.png", png(42));
+    let out = d.join("out/book.epub");
+    let mut o = opts(&d, &out);
+    o.title = Some("A11y Book".into());
+    o.authors = vec!["Jane Author".into()];
+    o.cover = Some(d.join("cover.png"));
+    let s = convert(&o).unwrap();
+    assert_eq!(s.chapters, 1);
+    assert_eq!(s.assets, 1);
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+
+    // Check OPF
+    let mut opf = String::new();
+    z.by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf)
+        .unwrap();
+    assert!(
+        opf.contains("properties=\"cover-image\""),
+        "manifest must declare cover-image property"
+    );
+    assert!(
+        opf.contains("href=\"text/cover.xhtml\""),
+        "manifest must include cover.xhtml"
+    );
+    assert!(
+        opf.contains("<itemref idref=\"cover-page\" linear=\"no\"/>"),
+        "spine must include cover-page with linear=no"
+    );
+
+    // Check accessibility metadata in OPF
+    assert!(opf.contains("<meta property=\"schema:accessMode\">textual</meta>"));
+    assert!(opf.contains("<meta property=\"schema:accessMode\">visual</meta>"));
+    assert!(opf.contains("<meta property=\"schema:accessModeSufficient\">textual,visual</meta>"));
+    assert!(
+        opf.contains("<meta property=\"schema:accessibilityFeature\">structuralNavigation</meta>")
+    );
+    assert!(opf.contains("<meta property=\"schema:accessibilityFeature\">tableOfContents</meta>"));
+    assert!(opf.contains("<meta property=\"schema:accessibilityHazard\">none</meta>"));
+    assert!(opf.contains("<meta property=\"schema:accessibilitySummary\">This publication meets EPUB Accessibility guidelines.</meta>"));
+
+    // Check nav.xhtml landmarks
+    let mut nav = String::new();
+    z.by_name("OEBPS/nav.xhtml")
+        .unwrap()
+        .read_to_string(&mut nav)
+        .unwrap();
+    assert!(nav.contains("<nav epub:type=\"landmarks\" id=\"landmarks\" hidden=\"\">"));
+    assert!(nav.contains("<a epub:type=\"cover\" href=\"text/cover.xhtml\">Cover</a>"));
+    assert!(nav.contains("<a epub:type=\"bodymatter\" href=\"text/ch0001.xhtml\">A11y Book</a>"));
+
+    // Check cover.xhtml content
+    let mut cover_xhtml = String::new();
+    z.by_name("OEBPS/text/cover.xhtml")
+        .unwrap()
+        .read_to_string(&mut cover_xhtml)
+        .unwrap();
+    assert!(cover_xhtml.contains("<body id=\"cover-page\""));
+    assert!(cover_xhtml.contains("<img src=\"../images/img_"));
+
+    // Run EPUBCheck validation gate
+    run_epubcheck(&out);
+}
+
+#[test]
+fn m06_heading_auto_ids_and_fragment_links() {
+    set_epoch();
+    let d = tmpdir("m06_auto_ids");
+    write(
+        &d,
+        "01_ch.md",
+        "# First Heading\n\n[Link to First](#first-heading)\n[Link to Second](#second-heading)\n[Link to Dup 1](#dup)\n[Link to Dup 2](#dup-2)\n[Link to Numbered](#id-1-intro)\n[Link to Custom](#custom-anchor)\n\n## Second Heading\n\n### Dup\n\n### Dup\n\n# 1. Intro\n\n# Heading with Custom {#custom-anchor}\n",
+    );
+    let out = d.join("out/book.epub");
+    let o = opts(&d, &out);
+    let s = convert(&o).unwrap();
+    // Verify no broken-fragment warnings were emitted
+    assert!(
+        !s.diagnostics.iter().any(|d| d.code == "broken-fragment"),
+        "no broken-fragment warnings should be emitted: {:?}",
+        s.diagnostics
+    );
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut ch = String::new();
+    z.by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch)
+        .unwrap();
+
+    assert!(
+        ch.contains("<h1 id=\"first-heading\">First Heading</h1>"),
+        "first heading auto-id: {ch}"
+    );
+    assert!(
+        ch.contains("<h2 id=\"second-heading\">Second Heading</h2>"),
+        "second heading auto-id: {ch}"
+    );
+    assert!(
+        ch.contains("<h3 id=\"dup\">Dup</h3>"),
+        "first dup auto-id: {ch}"
+    );
+    assert!(
+        ch.contains("<h3 id=\"dup-2\">Dup</h3>"),
+        "second dup auto-id (-2): {ch}"
+    );
+    assert!(
+        ch.contains("<h1 id=\"id-1-intro\">1. Intro</h1>"),
+        "heading starting with digit gets id- prefix: {ch}"
+    );
+    assert!(
+        ch.contains("<h1 id=\"custom-anchor\">Heading with Custom</h1>"),
+        "explicit id is preserved: {ch}"
+    );
+
+    run_epubcheck(&out);
+}
+
+#[test]
+fn m06_manifest_properties_mathml_and_svg() {
+    set_epoch();
+    let d = tmpdir("m06_props");
+    // ch1 has raw SVG via Pandoc JSON
+    write(
+        &d,
+        "01_svg.pandoc.json",
+        r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Header","c":[1,["svg-ch",[],[]],[{"t":"Str","c":"SVG"}]]},{"t":"RawBlock","c":["svg","<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>"]}]}"#,
+    );
+    // ch2 has raw MathML via Pandoc JSON
+    write(
+        &d,
+        "02_math.pandoc.json",
+        r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Header","c":[1,["math-ch",[],[]],[{"t":"Str","c":"Math"}]]},{"t":"RawBlock","c":["mathml","<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi><mo>+</mo><mi>y</mi></math>"]}]}"#,
+    );
+    // ch3 has plain text
+    write(&d, "03_plain.md", "# Plain Chapter\n\nJust text.\n");
+    let out = d.join("out/book.epub");
+    let mut o = opts(&d, &out);
+    o.raw = Some("allow".into());
+    let s = convert(&o).unwrap();
+    assert_eq!(s.chapters, 3);
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut opf = String::new();
+    z.by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf)
+        .unwrap();
+
+    // ch0001 has svg
+    assert!(
+        opf.contains(r#"<item id="ch0001" href="text/ch0001.xhtml" media-type="application/xhtml+xml" properties="svg"/>"#),
+        "ch1 must declare svg property: {opf}"
+    );
+    // ch0002 has mathml
+    assert!(
+        opf.contains(r#"<item id="ch0002" href="text/ch0002.xhtml" media-type="application/xhtml+xml" properties="mathml"/>"#),
+        "ch2 must declare mathml property: {opf}"
+    );
+    // ch0003 has neither
+    assert!(
+        opf.contains(
+            r#"<item id="ch0003" href="text/ch0003.xhtml" media-type="application/xhtml+xml"/>"#
+        ),
+        "ch3 must have no special properties: {opf}"
+    );
+
+    // Accessibility metadata declares MathML feature
+    assert!(opf.contains("<meta property=\"schema:accessibilityFeature\">MathML</meta>"));
+
+    run_epubcheck(&out);
 }

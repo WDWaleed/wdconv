@@ -495,10 +495,8 @@ fn test_cli_identifier_flags() {
     let mut opf_file = zip.by_name("OEBPS/content.opf").unwrap();
     let mut opf_content = String::new();
     std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
-    assert!(
-        opf_content
-            .contains("<dc:identifier id=\"book-id\">urn:isbn:978-0-123456-47-2</dc:identifier>")
-    );
+    assert!(opf_content
+        .contains("<dc:identifier id=\"book-id\">urn:isbn:978-0-123456-47-2</dc:identifier>"));
 }
 
 #[test]
@@ -516,7 +514,8 @@ fn test_cli_identifier_seed_flag() {
     let out2 = temp.path().join("seed2.epub");
 
     let mut cmd1 = Command::cargo_bin("wdconv").unwrap();
-    cmd1.arg(&in_dir)
+    cmd1.env("SOURCE_DATE_EPOCH", "1700000000")
+        .arg(&in_dir)
         .arg("--title")
         .arg("Seed Test")
         .arg("--author")
@@ -529,7 +528,8 @@ fn test_cli_identifier_seed_flag() {
         .success();
 
     let mut cmd2 = Command::cargo_bin("wdconv").unwrap();
-    cmd2.arg(&in_dir)
+    cmd2.env("SOURCE_DATE_EPOCH", "1700000000")
+        .arg(&in_dir)
         .arg("--title")
         .arg("Seed Test")
         .arg("--author")
