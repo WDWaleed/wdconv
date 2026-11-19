@@ -102,7 +102,9 @@ impl Default for ReaderRegistry {
 impl ReaderRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self { readers: Vec::new() }
+        Self {
+            readers: Vec::new(),
+        }
     }
 
     /// Create a registry pre-populated with standard Markdown and HTML readers.
@@ -121,14 +123,24 @@ impl ReaderRegistry {
     /// Find a reader by explicit format ID or known extension alias.
     pub fn get_by_id(&self, id: &str) -> Option<&dyn Reader> {
         let id_clean = id.trim().to_ascii_lowercase();
-        self.readers.iter().find(|r| {
-            r.id().eq_ignore_ascii_case(&id_clean)
-                || r.extensions().iter().any(|ext| ext.eq_ignore_ascii_case(&id_clean))
-        }).map(|b| &**b)
+        self.readers
+            .iter()
+            .find(|r| {
+                r.id().eq_ignore_ascii_case(&id_clean)
+                    || r.extensions()
+                        .iter()
+                        .any(|ext| ext.eq_ignore_ascii_case(&id_clean))
+            })
+            .map(|b| &**b)
     }
 
     /// Resolve a reader: explicit format flag first, file extension second, content sniffing third.
-    pub fn resolve(&self, explicit: Option<&str>, path: &Path, sample: &[u8]) -> Option<&dyn Reader> {
+    pub fn resolve(
+        &self,
+        explicit: Option<&str>,
+        path: &Path,
+        sample: &[u8],
+    ) -> Option<&dyn Reader> {
         // 1. Explicit format flag takes precedence
         if let Some(explicit) = explicit {
             if let Some(reader) = self.get_by_id(explicit) {
@@ -139,7 +151,11 @@ impl ReaderRegistry {
         // 2. File extension second
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             let ext_lower = ext.to_ascii_lowercase();
-            if let Some(reader) = self.readers.iter().find(|r| r.extensions().iter().any(|e| e.eq_ignore_ascii_case(&ext_lower))) {
+            if let Some(reader) = self.readers.iter().find(|r| {
+                r.extensions()
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(&ext_lower))
+            }) {
                 return Some(&**reader);
             }
         }

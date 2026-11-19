@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M08b:** Markdown Reader Extensions — Citations, Attributes, Deflists, Sub/Superscript:
+  - **Pandoc Citation Syntax (`Tag::CiteCluster` / `Atom::Citation`)**: Implemented bracketed clusters `[@doe99; @smith04]`,
+    in-text citations `@doe99` and `@doe99 [p. 30; -@smith04, p. 5]`, locators/prefixes/suffixes, author suppression `[-@doe99]`,
+    Pandoc key grammar `[A-Za-z0-9_][A-Za-z0-9_:.#$%&+?<>~/-]*` with trailing punctuation stripping, and negative lookback checks
+    for email addresses, escaped `\@`, and `@@`.
+  - **Pandoc Attribute Blocks (`{#id .class key=val}`)**: Bound inline and block attributes to IR structures:
+    images `![alt](url){#fig:1 .wide width=50%}` attached to `Tag::Image`, fenced code blocks ```` ```rust {#lst:main .numbered} ````
+    and ```` ``` {.python #lst:py} ```` parsed from info string, inline code `` `code`{#id .class} `` attached to `Atom::Code`,
+    display math `$$ E = mc^2 $$ {#eq:id}` wrapped in `Tag::Span { attr }`, and tables with both prefix `Table: ... {#tbl:id}`
+    and postfix `: ... {#tbl:id}` captions.
+  - **Subscript & Superscript**: Added `~subscript~` (`Tag::Subscript`) and `^superscript^` (`Tag::Superscript`) adhering strictly
+    to Pandoc rules: escaped spaces `\ ` unescaped to ` `, rejection of unescaped whitespace, non-empty content constraints,
+    leading/trailing whitespace rejection, and backslash escape masking (`\^`, `\~`).
+  - **Definition Lists**: Enabled `Options::ENABLE_DEFINITION_LIST` in pulldown-cmark, mapped to `Tag::DefinitionList`,
+    `Tag::DefinitionTerm`, and `Tag::DefinitionDef`, with multi-term splitting on soft/hard linebreaks.
+  - **Syntax Conformance Test Suite**: Added dedicated 72-case conformance test suite (`crates/wdconv-readers/tests/pandoc_syntax_conformance.rs`)
+    covering Pandoc manual examples and edge cases across all four extension domains.
+  - **Quality Gates**: All 13 reader unit tests, 72 conformance tests, 8 reader integration tests, full workspace tests,
+    PDF pipeline tests, and differential baseline test suite pass with 100% green and zero warnings.
+
 - **M07b:** Typst Compile Step — PDF Output (feature `pdf`):
   - **Hermetic Typst World**: Implements `typst::World` with zero filesystem access (all `World::file` calls return
     `AccessDenied`), zero network access (no package imports), and bundled-only fonts from `typst-assets 0.13.1`

@@ -5,10 +5,13 @@
 //! resolves local images through the shared [`wdconv_assets::AssetStore`] with a root-confinement
 //! check (S-16).
 
+mod attr;
+mod citations;
 mod common;
 mod html;
 mod markdown;
 mod registry;
+mod sub_super;
 
 pub use common::ReadCtx;
 pub use html::read_html;

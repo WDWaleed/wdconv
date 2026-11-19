@@ -23,7 +23,14 @@ pub(crate) fn resolve_link<'a>(arena: &'a Bump, ctx: &ReadCtx<'_>, url: &str) ->
     if url_is_safe(url) {
         arena.alloc_str(url.trim())
     } else {
-        ctx.report.warn("unsafe-url", ctx.source, format!("link target rejected: {}", url.chars().take(40).collect::<String>()));
+        ctx.report.warn(
+            "unsafe-url",
+            ctx.source,
+            format!(
+                "link target rejected: {}",
+                url.chars().take(40).collect::<String>()
+            ),
+        );
         ""
     }
 }
@@ -38,10 +45,18 @@ pub(crate) fn resolve_image<'a>(arena: &'a Bump, ctx: &ReadCtx<'_>, url: &str) -
     if url_has_scheme(url) {
         let lower = url.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {
-            ctx.report.warn("remote-image", ctx.source, format!("remote image not fetched: {url}"));
+            ctx.report.warn(
+                "remote-image",
+                ctx.source,
+                format!("remote image not fetched: {url}"),
+            );
             return arena.alloc_str(url);
         }
-        ctx.report.warn("unsafe-url", ctx.source, "image with non-http scheme rejected");
+        ctx.report.warn(
+            "unsafe-url",
+            ctx.source,
+            "image with non-http scheme rejected",
+        );
         return "";
     }
     let rel = percent_decode(url.split(['#', '?']).next().unwrap_or(""));
@@ -49,13 +64,24 @@ pub(crate) fn resolve_image<'a>(arena: &'a Bump, ctx: &ReadCtx<'_>, url: &str) -
     let canon = match path.canonicalize() {
         Ok(p) => p,
         Err(_) => {
-            ctx.report.warn("image-missing", ctx.source, format!("image not found: {rel}"));
+            ctx.report.warn(
+                "image-missing",
+                ctx.source,
+                format!("image not found: {rel}"),
+            );
             return "";
         }
     };
-    let root = ctx.root.canonicalize().unwrap_or_else(|_| ctx.root.to_path_buf());
+    let root = ctx
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| ctx.root.to_path_buf());
     if !canon.starts_with(&root) {
-        ctx.report.warn("image-outside-root", ctx.source, format!("image outside input root rejected: {rel}"));
+        ctx.report.warn(
+            "image-outside-root",
+            ctx.source,
+            format!("image outside input root rejected: {rel}"),
+        );
         return "";
     }
     match ctx.assets.register_file(&canon, ctx.limits.max_image_bytes) {

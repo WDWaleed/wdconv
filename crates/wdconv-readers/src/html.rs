@@ -4,7 +4,7 @@
 //! That is the documented exception to the streaming invariant (I-3 exception #1); chapters are
 //! processed one at a time and `Limits::max_file_bytes` bounds the input.
 
-use crate::common::{resolve_image, resolve_link, ReadCtx};
+use crate::common::{ReadCtx, resolve_image, resolve_link};
 use bumpalo::Bump;
 use scraper::{Html, Node};
 use wdconv_ir::*;
@@ -131,13 +131,19 @@ impl<'a, 'c> St<'a, 'c> {
         self.close_implicit();
         let k = tag.kind();
         self.out.push(Event::Start(tag));
-        self.frames.push(Frame { emit: Some(k), wrap });
+        self.frames.push(Frame {
+            emit: Some(k),
+            wrap,
+        });
     }
     fn open_inline(&mut self, tag: Tag<'a>) {
         self.ensure_implicit();
         let k = tag.kind();
         self.out.push(Event::Start(tag));
-        self.frames.push(Frame { emit: Some(k), wrap: Wrap::Inline });
+        self.frames.push(Frame {
+            emit: Some(k),
+            wrap: Wrap::Inline,
+        });
     }
     fn transparent(&mut self, wrap: Wrap) {
         self.frames.push(Frame { emit: None, wrap });
@@ -152,7 +158,13 @@ fn first_row_columns(node: scraper::ElementRef<'_>) -> usize {
                     .children()
                     .filter_map(scraper::ElementRef::wrap)
                     .filter(|c| matches!(c.value().name(), "td" | "th"))
-                    .map(|c| c.value().attr("colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 1000))
+                    .map(|c| {
+                        c.value()
+                            .attr("colspan")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(1)
+                            .clamp(1, 1000)
+                    })
                     .sum();
             }
         }
@@ -161,7 +173,10 @@ fn first_row_columns(node: scraper::ElementRef<'_>) -> usize {
 }
 
 fn num(el: &scraper::node::Element, name: &str) -> u32 {
-    el.attr(name).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(1).clamp(1, 1000)
+    el.attr(name)
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(1)
+        .clamp(1, 1000)
 }
 
 /// Linear pre-scan: does the tag nesting (ignoring void and optional-close elements) exceed
@@ -169,8 +184,9 @@ fn num(el: &scraper::node::Element, name: &str) -> u32 {
 /// rejected *before* parsing (S-16). This over-approximates nothing a real document needs.
 fn nesting_exceeds(src: &str, limit: usize) -> bool {
     const IGNORE: &[&str] = &[
-        "p", "li", "td", "th", "tr", "dt", "dd", "thead", "tbody", "tfoot", "option", "colgroup", "br", "hr", "img", "meta", "link", "input", "area", "base",
-        "col", "embed", "source", "track", "wbr", "html", "head", "body",
+        "p", "li", "td", "th", "tr", "dt", "dd", "thead", "tbody", "tfoot", "option", "colgroup",
+        "br", "hr", "img", "meta", "link", "input", "area", "base", "col", "embed", "source",
+        "track", "wbr", "html", "head", "body",
     ];
     let b = src.as_bytes();
     let (mut depth, mut i) = (0usize, 0usize);
@@ -212,27 +228,57 @@ fn nesting_exceeds(src: &str, limit: usize) -> bool {
 
 pub fn read_html<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
     if nesting_exceeds(src, ctx.limits.max_nesting.saturating_mul(4)) {
-        let e = StreamError::new(format!("{}: markup nesting deeper than {} (rejected before parsing)", ctx.source, ctx.limits.max_nesting * 4));
-        return ReadOutput { meta: ChapterMeta::default(), events: Box::new(std::iter::once(Err(e))) };
+        let e = StreamError::new(format!(
+            "{}: markup nesting deeper than {} (rejected before parsing)",
+            ctx.source,
+            ctx.limits.max_nesting * 4
+        ));
+        return ReadOutput {
+            meta: ChapterMeta::default(),
+            events: Box::new(std::iter::once(Err(e))),
+        };
     }
     let html = Html::parse_document(src);
     let mut meta = ChapterMeta::default();
     if let Ok(sel) = scraper::Selector::parse("html") {
         if let Some(h) = html.select(&sel).next() {
-            meta.language = h.value().attr("lang").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+            meta.language = h
+                .value()
+                .attr("lang")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
         }
     }
     // Title priority (matches the shipped tool): first non-empty <h1>, then <h2>, then <title>.
     for css in ["body h1", "body h2", "title"] {
         if let Ok(sel) = scraper::Selector::parse(css) {
-            let found = html.select(&sel).map(|e| e.text().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")).find(|t| !t.is_empty());
+            let found = html
+                .select(&sel)
+                .map(|e| {
+                    e.text()
+                        .collect::<String>()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .find(|t| !t.is_empty());
             if found.is_some() {
                 meta.title = found;
                 break;
             }
         }
     }
-    let mut st = St { arena, ctx, out: Vec::new(), frames: vec![Frame { emit: None, wrap: Wrap::Block }], implicit: None };
+    let mut st = St {
+        arena,
+        ctx,
+        out: Vec::new(),
+        frames: vec![Frame {
+            emit: None,
+            wrap: Wrap::Block,
+        }],
+        implicit: None,
+    };
     let mut err: Option<StreamError> = None;
 
     let root = html.tree.root();
@@ -246,7 +292,10 @@ pub fn read_html<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> Rea
                 Node::Text(t) => st.text(t),
                 Node::Element(el) => {
                     if st.frames.len() >= ctx.limits.max_nesting {
-                        err = Some(StreamError::new(format!("{}: nesting deeper than {}", ctx.source, ctx.limits.max_nesting)));
+                        err = Some(StreamError::new(format!(
+                            "{}: nesting deeper than {}",
+                            ctx.source, ctx.limits.max_nesting
+                        )));
                         break;
                     }
                     descend = open_element(&mut st, el, node);
@@ -292,7 +341,11 @@ pub fn read_html<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> Rea
 }
 
 /// Returns whether to descend into the children.
-fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: ego_tree::NodeRef<'_, Node>) -> bool {
+fn open_element<'a, 'c>(
+    st: &mut St<'a, 'c>,
+    el: &scraper::node::Element,
+    node: ego_tree::NodeRef<'_, Node>,
+) -> bool {
     let name = el.name();
     if is_skipped(name) {
         st.transparent(Wrap::Inline);
@@ -325,7 +378,10 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
         }
         "ul" if !flat => st.open_block(Tag::List { start: None }, Wrap::Block),
         "ol" if !flat => {
-            let start = el.attr("start").and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(1);
+            let start = el
+                .attr("start")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .unwrap_or(1);
             st.open_block(Tag::List { start: Some(start) }, Wrap::Block)
         }
         "li" if !flat => st.open_block(Tag::ListItem { checked: None }, Wrap::Plain),
@@ -333,7 +389,9 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
         "dt" if !flat => st.open_block(Tag::DefinitionTerm, Wrap::Plain),
         "dd" if !flat => st.open_block(Tag::DefinitionDef, Wrap::Plain),
         "table" if !flat => {
-            let n = scraper::ElementRef::wrap(node).map(first_row_columns).unwrap_or(0);
+            let n = scraper::ElementRef::wrap(node)
+                .map(first_row_columns)
+                .unwrap_or(0);
             let aligns = a.alloc_slice_copy(&vec![Align::Default; n]);
             st.open_block(Tag::Table { aligns, attr: None }, Wrap::Block)
         }
@@ -348,7 +406,15 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
                 Some("right") => Align::Right,
                 _ => Align::Default,
             };
-            st.open_block(Tag::TableCell { align, colspan: num(el, "colspan"), rowspan: num(el, "rowspan"), header: name == "th" }, Wrap::Plain)
+            st.open_block(
+                Tag::TableCell {
+                    align,
+                    colspan: num(el, "colspan"),
+                    rowspan: num(el, "rowspan"),
+                    header: name == "th",
+                },
+                Wrap::Plain,
+            )
         }
         "caption" | "figcaption" if !flat => st.open_block(Tag::Caption, Wrap::Plain),
         "figure" if !flat => {
@@ -376,7 +442,11 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
             let url = resolve_image(a, st.ctx, el.attr("src").unwrap_or(""));
             let alt = a.alloc_str(el.attr("alt").unwrap_or(""));
             let title = a.alloc_str(el.attr("title").unwrap_or(""));
-            st.out.push(Event::Start(Tag::Image { url, title, attr: None }));
+            st.out.push(Event::Start(Tag::Image {
+                url,
+                title,
+                attr: None,
+            }));
             if !alt.is_empty() {
                 st.out.push(Event::Atom(Atom::Text(alt)));
             }
@@ -386,9 +456,14 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
         }
         "code" | "kbd" | "samp" | "tt" if st.wrap() != Wrap::Pre => {
             st.ensure_implicit();
-            let text: String = scraper::ElementRef::wrap(node).map(|e| e.text().collect()).unwrap_or_default();
+            let text: String = scraper::ElementRef::wrap(node)
+                .map(|e| e.text().collect())
+                .unwrap_or_default();
             let t = a.alloc_str(&text);
-            st.out.push(Event::Atom(Atom::Code { text: t, attr: None }));
+            st.out.push(Event::Atom(Atom::Code {
+                text: t,
+                attr: None,
+            }));
             st.transparent(Wrap::Inline);
             return false;
         }
@@ -398,7 +473,11 @@ fn open_element<'a, 'c>(st: &mut St<'a, 'c>, el: &scraper::node::Element, node: 
                 st.transparent(st.wrap());
             } else {
                 let title = a.alloc_str(el.attr("title").unwrap_or(""));
-                st.open_inline(Tag::Link { url, title, attr: None });
+                st.open_inline(Tag::Link {
+                    url,
+                    title,
+                    attr: None,
+                });
             }
         }
         "em" | "i" | "cite" | "dfn" => st.open_inline(Tag::Emphasis),
