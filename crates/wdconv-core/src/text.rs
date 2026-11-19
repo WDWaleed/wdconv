@@ -40,6 +40,30 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Generate a URL-safe slug from heading text.
+/// Lowercases ASCII letters, replaces non-alphanumeric (including non-ASCII) with hyphens,
+/// collapses runs, strips leading/trailing hyphens. Returns `"h"` for empty input.
+pub fn slug(text: &str) -> String {
+    let mut s = String::new();
+    let mut last_hyphen = true; // suppress leading hyphens
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+            last_hyphen = false;
+        } else if !last_hyphen && !s.is_empty() {
+            s.push('-');
+            last_hyphen = true;
+        }
+    }
+    if s.ends_with('-') {
+        s.pop();
+    }
+    if s.is_empty() {
+        s.push('h');
+    }
+    s
+}
+
 /// `vol_1` -> `Vol 1`, `02-the-journey` -> `The journey`. Used only as a fallback title.
 pub fn humanize(stem: &str) -> String {
     let trimmed = stem.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | ' '));

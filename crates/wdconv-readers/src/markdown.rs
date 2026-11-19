@@ -61,10 +61,20 @@ fn first_h1(body: &str) -> Option<String> {
             fence = Some("~~~");
             continue;
         }
-        if let Some(h) = line.strip_prefix("# ") {
-            let h = h.trim().trim_end_matches('#').trim();
-            if !h.is_empty() {
-                return Some(h.to_string());
+        if t.starts_with('#') {
+            let hashes = t.bytes().take_while(|&b| b == b'#').count();
+            if (1..=6).contains(&hashes) {
+                if let Some(rest) = t[hashes..].strip_prefix(' ') {
+                    let h = rest.trim().trim_end_matches('#').trim();
+                    let h = if let Some(pos) = h.rfind('{') {
+                        h[..pos].trim()
+                    } else {
+                        h
+                    };
+                    if !h.is_empty() {
+                        return Some(h.to_string());
+                    }
+                }
             }
         }
     }

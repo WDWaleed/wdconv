@@ -119,6 +119,14 @@ pub struct Cli {
     #[arg(short = 'j', long = "jobs")]
     pub jobs: Option<usize>,
 
+    /// Path to the wdconv.toml config file (default: auto-discover in input directory)
+    #[arg(long = "config", value_name = "FILE")]
+    pub config: Option<PathBuf>,
+
+    /// Split a single input file at headings of this level (1–6); 0 = disabled
+    #[arg(long = "split-level", value_name = "N")]
+    pub split_level: Option<u8>,
+
     /// Print every warning and per-file progress
     #[arg(short = 'v', long = "verbose", conflicts_with = "quiet")]
     pub verbose: bool,

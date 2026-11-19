@@ -52,14 +52,27 @@ impl ChapterProvider for FsProvider<'_> {
             return Err(Error::Limit(format!("{source} exceeds {} bytes", self.limits.max_file_bytes)));
         }
         let sample = bytes[..bytes.len().min(512)].to_vec();
-        let text = decode(bytes, &source, self.report);
+        let full_text = decode(bytes, &source, self.report);
+
+        // For split single-file mode: slice only the relevant byte range.
+        let text_slice: &str = if let Some((start, end)) = entry.byte_range {
+            let end = end.min(full_text.len());
+            full_text.get(start..end).ok_or_else(|| {
+                Error::Config(format!(
+                    "{source}: byte_range ({start}..{end}) is not on a UTF-8 boundary"
+                ))
+            })?
+        } else {
+            &full_text
+        };
+
         let base_dir = entry.source.parent().unwrap_or(self.root);
         let ctx = ReadCtx { assets: self.assets, report: self.report, root: self.root, base_dir, limits: self.limits, raw: self.raw, source: &source };
         let arena = Bump::new();
         let mut registry = ReaderRegistry::with_defaults();
         registry.register(Box::new(PandocReader));
         let reader = registry.resolve(None, &entry.source, &sample).unwrap_or(&MarkdownReader);
-        let mut out = reader.read(&arena, &text, &ctx);
+        let mut out = reader.read(&arena, text_slice, &ctx);
         if out.meta.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).is_none() {
             out.meta.title = Some(humanize(&entry.stem));
         }

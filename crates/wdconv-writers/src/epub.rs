@@ -83,7 +83,7 @@ fn build_toc(plan: &BookPlan, titles: &[String]) -> Vec<TocNode> {
             let label = humanize(d);
             let reuse = level
                 .last()
-                .is_some_and(|n| n.href.is_none() && n.label == label);
+                .is_some_and(|n| n.label == label);
             if !reuse {
                 level.push(TocNode {
                     label,

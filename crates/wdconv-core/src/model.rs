@@ -63,4 +63,7 @@ pub struct ChapterEntry {
     /// Directory components below the input root; these become TOC parents.
     pub dirs: Vec<String>,
     pub stem: String,
+    /// For split single-file mode: the byte range `[start, end)` within `source`
+    /// that belongs to this chapter. `None` means "read the whole file".
+    pub byte_range: Option<(usize, usize)>,
 }

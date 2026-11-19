@@ -217,7 +217,7 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         input: args.input_dir,
         output: output_path.clone(),
         format: args.to,
-        config: None,
+        config: args.config,
         title: args.title,
         authors: args.authors,
         language: Some(args.language),
@@ -228,6 +228,7 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         cover: args.cover,
         toc: args.toc.unwrap_or(true),
         jobs: args.jobs,
+        split_level: args.split_level,
     };
     let summary = wdconv::v2::convert(&opts).map_err(|e| e.to_string())?;
     for d in &summary.diagnostics {

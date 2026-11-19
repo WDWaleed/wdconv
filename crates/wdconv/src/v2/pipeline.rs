@@ -1,5 +1,5 @@
 use super::config::Config;
-use super::plan::plan_chapters;
+use super::plan::{plan_chapters, plan_split_file};
 use super::provider::FsProvider;
 use std::fs::File;
 use std::io::BufWriter;
@@ -74,6 +74,8 @@ pub struct ConvertOptions {
     pub toc: bool,
     /// Number of worker threads for parallel parse (None = from config or default 1, Some(0) = auto, Some(N) = N).
     pub jobs: Option<usize>,
+    /// Split a single input file at headings of this level (0 = disabled, from config if None).
+    pub split_level: Option<u8>,
 }
 
 #[derive(Debug)]
@@ -165,6 +167,14 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     };
 
     let chapters = plan_chapters(&opts.input, &limits, &report)?;
+
+    // If input is a single file and split_level > 0, replace single-entry plan with split plan.
+    let split_level = opts.split_level.or(cfg.input.split_level).unwrap_or(0);
+    let chapters = if opts.input.is_file() && split_level > 0 {
+        plan_split_file(&opts.input, split_level, &limits, &report)?
+    } else {
+        chapters
+    };
 
     // Book-level metadata: CLI overrides config overrides default
     let default_title = if opts.input.is_file() {

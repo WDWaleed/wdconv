@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M09:** Publication-Level Input + Full Config (`split_level`, `extends`, `expand_env`):
+  - **Full Config Schema (`crates/wdconv/src/v2/config.rs`)**: Implemented complete Spec 01 §5 schema with strict
+    `#[serde(deny_unknown_fields, default)]` rejection of unknown keys across all tables: `[book]`, `[build]`, `[input]`,
+    `[output]` (`epub`, `pdf`, `html`), `[academic]`, `[[filters]]`, and top-level `extends`.
+  - **Config Inheritance (`extends`)**: Multi-level configuration inheritance with canonical cycle detection (`HashSet<PathBuf>`),
+    recursion depth limit of 16, child-over-base field overrides, vector replacement, sub-table field merging, and automatic
+    re-basing of relative paths (`cover`, `css`, `bibliography`, `csl`, filter `path`) to absolute paths.
+  - **Environment Variable Expansion (`expand_env`)**: Expands `${VAR}`, `${VAR:-default}`, `${VAR:=default}`, `$VAR`,
+    and literal `$$` escaping in raw TOML before parsing; reports missing variables without defaults as structured errors.
+  - **Single Large File Splitting (`plan_split_file`)**: Automatically splits single Markdown files at ATX headings $\le split\_level$,
+    ignoring code fences and front matter, preserving preface content as Chapter 0 when present, maintaining heading hierarchy
+    to assign TOC parent directories, and recording `ChapterEntry::byte_range: Some((start, end))`.
+  - **Memory-Bounded Slicing (`FsProvider`)**: In split mode, slices only the specified byte range per chapter during streaming,
+    strictly maintaining Invariants I-1 and I-2 ($O(\text{largest chapter})$ peak heap).
+  - **TOC Hierarchy Parity**: Updated `build_toc` in EPUB writer to nest split sub-chapters cleanly into parent section headings,
+    producing identical TOC trees and manifests between split single-file manuscripts and hand-split folder structures.
+  - **CLI Options**: Added `--config <FILE>` and `--split-level <N>` flags to `wdconv-cli`.
+  - **Quality Gates**: Added golden config test suite (`config_golden.rs`) and split corpus integration test suite
+    (`split_level_corpus.rs`). All workspace unit tests, integration tests, PDF tests, clippy (`-D warnings`), and
+    differential baseline benchmarks pass 100% clean.
+
 - **M08b:** Markdown Reader Extensions — Citations, Attributes, Deflists, Sub/Superscript:
   - **Pandoc Citation Syntax (`Tag::CiteCluster` / `Atom::Citation`)**: Implemented bracketed clusters `[@doe99; @smith04]`,
     in-text citations `@doe99` and `@doe99 [p. 30; -@smith04, p. 5]`, locators/prefixes/suffixes, author suppression `[-@doe99]`,

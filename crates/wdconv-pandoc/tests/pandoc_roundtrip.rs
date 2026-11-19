@@ -247,6 +247,7 @@ fn test_pandoc_reader_and_writer_trait() {
             source: PathBuf::from("mock.json"),
             dirs: Vec::new(),
             stem: "mock".into(),
+            byte_range: None,
         }],
     };
 
