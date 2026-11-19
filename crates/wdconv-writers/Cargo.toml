@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+pdf = ["dep:typst", "dep:typst-pdf", "dep:typst-assets"]
+
 [dependencies]
 wdconv-core.workspace = true
 wdconv-ir.workspace = true
@@ -15,6 +19,9 @@ bumpalo.workspace = true
 zip.workspace = true
 uuid.workspace = true
 quick-xml.workspace = true
+typst = { workspace = true, optional = true }
+typst-pdf = { workspace = true, optional = true }
+typst-assets = { workspace = true, optional = true }
 
 [lints]
 workspace = true

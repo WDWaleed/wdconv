@@ -59,5 +59,8 @@ uuid = { version = "1.10", features = ["v4", "v5"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }
 sha2 = "0.10"
+typst = "0.13.1"
+typst-pdf = "0.13.1"
+typst-assets = { version = "0.13.1", features = ["fonts"] }
 
 

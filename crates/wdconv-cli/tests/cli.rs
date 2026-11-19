@@ -672,3 +672,111 @@ fn test_cli_jobs_flag_determinism() {
     let b2 = fs::read(&out2).unwrap();
     assert_eq!(b1, b2, "-j 1 and -j 4 must produce byte-identical output");
 }
+
+// ---------------------------------------------------------------------------
+// M07b: PDF output tests (only compiled when the `pdf` feature is active)
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "pdf")]
+mod pdf_tests {
+    use super::*;
+
+    fn write_chapter(dir: &std::path::Path, name: &str, html: &str) {
+        fs::write(dir.join(name), html).unwrap();
+    }
+
+    /// CLI smoke test: `wdconv <dir> --title T --author A -o out.pdf` produces a PDF.
+    #[test]
+    fn test_cli_pdf_basic_output() {
+        let tmp = tempdir().unwrap();
+        write_chapter(
+            tmp.path(),
+            "ch01.html",
+            "<h1>Chapter</h1><p>Hello from CLI PDF test.</p>",
+        );
+        let out = tmp.path().join("out.pdf");
+
+        Command::cargo_bin("wdconv")
+            .unwrap()
+            .arg(tmp.path())
+            .arg("--title")
+            .arg("CLI PDF Test")
+            .arg("--author")
+            .arg("Tester")
+            .arg("--v2")
+            .arg("-o")
+            .arg(&out)
+            .assert()
+            .success();
+
+        let bytes = fs::read(&out).expect("PDF file must exist");
+        assert!(bytes.starts_with(b"%PDF-"), "output must be a PDF");
+    }
+
+    /// `--to pdf` explicit flag produces a PDF even when the extension is different.
+    #[test]
+    fn test_cli_to_pdf_explicit_flag() {
+        let tmp = tempdir().unwrap();
+        write_chapter(
+            tmp.path(),
+            "ch01.html",
+            "<h1>Explicit</h1><p>--to pdf flag test.</p>",
+        );
+        // Use `.out` extension — format comes from --to
+        let out = tmp.path().join("book.out");
+
+        Command::cargo_bin("wdconv")
+            .unwrap()
+            .arg(tmp.path())
+            .arg("--title")
+            .arg("Explicit PDF")
+            .arg("--author")
+            .arg("Tester")
+            .arg("--to")
+            .arg("pdf")
+            .arg("--v2")
+            .arg("-o")
+            .arg(&out)
+            .assert()
+            .success();
+
+        let bytes = fs::read(&out).expect("output file must exist");
+        assert!(bytes.starts_with(b"%PDF-"), "output must be a PDF");
+    }
+
+    /// Determinism: two runs with the same SOURCE_DATE_EPOCH produce byte-identical PDFs.
+    #[test]
+    fn test_cli_pdf_output_determinism() {
+        let tmp = tempdir().unwrap();
+        write_chapter(
+            tmp.path(),
+            "ch01.html",
+            "<h1>Determinism</h1><p>Same epoch → same bytes.</p>",
+        );
+        let out1 = tmp.path().join("run1.pdf");
+        let out2 = tmp.path().join("run2.pdf");
+
+        for out in [&out1, &out2] {
+            Command::cargo_bin("wdconv")
+                .unwrap()
+                .env("SOURCE_DATE_EPOCH", "1700000000")
+                .arg(tmp.path())
+                .arg("--title")
+                .arg("Determinism Test")
+                .arg("--author")
+                .arg("Tester")
+                .arg("--v2")
+                .arg("-o")
+                .arg(out)
+                .assert()
+                .success();
+        }
+
+        let b1 = fs::read(&out1).unwrap();
+        let b2 = fs::read(&out2).unwrap();
+        assert_eq!(
+            b1, b2,
+            "PDF output must be byte-identical across runs with the same SOURCE_DATE_EPOCH"
+        );
+    }
+}

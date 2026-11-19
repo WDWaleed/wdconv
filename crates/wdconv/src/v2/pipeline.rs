@@ -9,6 +9,8 @@ use wdconv_core::text::{humanize, iso8601_utc};
 use wdconv_core::{
     Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity,
 };
+#[cfg(feature = "pdf")]
+use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{write_epub, write_typst, BookPlan, EpubOptions, TypstOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +18,8 @@ pub enum Format {
     Epub,
     Typst,
     PandocJson,
+    #[cfg(feature = "pdf")]
+    Pdf,
 }
 
 impl Format {
@@ -24,8 +28,11 @@ impl Format {
             "epub" | "epub3" => Ok(Format::Epub),
             "typst" | "typ" => Ok(Format::Typst),
             "pandoc-json" | "pandoc" | "json" => Ok(Format::PandocJson),
+            #[cfg(feature = "pdf")]
+            "pdf" => Ok(Format::Pdf),
             other => Err(Error::Config(format!(
-                "unknown output format `{other}` (supported: epub, typst, json)"
+                "unknown output format `{other}` (supported: epub, typst, json{})",
+                if cfg!(feature = "pdf") { ", pdf" } else { "" }
             ))),
         }
     }
@@ -36,7 +43,8 @@ impl Format {
             None => match output.extension().and_then(|e| e.to_str()) {
                 Some(e) => Format::parse(e).map_err(|_| {
                     Error::Config(format!(
-                        "cannot infer format from `.{e}`; pass --to epub|typst|json"
+                        "cannot infer format from `.{e}`; pass --to epub|typst|json{}",
+                        if cfg!(feature = "pdf") { "|pdf" } else { "" }
                     ))
                 }),
                 None => Err(Error::Config(
@@ -324,6 +332,48 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             use wdconv_writers::Writer;
             let pandoc_writer = wdconv_pandoc::PandocWriter;
             pandoc_writer.write(&provider, &plan, &assets, &report, &mut writer)?
+        }
+        #[cfg(feature = "pdf")]
+        Format::Pdf => {
+            // Step 1: render the book to Typst source (reuses M07 writer).
+            let jobs = opts.jobs.or(cfg.build.jobs).unwrap_or(1);
+            let typst_opts = TypstOptions {
+                raw,
+                asset_prefix: "assets/".into(),
+                toc: opts.toc,
+                jobs,
+            };
+            let mut typst_buf: Vec<u8> = Vec::new();
+            write_typst(
+                &provider,
+                &plan,
+                &assets,
+                &typst_opts,
+                &report,
+                &mut typst_buf,
+            )?;
+            let typst_source = String::from_utf8(typst_buf)
+                .map_err(|_| Error::Write("Typst output was not valid UTF-8".into()))?;
+
+            // Step 2: compile Typst → PDF (hermetic World; SOURCE_DATE_EPOCH for determinism).
+            let epoch = std::env::var("SOURCE_DATE_EPOCH")
+                .ok()
+                .and_then(|v| v.trim().parse::<i64>().ok());
+            let pdf_bytes = compile_typst_to_pdf(&typst_source, epoch)?;
+
+            // Step 3: write the PDF bytes into the temp sink.
+            use std::io::Write as _;
+            writer
+                .write_all(&pdf_bytes)
+                .map_err(|e| Error::Write(e.to_string()))?;
+
+            // Return a WriteSummary-compatible value from the typst write.
+            // We rebuild it because compile_typst_to_pdf returns raw bytes.
+            wdconv_writers::WriteSummary {
+                chapters: plan.chapters.len(),
+                assets: assets.list().len(),
+                bytes: pdf_bytes.len() as u64,
+            }
         }
     };
 

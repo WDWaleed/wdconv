@@ -42,3 +42,11 @@ slope_verified = true
 peak_small_20ch_kib = 2549
 peak_large_200ch_kib = 2695
 slope_verified = true
+
+[workload.pdf]
+description = "Hermetic Typst compilation step to deterministic PDF (feature pdf)"
+# Measured on 5-chapter synthetic corpus:
+compile_time_5ch_ms = 130
+max_time_ms = 60000
+max_peak_mib = 64
+timestamp_determinism_verified = true

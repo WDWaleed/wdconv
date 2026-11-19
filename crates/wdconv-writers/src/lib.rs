@@ -13,6 +13,8 @@ mod provider;
 mod registry;
 mod typst;
 mod xhtml;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 
 pub use epub::{write_epub, EpubOptions};
 pub use provider::{

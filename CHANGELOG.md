@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M07b:** Typst Compile Step — PDF Output (feature `pdf`):
+  - **Hermetic Typst World**: Implements `typst::World` with zero filesystem access (all `World::file` calls return
+    `AccessDenied`), zero network access (no package imports), and bundled-only fonts from `typst-assets 0.13.1`
+    (Libertinus Serif, New Computer Modern, New Computer Modern Math, DejaVu Sans Mono — 17 faces).
+  - **PDF Compilation**: Renders the Typst source (produced by M07) through `typst::compile::<PagedDocument>` and
+    `typst_pdf::pdf` into standard PDF bytes, surfacing compilation errors as structured `Error::Write` diagnostics.
+  - **Deterministic Output**: Fixed `SOURCE_DATE_EPOCH` → `Datetime` conversion (pure integer Gregorian arithmetic,
+    no extra crates) is passed to `typst_pdf::PdfOptions::timestamp` for byte-identical PDFs across multiple runs
+    with the same epoch value.
+  - **Feature-Gated**: Entire PDF stack lives behind `pdf` Cargo feature; default no-features build is unchanged.
+    Feature propagates `wdconv-writers/pdf` → `wdconv/pdf` → `wdconv-cli/pdf`.
+  - **CLI Integration**: `--to pdf` explicit flag and `.pdf` extension auto-inference route the pipeline through
+    `Format::Pdf`. `SOURCE_DATE_EPOCH` env var is read automatically for determinism.
+  - **Font Coverage Limitation Documented**: `typst-assets 0.13.1` bundles Latin/math/mono fonts only. CJK, Arabic,
+    and Devanagari scripts compile (no panic) but glyphs fall back to empty boxes; full coverage requires additional
+    font bundles in a future milestone.
+  - **Quality Gates**: 13 unit tests in `wdconv-writers` (font loading, determinism, Latin fixture, RTL tag
+    acceptance, hostile file read denial, epoch→Datetime round-trip) + 6 integration tests in `wdconv` (`v2_pdf.rs`)
+    covering pipeline smoke, extension inference, determinism, multi-chapter, RTL no-panic, and budget recording +
+    3 CLI tests in `wdconv-cli` (`cli.rs`) covering basic output, `--to pdf` flag, and determinism.
+    All `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and differential baseline
+    gate 100% green.
+
 - **M08:** Parallel Parse and Ordered Commit:
   - **Bounded Worker Pool**: Concurrently parses and renders chapters into memory buffers using `std::thread::scope`,
     `std::sync::mpsc::sync_channel(workers * 2)`, and a worker pool bounded to `min(workers, num_chapters)`.
