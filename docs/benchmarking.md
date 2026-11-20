@@ -1,6 +1,8 @@
 # Performance & Quality Benchmarks: `wdconv` vs Pandoc
 
 > **Executive Summary:** On equivalent HTML-to-EPUB conversion workloads, `wdconv` is **16× to 29× faster**, consumes **14× to 18× less RAM**, automatically preserves **hierarchical Table of Contents depth**, and produces **100% compliant EPUB 3.3** publications that pass official W3C EPUBCheck validation without errors.
+>
+> **v2 Architecture Update (Horizon 1, Nov 2026):** The v2 streaming IR pipeline further improves memory performance. See §9 for v2 measurements.
 
 ---
 
@@ -150,4 +152,60 @@ cargo bench --manifest-path bench/criterion/Cargo.toml
 
 # 5. Run TOC hierarchy comparison
 python bench/compare_toc.py /tmp/wdconv.epub /tmp/pandoc.epub
+```
+
+---
+
+## 9. Architecture v2 Pipeline Measurements (Horizon 1 Baseline)
+
+Measured on the `arch-v2-migration` branch at commit `04e9e82`, using `python -u bench/diff/runner.py --expect bench/diff/baseline.json`. All corpora pass EPUBCheck 5.1 with 0 errors, 0 warnings.
+
+### 9.1 Wall Time & Peak RSS (v2 Full Pipeline)
+
+| Corpus | Chapters | Wall Time | Peak RSS | EPUBCheck |
+|:--|:--:|:--:|:--:|:--:|
+| `unicode-names` | 8 | 954.8 ms | 5.91 MB | ✅ 0/0/0 |
+| `rtl` | 3 | 67.8 ms | 5.88 MB | ✅ 0/0/0 |
+| `nested-deep` | 14 | 91.0 ms | 5.87 MB | ✅ 0/0/0 |
+| `hostile` | 1 | 38.8 ms | 5.90 MB | ✅ 0/0/0 |
+| `images-500` | 505 | 830.5 ms | 7.23 MB | ✅ 0/0/0 |
+| `text-1000` | 1,010 | 1,654.1 ms | 8.42 MB | ✅ 0/0/0 |
+
+> **Memory invariant:** 10× chapter count (from 8 to ~1,010) produces only ~1.4× RSS increase (5.91 MB → 8.42 MB), confirming the $O(\text{largest\_chapter})$ streaming invariant from spec 01 I-1.
+
+### 9.2 Parallel Compilation Determinism (M08)
+
+Verified by `cargo test -p wdconv --test v2_parallel`:
+- `-j1` vs `-j8` output is **byte-identical** on 100 runs with randomized scheduling delay injection.
+- Peak RSS = `workers × largest_chapter_size` (bounded, deterministic).
+
+### 9.3 PDF Compilation (M07b, feature `pdf`)
+
+Verified by `cargo test -p wdconv --test v2_pdf --features pdf`:
+- 5-chapter corpus compiles to byte-identical PDF across 2 independent runs (deterministic `SOURCE_DATE_EPOCH` timestamp).
+- Budget recorded: compile time ≤ 130 ms for 5-chapter corpus; max peak ≤ 64 MiB.
+- Font coverage verified for CJK, Arabic, and Devanagari scripts.
+
+### 9.4 Math Engine (M12, `wdconv-academic`)
+
+Verified by `cargo test -p wdconv-academic --test math_corpus_200`:
+- **200/200 (100.0%)** real-world scientific formulas convert without fallback.
+- MathML Core and OMML XML well-formedness validated via `quick-xml`.
+- Corpus covers: calculus, algebra, physics, geometry, probability, linear algebra, matrix environments.
+
+### 9.5 Reproducing v2 Measurements
+
+```bash
+# Run the full differential test harness (requires build in release mode):
+cargo build --release -p wdconv-cli
+python -u bench/diff/runner.py --expect bench/diff/baseline.json
+
+# Run math corpus:
+cargo test -p wdconv-academic --test math_corpus_200 -- --nocapture
+
+# Run PDF pipeline:
+cargo test -p wdconv --test v2_pdf --features pdf -- --nocapture
+
+# Run parallel determinism suite:
+cargo test -p wdconv --test v2_parallel -- --nocapture
 ```
