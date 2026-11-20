@@ -50,3 +50,43 @@ compile_time_5ch_ms = 130
 max_time_ms = 60000
 max_peak_mib = 64
 timestamp_determinism_verified = true
+
+
+[workload.h1_exit]
+description = "Horizon 1 (M12) v2 architecture full-pipeline measurements — arch-v2-migration branch, commit 04e9e82"
+recorded_at = "2026-11-20"
+
+[workload.h1_exit.diff_corpora]
+# Measured by: python -u bench/diff/runner.py --expect bench/diff/baseline.json
+# All 6 corpora passed: TOC, manifests, EPUBCheck 5.1 clean.
+unicode_names_ms    = 954.8
+unicode_names_rss_mb = 5.91
+rtl_ms              = 67.8
+rtl_rss_mb          = 5.88
+nested_deep_ms      = 91.0
+nested_deep_rss_mb  = 5.87
+hostile_ms          = 38.8
+hostile_rss_mb      = 5.90
+images_500_ms       = 830.5
+images_500_rss_mb   = 7.23
+text_1000_ms        = 1654.1
+text_1000_rss_mb    = 8.42
+
+[workload.h1_exit.budgets]
+# Formal budget envelope for CI gating:
+max_rss_any_corpus_mb = 16.0   # actual peak was 8.42 MB; 2× headroom
+max_time_text_1000_ms = 5000   # actual was 1654 ms; ~3× headroom
+epubcheck_errors      = 0
+epubcheck_warnings    = 0
+
+[workload.h1_exit.parallel]
+# M08 determinism gate results (v2 pipeline, cargo test -p wdconv --test v2_parallel):
+j1_vs_j8_deterministic = true
+runs_tested            = 100
+delay_injection        = true
+
+[workload.h1_exit.pdf]
+# M07b PDF gate results (cargo test -p wdconv --test v2_pdf --features pdf):
+all_tests_passed   = true
+pdf_deterministic  = true
+max_peak_mib       = 64
