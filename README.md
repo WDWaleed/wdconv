@@ -119,54 +119,63 @@ wdconv = "0.1.0"
 ### 1. Command-Line Interface (`wdconv`)
 
 ```bash
-# Basic compilation
+# Basic EPUB compilation
 wdconv ./my_book -t "The Rust Handbook" -a "Jane Doe" -o book.epub
 
-# Preview the planned table of contents without writing files (dry-run)
-wdconv ./my_book -t "The Rust Handbook" -a "Jane Doe" --dry-run
+# Compile to PDF via hermetic Typst engine
+wdconv ./my_book -t "The Rust Handbook" -a "Jane Doe" -o book.pdf
+
+# Compile to a multi-page HTML docsite with client-side offline search
+wdconv ./docs_source -o ./public_html --to docsite
+
+# Compile to a single standalone HTML document
+wdconv ./my_book -o book.html
+
+# Compile to canonical ATX Markdown with GFM pipe tables
+wdconv ./my_book -o clean.md
+
+# Split a single large Markdown file into chapters at level-2 headings (##)
+wdconv ./large_novel.md -o novel.epub --split-level 2
+
+# Configuration-driven compilation using local wdconv.toml
+wdconv ./my_project --config ./wdconv.toml -o output.epub
+
+# Parallel build with 4 worker threads (deterministic byte-for-byte output)
+wdconv ./my_book -j 4 -o book.epub
 
 # Right-to-left language with multiple authors and custom language tag
 wdconv ./arabic_novel -t "رواية جديدة" -a "مؤلف أول" -a "مؤلف ثان" -l ar --direction rtl
 
-# Suppress divider pages for section folders
-wdconv ./my_book -t "My Book" -a "Author" --section-pages none
-
-# Custom cover image and CSS stylesheet
-wdconv ./my_book -t "My Book" -a "Author" --cover ./cover.png --css ./custom.css
-
-# Deterministic build with explicit identifier seed
-wdconv ./my_book -t "My Book" -a "Author" --identifier-seed "my-book-v1"
-
-# Verbose real-time progress output
-wdconv ./my_book -t "My Book" -a "Author" -v
+# Preview the planned structure without writing files (dry-run)
+wdconv ./my_book --dry-run
 ```
 
 #### CLI Options Reference
 
 | Flag / Option | Description | Default |
 |---|---|---|
-| `INPUT_DIR` | Directory containing the source documents | *Required* |
-| `-t, --title <TITLE>` | Primary book title | *Required* |
-| `-a, --author <AUTHOR>` | Publication author (repeatable for multiple authors) | *Required* |
+| `INPUT_DIR` | Directory or file containing the source documents | *Required* |
+| `-t, --title <TITLE>` | Primary publication title | Inferred from input stem or `wdconv.toml` |
+| `-a, --author <AUTHOR>` | Publication author (repeatable for multiple authors) | Inferred from `wdconv.toml` or none |
 | `-o, --output <FILE>` | Output file or directory path | `./<title-slug>.<ext>` |
 | `--to <FORMAT>` | Target format (`epub`, `pdf`, `docsite`, `html`, `md`, `typst`) | Inferred from output extension |
-| `--config <FILE>` | Path to a TOML configuration file | none |
-| `-j, --jobs <N>` | Number of parallel worker threads | logical CPU count |
-| `--split-level <N>` | Split single large input into chapters at heading level N | none |
-| `--toc` | Emit a table of contents (Typst output) | `false` |
-| `--raw <allow\|strip\|escape>` | Raw content policy for raw markup blocks | `escape` |
+| `--config <FILE>` | Path to a `wdconv.toml` configuration file | Auto-discovered in input root |
+| `-j, --jobs <N>` | Number of parallel worker threads (0 = auto-detect CPU count) | `1` (or from `wdconv.toml`) |
+| `--split-level <N>` | Split a single input file into chapters at heading level N (1–6) | none |
+| `--toc` | Emit a table of contents / outline | `true` |
+| `--raw <allow\|strip\|escape>` | Policy for raw HTML / unsafe markup blocks | `strip` |
 | `-l, --language <TAG>` | BCP 47 language tag (e.g. `en`, `ar`, `fr`, `zh`) | `en` |
 | `--direction <auto\|ltr\|rtl>` | Reading progression direction | `auto` |
 | `--section-pages <all\|none>` | Generate standalone divider pages for section folders | `all` |
-| `--cover <FILE>` | Path to a cover image (overrides auto-discovery of `cover.{png,jpg,gif,svg}`) | auto-discovered |
+| `--cover <FILE>` | Path to cover image (overrides auto-discovered `cover.{png,jpg,gif,svg}`) | Auto-discovered |
 | `--css <FILE>` | Path to a custom CSS stylesheet (appended to built-in styles) | none |
-| `--identifier <STRING>` | Explicit unique publication identifier (UUID, ISBN, or URI) | auto-generated |
-| `--identifier-seed <STRING>` | Seed for deterministic UUID v5 publication identifier generation | none |
+| `--identifier <STRING>` | Explicit unique publication identifier (UUID, ISBN, or URI) | Auto-generated UUID v5 |
+| `--identifier-seed <STRING>` | Seed string for deterministic UUID v5 generation | none |
 | `--max-depth <N>` | Maximum allowed folder nesting depth | `32` |
 | `--max-file-size <BYTES>` | Maximum individual source file size in bytes | `52428800` (50 MiB) |
 | `--max-file-count <N>` | Maximum total number of scanned files | `10000` |
-| `--max-image-size <BYTES>` | Maximum individual image size before degrading | `20971520` (20 MiB) |
-| `--force` | Overwrite output file if it already exists | `false` |
+| `--max-image-size <BYTES>` | Maximum individual image size before degrading to alt text | `20971520` (20 MiB) |
+| `--force` | Overwrite output file or directory if it already exists | `false` |
 | `--dry-run` | Print planned structure and TOC without writing files | `false` |
 | `-v, --verbose` | Print detailed per-file progress and diagnostics (DEBUG level) | `false` |
 | `-q, --quiet` | Suppress non-error output | `false` |
@@ -175,7 +184,46 @@ wdconv ./my_book -t "My Book" -a "Author" -v
 
 ### 2. Rust Library Usage
 
-#### Compile a Directory
+#### Modern Universal Pipeline (`wdconv::v2`)
+
+The v2 pipeline provides high-performance, pull-based compilation to any supported format (EPUB, PDF, HTML, Docsite, Markdown) with strict memory bounds:
+
+```rust,no_run
+use std::path::PathBuf;
+use wdconv::v2::{convert, ConvertOptions, ConvertSummary};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = ConvertOptions {
+        input: PathBuf::from("./book_source"),
+        output: PathBuf::from("book.pdf"), // extension selects PDF output
+        title: Some("The Rust Journey".into()),
+        authors: vec!["Jane Doe".into(), "John Doe".into()],
+        language: Some("en".into()),
+        jobs: Some(4), // 4 parallel worker threads with deterministic ordered commit
+        ..Default::default()
+    };
+
+    let summary: ConvertSummary = convert(&options)?;
+
+    println!(
+        "Compiled {} chapters and {} assets ({} bytes) with {} warnings.",
+        summary.chapters,
+        summary.assets,
+        summary.bytes,
+        summary.warnings()
+    );
+
+    for diagnostic in &summary.diagnostics {
+        eprintln!("{diagnostic}");
+    }
+
+    Ok(())
+}
+```
+
+#### Legacy Direct EPUB API
+
+The v1 directory converter remains available for backwards-compatible EPUB generation:
 
 ```rust,no_run
 use wdconv::{convert_dir, ConvertOptions, Direction, SectionPages};
@@ -190,12 +238,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .section_pages(SectionPages::All)
         .max_depth(16)
         .overwrite(true)
-        // Optional: embed a cover image
-        // .cover(std::path::PathBuf::from("cover.png"))
-        // Optional: append custom CSS rules
-        // .custom_css("body { font-family: serif; }".to_string())
-        // Optional: deterministic publication identifier
-        // .identifier_seed("my-book-v1")
         .build()?;
 
     let report = convert_dir("./book_source", "book.epub", &options)?;
