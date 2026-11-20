@@ -4,7 +4,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Rust: 1.85.0+](https://img.shields.io/badge/MSRV-1.85.0-orange.svg)](https://www.rust-lang.org)
 
-`wdconv` is a reusable Rust library, plus a fast command-line interface (`wdconv-cli`), that compiles a structured folder of source documents into a cleanly formatted, valid **EPUB 3.3** publication with an automatically generated, properly nested Table of Contents.
+`wdconv` is a reusable Rust library and fast command-line compiler that converts structured folders of source documents into **EPUB 3.3**, **PDF** (via hermetic Typst), **HTML Docsite**, **single-page HTML**, and **canonical Markdown** publications — with automatic, properly nested Table of Contents generation and a math engine producing MathML, Typst, and OMML.
 
 ---
 
@@ -32,11 +32,35 @@
 | **Dependencies** | **Zero** | Haskell / GHC | Single self-contained native binary |
 
 > See the full [Benchmark & Quality Report](docs/benchmarking.md) for complete methodology and large-corpus measurements.
+>
+> *Note on v2 Architecture (Horizon 1):* The v2 streaming pull-based IR pipeline compiles the 1,010-chapter `text-1000` corpus in **1,654 ms** at **8.42 MB peak RSS** with 0 EPUBCheck errors.
 
 ---
 
 ## Features
 
+- **Multi-Format Output (Architecture v2)**:
+  - **EPUB 3.3**: Standard compliant e-books with navigation landmarks, accessibility metadata, MathML/SVG manifest properties.
+  - **PDF (via hermetic Typst compiler, `--to pdf`)**: Pixel-accurate, publication-quality PDFs with bundled CJK/Arabic/Devanagari font support and deterministic builds.
+  - **HTML Docsite (`--to docsite`)**: Multi-page documentation website with collapsible sidebar navigation, light/dark theme toggle, and client-side offline search.
+  - **Single-Page HTML (`--to html`)**: Standalone single-file HTML document with embedded CSS and internal fragment linking.
+  - **Canonical Markdown (`--to md`)**: Normalized, idempotent ATX Markdown with GFM pipe tables, Pandoc footnotes, and documented lossy node inventory.
+- **Math Engine (M12, `wdconv-academic`)**:
+  - Automatically parses LaTeX math (`$...$`, `$$...$$`) into a typed intermediate representation (`MathTree`).
+  - Emits W3C MathML Core for EPUB and HTML (setting `properties="mathml"` on the manifest).
+  - Emits native Typst math (`$ ... $`) for PDF output with strict code-injection guards.
+  - Emits Office Open XML Math (OMML) for DOCX output.
+  - Validated against a 200-formula real-world scientific corpus achieving 100% zero-fallback conversion.
+- **Parallel Compilation (M08)**:
+  - Bounded multi-worker pool with ordered commit.
+  - Output is strictly byte-identical between `-j1` and `-j8` across 100 randomized runs.
+- **Configuration Files (M09)**:
+  - Hierarchical `wdconv.toml` configuration with `extends` inheritance and environment variable expansion (`${VAR:-default}`).
+  - Strict schema validation rejecting unknown keys.
+- **Extended Markdown Input (M08b)**:
+  - Pandoc citation syntax (`[@key; -@suppress]`), `{#id .class}` attribute blocks on code/images/tables/math, definition lists, and subscript/superscript (`~sub~`, `^super^`).
+- **Vendored Client-Side Search (M10)**:
+  - HTML Docsite output includes a zero-dependency client-side search engine queryable offline via `file:///` without CORS issues.
 - **Nested Hierarchy to TOC**: Subfolders at any depth produce matching nested Table of Contents sections and spine entries without arbitrary flattening.
 - **EPUB 3.3 Conformance & Legacy Fallback**: Emits standard-compliant EPUB 3.3 publications with an XHTML5 Navigation Document (`nav.xhtml`), plus a legacy NCX (`toc.ncx`) fallback for older EPUB 2 e-readers.
 - **Safe HTML-to-XHTML Normalization**:
@@ -124,7 +148,13 @@ wdconv ./my_book -t "My Book" -a "Author" -v
 | `INPUT_DIR` | Directory containing the source documents | *Required* |
 | `-t, --title <TITLE>` | Primary book title | *Required* |
 | `-a, --author <AUTHOR>` | Publication author (repeatable for multiple authors) | *Required* |
-| `-o, --output <FILE>` | Output EPUB path | `./<title-slug>.epub` |
+| `-o, --output <FILE>` | Output file or directory path | `./<title-slug>.<ext>` |
+| `--to <FORMAT>` | Target format (`epub`, `pdf`, `docsite`, `html`, `md`, `typst`) | Inferred from output extension |
+| `--config <FILE>` | Path to a TOML configuration file | none |
+| `-j, --jobs <N>` | Number of parallel worker threads | logical CPU count |
+| `--split-level <N>` | Split single large input into chapters at heading level N | none |
+| `--toc` | Emit a table of contents (Typst output) | `false` |
+| `--raw <allow\|strip\|escape>` | Raw content policy for raw markup blocks | `escape` |
 | `-l, --language <TAG>` | BCP 47 language tag (e.g. `en`, `ar`, `fr`, `zh`) | `en` |
 | `--direction <auto\|ltr\|rtl>` | Reading progression direction | `auto` |
 | `--section-pages <all\|none>` | Generate standalone divider pages for section folders | `all` |
@@ -344,11 +374,19 @@ my_book/
 
 ## Repository Structure
 
-- [`crates/wdconv`](crates/wdconv): The core reusable library.
-- [`crates/wdconv-cli`](crates/wdconv-cli): The command-line executable.
-- [`fixtures`](fixtures): Test suites covering flat structures, nested directories, images, link rewriting, foreign encodings, RTL, and empty bodies.
-- [`bench`](bench): Comprehensive benchmarking suite (corpus generator, Criterion microbenchmarks, Pandoc comparison scripts).
-- [`docs`](docs): Documentation, architecture notes, and [performance benchmarks](docs/benchmarking.md).
+- [`crates/wdconv-core`](crates/wdconv-core): Shared error types, resource limits, and path utilities.
+- [`crates/wdconv-ir`](crates/wdconv-ir): Streaming Intermediate Representation (`Event`, `Tag`, `Atom`) and arena allocator.
+- [`crates/wdconv-assets`](crates/wdconv-assets): Content-hashed asset store (SHA-256 deduplication, thread-safe `&self` API).
+- [`crates/wdconv-readers`](crates/wdconv-readers): Pull-based Markdown and HTML readers (lazy, $O(1)$ memory per chapter).
+- [`crates/wdconv-writers`](crates/wdconv-writers): Writers for EPUB 3.3, Typst source, PDF, HTML Docsite, single HTML, and Markdown.
+- [`crates/wdconv-academic`](crates/wdconv-academic): Academic math engine: LaTeX parser, `MathTree`, and MathML/Typst/OMML emitters.
+- [`crates/wdconv-pandoc`](crates/wdconv-pandoc): Pandoc JSON adapter for differential testing against Pandoc's AST.
+- [`crates/wdconv`](crates/wdconv): Public library facade: pipeline, planner, configuration, and reader/writer registries.
+- [`crates/wdconv-cli`](crates/wdconv-cli): The `wdconv` command-line executable.
+- [`crates/wdconv-testkit`](crates/wdconv-testkit): Shared testing utilities, temporary workspaces, and corpus generators.
+- [`fixtures`](fixtures): Test suites covering flat structures, nested directories, images, RTL, and security vectors.
+- [`bench`](bench): Benchmarking suite (corpus generator, Criterion microbenchmarks, differential test harness, budgets).
+- [`docs`](docs): Documentation, architecture specifications, benchmark reports, and milestone reports.
 
 ---
 
