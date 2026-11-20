@@ -1,5 +1,6 @@
 use crate::epub::{write_epub, EpubOptions};
 use crate::html::{write_single_html, HtmlOptions};
+use crate::markdown::{write_markdown, MarkdownOptions};
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use crate::typst::{write_typst, TypstOptions};
 use std::path::Path;
@@ -166,6 +167,39 @@ impl Writer for DocsiteWriter {
     }
 }
 
+/// Writer for Canonical Markdown output.
+#[derive(Debug, Default, Clone)]
+pub struct MarkdownWriter {
+    pub options: MarkdownOptions,
+}
+
+impl MarkdownWriter {
+    pub fn new(options: MarkdownOptions) -> Self {
+        Self { options }
+    }
+}
+
+impl Writer for MarkdownWriter {
+    fn id(&self) -> &'static str {
+        "markdown"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["md", "markdown"]
+    }
+
+    fn write(
+        &self,
+        provider: &dyn ChapterProvider,
+        plan: &BookPlan,
+        assets: &AssetStore,
+        report: &Report,
+        sink: &mut dyn WriteSeek,
+    ) -> Result<WriteSummary> {
+        write_markdown(provider, plan, assets, &self.options, report, sink)
+    }
+}
+
 /// Registry of writers supporting resolution by explicit format string or output file extension.
 pub struct WriterRegistry {
     writers: Vec<Box<dyn Writer>>,
@@ -183,13 +217,14 @@ impl WriterRegistry {
         Self { writers: Vec::new() }
     }
 
-    /// Create a registry pre-populated with default writers (Epub, Typst, SingleHtml, Docsite).
+    /// Create a registry pre-populated with default writers (Epub, Typst, SingleHtml, Docsite, Markdown).
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
         reg.register(Box::new(EpubWriter::default()));
         reg.register(Box::new(TypstWriter::default()));
         reg.register(Box::new(SingleHtmlWriter::default()));
         reg.register(Box::new(DocsiteWriter::default()));
+        reg.register(Box::new(MarkdownWriter::default()));
         reg
     }
 

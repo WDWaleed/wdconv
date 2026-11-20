@@ -12,8 +12,8 @@ use wdconv_core::{
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
-    write_docsite, write_epub, write_single_html, write_typst, BookPlan, EpubOptions, HtmlOptions,
-    TypstOptions,
+    write_docsite, write_epub, write_markdown, write_single_html, write_typst, BookPlan,
+    EpubOptions, HtmlOptions, MarkdownOptions, TypstOptions,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +25,7 @@ pub enum Format {
     Pdf,
     Docsite,
     SingleHtml,
+    Markdown,
 }
 
 impl Format {
@@ -38,8 +39,9 @@ impl Format {
             "docsite" | "site" | "chunked-html" => Ok(Format::Docsite),
             "single-html" | "html-single" | "standalone-html" => Ok(Format::SingleHtml),
             "html" | "htm" => Ok(Format::SingleHtml),
+            "markdown" | "md" | "commonmark" => Ok(Format::Markdown),
             other => Err(Error::Config(format!(
-                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html{})",
+                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html, markdown{})",
                 if cfg!(feature = "pdf") { ", pdf" } else { "" }
             ))),
         }
@@ -73,10 +75,12 @@ impl Format {
                     Ok(Format::SingleHtml)
                 } else if ext_clean == "site" || ext_clean == "docsite" {
                     Ok(Format::Docsite)
+                } else if ext_clean == "md" || ext_clean == "markdown" {
+                    Ok(Format::Markdown)
                 } else {
                     Format::parse(e).map_err(|_| {
                         Error::Config(format!(
-                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html{}",
+                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html|markdown{}",
                             if cfg!(feature = "pdf") { "|pdf" } else { "" }
                         ))
                     })
@@ -451,6 +455,14 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             let pandoc_writer = wdconv_pandoc::PandocWriter;
             pandoc_writer.write(&provider, &plan, &assets, &report, &mut writer)?
         }
+        Format::Markdown => {
+            let md_opts = MarkdownOptions {
+                raw,
+                pandoc_attrs: true,
+                asset_prefix: "images/".into(),
+            };
+            write_markdown(&provider, &plan, &assets, &md_opts, &report, &mut writer)?
+        }
         #[cfg(feature = "pdf")]
         Format::Pdf => {
             // Step 1: render the book to Typst source (reuses M07 writer).
@@ -501,8 +513,14 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Error::io(&opts.output, e)
     })?;
 
-    if (format == Format::Typst || format == Format::SingleHtml) && summary.assets > 0 {
-        let adir = out_dir.join("assets");
+    if (format == Format::Typst || format == Format::SingleHtml || format == Format::Markdown)
+        && summary.assets > 0
+    {
+        let adir = if format == Format::Markdown {
+            out_dir.join("images")
+        } else {
+            out_dir.join("assets")
+        };
         std::fs::create_dir_all(&adir).map_err(|e| Error::io(&adir, e))?;
         for a in assets.list() {
             let dest = adir.join(&a.name);

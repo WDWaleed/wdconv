@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M11:** Canonical Markdown Writer (`write_markdown`):
+  - **Canonical Markdown Generation (`crates/wdconv-writers/src/markdown.rs`)**: Implemented streaming IR $\to$ Markdown writer
+    normalizing ATX headings (`#` through `######`), indented and fenced code blocks with language specifiers, tight vs. loose lists,
+    GFM pipe tables with column alignment, Pandoc footnotes (`[^label]: content`), blockquotes, GitHub-style callouts (`> [!NOTE]`),
+    inline formatting (`*em*`, `**strong**`, `~~strike~~`, `^super^`, `~sub~`), smart quote ASCII normalization, and math blocks (`$$...$$`, `$..$`).
+  - **Documented Lossy Node Inventory (`MARKDOWN_LOSSY_NODES`)**: Formalized and documented explicit lossy mappings for IR structures
+    that cannot round-trip losslessly to Markdown: Callouts ($\to$ BlockQuote), Ruby text ($\to$ base text), Table colspans/rowspans
+    ($\to$ linear pipe cells), Figure short-captions, non-Markdown raw content under `RawPolicy::Strip`, Table captions ($\to$ trailing paragraphs),
+    and Underline/SmallCaps ($\to$ Pandoc attribute spans).
+  - **Pipeline & Registry Integration**: Added `MarkdownWriter` to `WriterRegistry::with_defaults()`, enabled `Format::Markdown` in
+    `crates/wdconv/src/v2/pipeline.rs` with `--to markdown|md|commonmark` and `.md`/`.markdown` extension auto-resolution, and added
+    automatic asset copying to `<out_dir>/images/` with image URLs rewritten to `images/<name>`.
+  - **Idempotence & Quality Test Suite (`crates/wdconv/tests/v2_markdown.rs`)**: 10 comprehensive tests verifying:
+    - Pure in-memory IR idempotence (`md -> IR1 -> md1 -> IR2 -> md2 -> IR3` asserting `md1 == md2` and `IR2 == IR3`),
+    - End-to-end multi-pass pipeline corpus idempotence on all supported Markdown constructs,
+    - Byte-for-byte determinism across repeated executions,
+    - Documented lossy node inventory validation,
+    - Injection safety against malicious characters in YAML front-matter,
+    - Asset directory extraction into `images/`,
+    - Multi-chapter horizontal rule (`---`) separation.
+  - **Quality Gates**: All 10 tests in `v2_markdown`, all 6 PDF integration tests (`v2_pdf`), all workspace tests, clippy (`-D warnings`),
+    and differential baseline diff runner pass 100% clean.
+
 - **M10:** HTML Docsite + Single-Page Writer (`minijinja`):
   - **Multi-Page Chunked Docsite Writer (`write_docsite`)**: Implemented complete multi-page HTML docsite output generator
     producing `index.html`, `ch0000.html`, `ch0001.html`, responsive sidebar with full collapsible/nested table of contents,

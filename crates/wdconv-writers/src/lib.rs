@@ -10,6 +10,7 @@
 
 mod epub;
 pub mod html;
+pub mod markdown;
 mod provider;
 mod registry;
 mod typst;
@@ -19,10 +20,14 @@ pub mod pdf;
 
 pub use epub::{write_epub, EpubOptions};
 pub use html::{write_docsite, write_single_html, HtmlOptions};
+pub use markdown::{
+    markdown_lossy_node_list, write_markdown, MarkdownLossyNode, MarkdownOptions,
+    MARKDOWN_LOSSY_NODES,
+};
 pub use provider::{
     inject_delay, set_delay_seed, BookPlan, ChapterProvider, WriteSeek, WriteSummary,
 };
 pub use registry::{
-    DocsiteWriter, EpubWriter, SingleHtmlWriter, TypstWriter, Writer, WriterRegistry,
+    DocsiteWriter, EpubWriter, MarkdownWriter, SingleHtmlWriter, TypstWriter, Writer, WriterRegistry,
 };
 pub use typst::{typst_escape, typst_string, write_typst, TypstOptions};
