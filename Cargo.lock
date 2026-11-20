@@ -3685,6 +3685,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wdconv-academic"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.37.5",
+ "thiserror 2.0.21",
+ "wdconv-core",
+ "wdconv-ir",
+]
+
+[[package]]
 name = "wdconv-assets"
 version = "0.1.0"
 dependencies = [
@@ -3769,6 +3779,7 @@ dependencies = [
  "typst-assets",
  "typst-pdf",
  "uuid",
+ "wdconv-academic",
  "wdconv-assets",
  "wdconv-core",
  "wdconv-ir",

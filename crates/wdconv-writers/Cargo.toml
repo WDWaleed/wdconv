@@ -15,6 +15,7 @@ pdf = ["dep:typst", "dep:typst-pdf", "dep:typst-assets"]
 wdconv-core.workspace = true
 wdconv-ir.workspace = true
 wdconv-assets.workspace = true
+wdconv-academic.workspace = true
 bumpalo.workspace = true
 zip.workspace = true
 uuid.workspace = true

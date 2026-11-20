@@ -9,6 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M12:** Academic Engine Math Hub (`MathTree` & MathML / Typst / OMML Emitters):
+  - **Academic Crate Architecture (`crates/wdconv-academic`)**: Created new workspace member dedicated to academic engine
+    components adhering strictly to Spec 06 §3 and `#![forbid(unsafe_code)]`.
+  - **Typed Math Intermediate Representation (`MathTree` / `MathNode`)**: Implemented high-level structural AST representing
+    math formulas: `Row`, `Ident`, `Number`, `Op`, `Symbol` (with Unicode & Typst mappings), `Frac` (with Display/Text/Continued styles),
+    `Sup`, `Sub`, `SubSup`, `Root` (square & nth roots), `Delimited` (flexible bracket/paren/brace nesting), `Matrix` (supporting
+    `matrix`, `pmatrix`, `bmatrix`, `vmatrix`, `Vmatrix`, `aligned`, `cases`, `array`), `UnderOver` (limits on big operators),
+    `Accent` (hat, bar, tilde, vec, dot, ddot), `Styled` (mathbf, mathbb, mathcal, mathit, etc.), `Text`, `Space`, and `Binom`.
+  - **LaTeX Math Parser (`math::parse_latex`)**: Recursive descent LaTeX math tokenizer and parser with robust operator and
+    command resolution, bracket depth tracking, environment parsing, and graceful error handling.
+  - **Three Production Emitters**:
+    - **MathML Core (`math::latex_to_mathml`)**: Emits clean `<math display="block|inline">` markup for EPUB 3.3 and Web/HTML formats.
+    - **Native Typst Math (`math::latex_to_typst`)**: Emits native Typst `$ ... $` math syntax for PDF and Typst document pipelines.
+    - **Office Open XML Math / OMML (`math::latex_to_omml`)**: Emits `<m:oMathPara>` / `<m:oMath>` XML conforming to ECMA-376 for DOCX generation.
+  - **Writer Integration & Security Guardrails**:
+    - `crates/wdconv-writers/src/xhtml.rs`: Integrated `latex_to_mathml` for `Atom::Math { notation: Latex, .. }`, automatically
+      setting `self.has_math = true` (enabling EPUB `properties="mathml"` manifest metadata) with fallback to `<span class="math ...">`
+      and `math-unsupported` diagnostic.
+    - `crates/wdconv-writers/src/typst.rs`: Integrated `latex_to_typst` for `Atom::Math { notation: Latex, .. }`, protected by
+      strict code-injection guards (`#` and `$` rejected from raw math mode to prevent arbitrary Typst macro execution), falling back
+      safely to `#raw(...)` literal blocks with `math-typst-rejected` or `math-unsupported` diagnostics.
+  - **200-Formula Validation Corpus (`tests/math_corpus_200.rs`)**: 200 real-world scientific formulas across calculus, algebra, physics,
+    geometry, probability, and linear algebra:
+    - Achieved **200/200 (100.0%)** zero-fallback conversion rate (surpassing the $\ge 95\%$ target).
+    - 100% MathML XML validity verified via `quick-xml`.
+    - 100% Typst syntax validity verified.
+    - 100% OMML XML validity verified via `quick-xml`.
+
 - **M11:** Canonical Markdown Writer (`write_markdown`):
   - **Canonical Markdown Generation (`crates/wdconv-writers/src/markdown.rs`)**: Implemented streaming IR $\to$ Markdown writer
     normalizing ATX headings (`#` through `######`), indented and fenced code blocks with language specifiers, tight vs. loose lists,

@@ -675,12 +675,33 @@ impl R<'_, '_> {
                 if notation == MathNotation::MathMl && source.trim().starts_with("<math") {
                     self.has_math = true;
                     s.push_str(source);
+                } else if notation == MathNotation::Latex {
+                    match wdconv_academic::math::latex_to_mathml(source, display) {
+                        Ok(mathml) => {
+                            self.has_math = true;
+                            s.push_str(&mathml);
+                        }
+                        Err(_) => {
+                            self.ctx.report.warn(
+                                "math-unsupported",
+                                self.ctx.source,
+                                format!("unsupported LaTeX math: {source}"),
+                            );
+                            s.push_str(if display {
+                                "<span class=\"math display\">"
+                            } else {
+                                "<span class=\"math inline\">"
+                            });
+                            escape_text(source, &mut s);
+                            s.push_str("</span>");
+                        }
+                    }
                 } else {
                     if !self.math_noted {
                         self.ctx.report.info(
                             "math-source",
                             self.ctx.source,
-                            "math is emitted as source text (no LaTeX->MathML converter in H1)",
+                            "math is emitted as source text (no converter)",
                         );
                         self.math_noted = true;
                     }

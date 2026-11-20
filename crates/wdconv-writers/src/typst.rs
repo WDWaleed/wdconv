@@ -293,15 +293,27 @@ impl T<'_, '_> {
                     } else {
                         self.w(&format!("${source}$"))
                     }
+                } else if notation == MathNotation::Latex && safe {
+                    match wdconv_academic::math::latex_to_typst(source, display) {
+                        Ok(typst_math) => self.w(&typst_math),
+                        Err(_) => {
+                            self.report.warn(
+                                "math-unsupported",
+                                self.source,
+                                format!("unsupported LaTeX math: {source}"),
+                            );
+                            self.w(&format!("#raw({})", typst_string(source)))
+                        }
+                    }
                 } else {
-                    if notation == MathNotation::Typst {
+                    if !safe {
                         self.report.warn(
                             "math-typst-rejected",
                             self.source,
                             "Typst math containing `#` or `$` rejected (code injection guard)",
                         );
                     } else if !self.latex_noted {
-                        self.report.info("math-source", self.source, "LaTeX math emitted as literal source (no LaTeX->Typst converter in H1)");
+                        self.report.info("math-source", self.source, "math emitted as literal source");
                         self.latex_noted = true;
                     }
                     self.w(&format!("#raw({})", typst_string(source)))

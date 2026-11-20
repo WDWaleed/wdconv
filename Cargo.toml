@@ -9,6 +9,7 @@ members = [
     "crates/wdconv-readers",
     "crates/wdconv-writers",
     "crates/wdconv-pandoc",
+    "crates/wdconv-academic",
 ]
 resolver = "2"
 
@@ -36,6 +37,7 @@ wdconv-assets = { path = "crates/wdconv-assets" }
 wdconv-readers = { path = "crates/wdconv-readers" }
 wdconv-writers = { path = "crates/wdconv-writers" }
 wdconv-pandoc = { path = "crates/wdconv-pandoc" }
+wdconv-academic = { path = "crates/wdconv-academic" }
 bumpalo = { version = "3", features = ["collections"] }
 pulldown-cmark = { version = "0.12", default-features = false }
 serde = { version = "1", features = ["derive"] }
