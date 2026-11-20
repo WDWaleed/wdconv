@@ -1,4 +1,5 @@
 use crate::epub::{write_epub, EpubOptions};
+use crate::html::{write_single_html, HtmlOptions};
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use crate::typst::{write_typst, TypstOptions};
 use std::path::Path;
@@ -96,6 +97,75 @@ impl Writer for TypstWriter {
     }
 }
 
+/// Writer for single-page standalone HTML document.
+#[derive(Debug, Default, Clone)]
+pub struct SingleHtmlWriter {
+    pub options: HtmlOptions,
+}
+
+impl SingleHtmlWriter {
+    pub fn new(options: HtmlOptions) -> Self {
+        Self { options }
+    }
+}
+
+impl Writer for SingleHtmlWriter {
+    fn id(&self) -> &'static str {
+        "single-html"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["html", "htm"]
+    }
+
+    fn write(
+        &self,
+        provider: &dyn ChapterProvider,
+        plan: &BookPlan,
+        assets: &AssetStore,
+        report: &Report,
+        sink: &mut dyn WriteSeek,
+    ) -> Result<WriteSummary> {
+        write_single_html(provider, plan, assets, &self.options, report, sink)
+    }
+}
+
+/// Writer for chunked multi-page HTML docsite.
+#[derive(Debug, Default, Clone)]
+pub struct DocsiteWriter {
+    pub options: HtmlOptions,
+}
+
+impl DocsiteWriter {
+    pub fn new(options: HtmlOptions) -> Self {
+        Self { options }
+    }
+}
+
+impl Writer for DocsiteWriter {
+    fn id(&self) -> &'static str {
+        "docsite"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["docsite", "site"]
+    }
+
+    fn write(
+        &self,
+        _provider: &dyn ChapterProvider,
+        _plan: &BookPlan,
+        _assets: &AssetStore,
+        _report: &Report,
+        _sink: &mut dyn WriteSeek,
+    ) -> Result<WriteSummary> {
+        Err(Error::Write(
+            "docsite format writes to a directory; use write_docsite() or the pipeline facade"
+                .into(),
+        ))
+    }
+}
+
 /// Registry of writers supporting resolution by explicit format string or output file extension.
 pub struct WriterRegistry {
     writers: Vec<Box<dyn Writer>>,
@@ -113,11 +183,13 @@ impl WriterRegistry {
         Self { writers: Vec::new() }
     }
 
-    /// Create a registry pre-populated with default writers (Epub, Typst).
+    /// Create a registry pre-populated with default writers (Epub, Typst, SingleHtml, Docsite).
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
         reg.register(Box::new(EpubWriter::default()));
         reg.register(Box::new(TypstWriter::default()));
+        reg.register(Box::new(SingleHtmlWriter::default()));
+        reg.register(Box::new(DocsiteWriter::default()));
         reg
     }
 

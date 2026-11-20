@@ -9,6 +9,7 @@
 //! * is deterministic: same input + options => byte-identical output (S-13).
 
 mod epub;
+pub mod html;
 mod provider;
 mod registry;
 mod typst;
@@ -17,8 +18,11 @@ mod xhtml;
 pub mod pdf;
 
 pub use epub::{write_epub, EpubOptions};
+pub use html::{write_docsite, write_single_html, HtmlOptions};
 pub use provider::{
     inject_delay, set_delay_seed, BookPlan, ChapterProvider, WriteSeek, WriteSummary,
 };
-pub use registry::{EpubWriter, TypstWriter, Writer, WriterRegistry};
+pub use registry::{
+    DocsiteWriter, EpubWriter, SingleHtmlWriter, TypstWriter, Writer, WriterRegistry,
+};
 pub use typst::{typst_escape, typst_string, write_typst, TypstOptions};

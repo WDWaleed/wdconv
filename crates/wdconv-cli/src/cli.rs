@@ -103,7 +103,7 @@ pub struct Cli {
     #[arg(long = "v2")]
     pub v2: bool,
 
-    /// Output format when using the v2 pipeline: epub | typst | pandoc-json
+    /// Output format when using the v2 pipeline: epub | typst | pandoc-json | pdf | html | docsite | single-html
     #[arg(long = "to")]
     pub to: Option<String>,
 

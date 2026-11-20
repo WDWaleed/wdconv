@@ -1,0 +1,32 @@
+pub mod docsite;
+pub mod single;
+pub mod templates;
+
+pub use docsite::write_docsite;
+pub use single::write_single_html;
+
+use wdconv_core::RawPolicy;
+
+/// Options for HTML docsite and single-page rendering.
+#[derive(Debug, Clone)]
+pub struct HtmlOptions {
+    /// Custom CSS appended after the default theme styles.
+    pub custom_css: Option<String>,
+    /// Theme name: "light", "dark", or "auto" (default).
+    pub theme: Option<String>,
+    /// Whether client-side search index and scripts are generated (default: true).
+    pub search: bool,
+    /// Policy for raw HTML content found in sources.
+    pub raw: RawPolicy,
+}
+
+impl Default for HtmlOptions {
+    fn default() -> Self {
+        Self {
+            custom_css: None,
+            theme: None,
+            search: true,
+            raw: RawPolicy::Strip,
+        }
+    }
+}

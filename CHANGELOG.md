@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M10:** HTML Docsite + Single-Page Writer (`minijinja`):
+  - **Multi-Page Chunked Docsite Writer (`write_docsite`)**: Implemented complete multi-page HTML docsite output generator
+    producing `index.html`, `ch0000.html`, `ch0001.html`, responsive sidebar with full collapsible/nested table of contents,
+    previous/next chapter navigation links, header with theme toggle (supporting light/dark modes via `data-theme` attribute
+    and `localStorage` persistence), and mobile drawer navigation.
+  - **Single-Page Standalone HTML Writer (`write_single_html`)**: Implemented standalone single-page HTML generator with
+    embedded default and user custom stylesheets, full document-level TOC linking to internal fragment anchors (`#ch0000`, etc.),
+    sequential chapter section stitching with unique IDs, and inter-chapter link rewriting to local fragments (`#ch0001` or heading auto-ids).
+  - **Vendored Offline Client-Side Search (`search.js` + `search_index.js`)**: Pure zero-dependency client-side search engine querying
+    a statically generated `window.WDCONV_SEARCH_INDEX` array. Circumvents CORS restrictions when opening via `file:///` protocols
+    while working identically on HTTP servers. Provides title and body word-match scoring, context snippet extraction, and keyboard navigation.
+  - **Safe `minijinja` Templating**: Integrated `minijinja 2.24` with bounded execution fuel (`set_fuel(Some(50_000))`) to protect
+    against template recursion loops, strict HTML autoescaping enabled workspace-wide, with `| safe` strictly restricted to
+    writer-rendered `content_html` and embedded CSS stylesheets.
+  - **Deterministic Pipeline Integration & Asset Handling**: Supported `Format::Docsite` (directory output with atomic rename) and
+    `Format::SingleHtml` (single-file output with sibling `assets/` directory) via `--to docsite|single-html|html` and file extension resolution.
+  - **Quality Gates & Test Suite**: Added comprehensive integration test suite (`tests/v2_html.rs`) verifying docsite structural validity,
+    automated 0-broken-link crawling (crawling all `<a>`, `<img>`, `<link>`, and `<script>` targets), byte-for-byte determinism
+    across repeated builds, template injection safety (autoescaping malicious script tags and Jinja syntax in titles/authors), and
+    offline search index parsing. All workspace tests, PDF tests, clippy (`-D warnings`), and differential baselines pass 100% clean.
+
 - **M09:** Publication-Level Input + Full Config (`split_level`, `extends`, `expand_env`):
   - **Full Config Schema (`crates/wdconv/src/v2/config.rs`)**: Implemented complete Spec 01 §5 schema with strict
     `#[serde(deny_unknown_fields, default)]` rejection of unknown keys across all tables: `[book]`, `[build]`, `[input]`,

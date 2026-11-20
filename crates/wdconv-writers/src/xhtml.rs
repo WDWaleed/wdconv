@@ -19,6 +19,8 @@ pub struct RenderCtx<'r> {
     pub hrefs: &'r HrefMap,
     /// Directory components of the chapter being rendered (for relative link resolution).
     pub chapter_dirs: &'r [String],
+    /// Asset prefix override (e.g. `Some("assets/")`). Defaults to `"../images/"`.
+    pub asset_prefix: Option<&'r str>,
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -512,7 +514,11 @@ impl R<'_, '_> {
                     .split_once('#')
                     .map(|(_, f)| format!("#{f}"))
                     .unwrap_or_default();
-                Some(format!("{file}{frag}"))
+                if file.starts_with('#') && !frag.is_empty() {
+                    Some(frag)
+                } else {
+                    Some(format!("{file}{frag}"))
+                }
             }
             None => {
                 self.ctx.report.warn(
@@ -603,7 +609,8 @@ impl R<'_, '_> {
     fn emit_image(&mut self, img: Img) -> Result<()> {
         match strip_scheme(&img.url) {
             Some(name) => {
-                let mut s = String::from("<img src=\"../images/");
+                let prefix = self.ctx.asset_prefix.unwrap_or("../images/");
+                let mut s = format!("<img src=\"{prefix}");
                 escape_attr(name, &mut s);
                 s.push_str("\" alt=\"");
                 escape_attr(&img.alt, &mut s);

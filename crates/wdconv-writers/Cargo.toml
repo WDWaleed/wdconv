@@ -19,9 +19,12 @@ bumpalo.workspace = true
 zip.workspace = true
 uuid.workspace = true
 quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 typst = { workspace = true, optional = true }
 typst-pdf = { workspace = true, optional = true }
 typst-assets = { workspace = true, optional = true }
+minijinja.workspace = true
 
 [lints]
 workspace = true

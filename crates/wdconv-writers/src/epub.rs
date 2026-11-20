@@ -268,6 +268,7 @@ pub fn write_epub(
                 raw: opts.raw,
                 hrefs: &hrefs,
                 chapter_dirs: &entry.dirs,
+                asset_prefix: None,
             };
             let mut title = String::new();
             let mut flags = ChapterFlags::default();
@@ -347,6 +348,7 @@ pub fn write_epub(
                             raw: opts.raw,
                             hrefs,
                             chapter_dirs: &entry.dirs,
+                            asset_prefix: None,
                         };
 
                         let mut title = String::new();

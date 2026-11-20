@@ -11,7 +11,10 @@ use wdconv_core::{
 };
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
-use wdconv_writers::{write_epub, write_typst, BookPlan, EpubOptions, TypstOptions};
+use wdconv_writers::{
+    write_docsite, write_epub, write_single_html, write_typst, BookPlan, EpubOptions, HtmlOptions,
+    TypstOptions,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -20,6 +23,8 @@ pub enum Format {
     PandocJson,
     #[cfg(feature = "pdf")]
     Pdf,
+    Docsite,
+    SingleHtml,
 }
 
 impl Format {
@@ -30,27 +35,56 @@ impl Format {
             "pandoc-json" | "pandoc" | "json" => Ok(Format::PandocJson),
             #[cfg(feature = "pdf")]
             "pdf" => Ok(Format::Pdf),
+            "docsite" | "site" | "chunked-html" => Ok(Format::Docsite),
+            "single-html" | "html-single" | "standalone-html" => Ok(Format::SingleHtml),
+            "html" | "htm" => Ok(Format::SingleHtml),
             other => Err(Error::Config(format!(
-                "unknown output format `{other}` (supported: epub, typst, json{})",
+                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html{})",
                 if cfg!(feature = "pdf") { ", pdf" } else { "" }
             ))),
         }
     }
     /// Resolve from an explicit `--to` or the output file's extension.
     pub fn resolve(explicit: Option<&str>, output: &Path) -> Result<Format> {
-        match explicit {
-            Some(s) => Format::parse(s),
-            None => match output.extension().and_then(|e| e.to_str()) {
-                Some(e) => Format::parse(e).map_err(|_| {
-                    Error::Config(format!(
-                        "cannot infer format from `.{e}`; pass --to epub|typst|json{}",
-                        if cfg!(feature = "pdf") { "|pdf" } else { "" }
-                    ))
-                }),
-                None => Err(Error::Config(
-                    "output has no extension; pass --to epub|typst|json".into(),
-                )),
-            },
+        if let Some(s) = explicit {
+            let lower = s.to_ascii_lowercase();
+            if lower == "html" || lower == "htm" {
+                if let Some(ext) = output.extension().and_then(|e| e.to_str()) {
+                    if ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm") {
+                        return Ok(Format::SingleHtml);
+                    }
+                }
+                if output.is_dir() || output.extension().is_none() {
+                    return Ok(Format::Docsite);
+                }
+                return Ok(Format::SingleHtml);
+            }
+            return Format::parse(s);
+        }
+
+        if output.is_dir() {
+            return Ok(Format::Docsite);
+        }
+
+        match output.extension().and_then(|e| e.to_str()) {
+            Some(e) => {
+                let ext_clean = e.to_ascii_lowercase();
+                if ext_clean == "html" || ext_clean == "htm" {
+                    Ok(Format::SingleHtml)
+                } else if ext_clean == "site" || ext_clean == "docsite" {
+                    Ok(Format::Docsite)
+                } else {
+                    Format::parse(e).map_err(|_| {
+                        Error::Config(format!(
+                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html{}",
+                            if cfg!(feature = "pdf") { "|pdf" } else { "" }
+                        ))
+                    })
+                }
+            }
+            None => Err(Error::Config(
+                "output has no extension; pass --to epub|typst|json|html|docsite|single-html".into(),
+            )),
         }
     }
 }
@@ -240,6 +274,60 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     let format = Format::resolve(opts.format.as_deref(), &opts.output)?;
     let out_dir = opts.output.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(out_dir).map_err(|e| Error::io(out_dir, e))?;
+
+    if format == Format::Docsite {
+        let tmp_dir = out_dir.join(format!(
+            ".wdconv-tmp-docsite-{}-{}",
+            std::process::id(),
+            opts.output
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("site")
+        ));
+        if tmp_dir.exists() {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+        }
+
+        let css = match &opts.css {
+            Some(p) => Some(std::fs::read_to_string(p).map_err(|e| Error::io(p, e))?),
+            None => match &cfg.output.css {
+                Some(rel) => {
+                    let p = cfg_dir.join(rel);
+                    Some(std::fs::read_to_string(&p).map_err(|e| Error::io(&p, e))?)
+                }
+                None => None,
+            },
+        };
+
+        let html_opts = HtmlOptions {
+            custom_css: css,
+            theme: cfg.output.html.theme.clone(),
+            search: cfg.output.html.search.unwrap_or(true),
+            raw,
+        };
+
+        let summary = write_docsite(&provider, &plan, &assets, &html_opts, &report, &tmp_dir)?;
+
+        if opts.output.exists() {
+            if opts.output.is_dir() {
+                let _ = std::fs::remove_dir_all(&opts.output);
+            } else {
+                let _ = std::fs::remove_file(&opts.output);
+            }
+        }
+        std::fs::rename(&tmp_dir, &opts.output).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            Error::io(&opts.output, e)
+        })?;
+
+        return Ok(ConvertSummary {
+            chapters: summary.chapters,
+            assets: summary.assets,
+            bytes: summary.bytes,
+            diagnostics: report.into_diagnostics(),
+        });
+    }
+
     let tmp_path = out_dir.join(format!(
         ".wdconv-tmp-{}-{}",
         std::process::id(),
@@ -252,6 +340,26 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     let mut writer = BufWriter::new(sink);
 
     let summary = match format {
+        Format::Docsite => unreachable!(),
+        Format::SingleHtml => {
+            let css = match &opts.css {
+                Some(p) => Some(std::fs::read_to_string(p).map_err(|e| Error::io(p, e))?),
+                None => match &cfg.output.css {
+                    Some(rel) => {
+                        let p = cfg_dir.join(rel);
+                        Some(std::fs::read_to_string(&p).map_err(|e| Error::io(&p, e))?)
+                    }
+                    None => None,
+                },
+            };
+            let html_opts = HtmlOptions {
+                custom_css: css,
+                theme: cfg.output.html.theme.clone(),
+                search: cfg.output.html.search.unwrap_or(true),
+                raw,
+            };
+            write_single_html(&provider, &plan, &assets, &html_opts, &report, &mut writer)?
+        }
         Format::Epub => {
             let css = match &opts.css {
                 Some(p) => Some(std::fs::read_to_string(p).map_err(|e| Error::io(p, e))?),
@@ -393,7 +501,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Error::io(&opts.output, e)
     })?;
 
-    if format == Format::Typst && summary.assets > 0 {
+    if (format == Format::Typst || format == Format::SingleHtml) && summary.assets > 0 {
         let adir = out_dir.join("assets");
         std::fs::create_dir_all(&adir).map_err(|e| Error::io(&adir, e))?;
         for a in assets.list() {

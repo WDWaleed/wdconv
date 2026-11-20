@@ -1572,6 +1572,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "memo-map",
+ "serde",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3651,6 +3667,7 @@ dependencies = [
  "quick-xml 0.37.5",
  "scraper",
  "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
@@ -3744,7 +3761,10 @@ name = "wdconv-writers"
 version = "0.1.0"
 dependencies = [
  "bumpalo",
+ "minijinja",
  "quick-xml 0.37.5",
+ "serde",
+ "serde_json",
  "typst",
  "typst-assets",
  "typst-pdf",
