@@ -57,6 +57,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+### Git Workflow & Commit Conventions
+
+- **Linear History & Conventional Commits:** All work on the active branch uses clear, conventional commit subjects: `feat(<scope>): ...`, `test(<scope>): ...`, `fix(<scope>): ...`, `docs(<scope>): ...`, `bench(<scope>): ...`.
+- **Atomic Commits (No Monolithic 2k+ Line Diffs):**
+  - Break features down into focused, verifiable sub-milestones (~300–600 lines per commit).
+  - Every individual commit must compile cleanly (`cargo check --workspace`) and pass unit tests.
+  - Never hoard thousands of lines of uncommitted code across multiple crates.
+- **Milestone Tracking:** In `MASTER_ROADMAP.md` and the progress trackers, milestones represent shippable increments and may contain multiple atomic commits.
+
 ### Adding a New Output Format
 
 1. Add a new file `crates/wdconv-writers/src/<format>.rs`.
