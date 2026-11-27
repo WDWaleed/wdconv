@@ -21,6 +21,10 @@ pub struct RenderCtx<'r> {
     pub chapter_dirs: &'r [String],
     /// Asset prefix override (e.g. `Some("assets/")`). Defaults to `"../images/"`.
     pub asset_prefix: Option<&'r str>,
+    /// M16: enable syntax highlighting for code blocks and classed inline code.
+    pub highlight: bool,
+    /// M16: `syntect` theme name.
+    pub highlight_theme: &'r str,
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -219,6 +223,12 @@ struct PendingHeading {
     inner_depth: usize,
 }
 
+/// State for a highlighted code block buffered until `End(TagKind::CodeBlock)` (M16).
+struct PendingCode {
+    lang: String,
+    buf: String,
+}
+
 struct R<'r, 'w> {
     out: &'w mut dyn Write,
     ctx: &'r RenderCtx<'r>,
@@ -229,6 +239,7 @@ struct R<'r, 'w> {
     notes_used: BTreeSet<String>,
     img: Option<Img>,
     in_code_block: bool,
+    pending_code: Option<PendingCode>,
     math_noted: bool,
     /// M06: buffered heading for auto-id assignment. `None` when not inside a pending heading.
     pending_heading: Option<PendingHeading>,
@@ -362,6 +373,12 @@ impl R<'_, '_> {
                 } else {
                     let mut l = String::new();
                     escape_attr(&format!("language-{lang}"), &mut l);
+                    if self.ctx.highlight {
+                        self.pending_code = Some(PendingCode {
+                            lang: lang.to_string(),
+                            buf: String::new(),
+                        });
+                    }
                     self.open(
                         kind,
                         &format!("<pre{a}><code class=\"{l}\">"),
@@ -555,6 +572,10 @@ impl R<'_, '_> {
         }
         if kind == TagKind::CodeBlock {
             self.in_code_block = false;
+            if let Some(pc) = self.pending_code.take() {
+                let rendered = self.render_highlighted_code(&pc.buf, &pc.lang)?;
+                self.w(&rendered)?;
+            }
         }
 
         // M06: finalise pending heading.
@@ -655,13 +676,35 @@ impl R<'_, '_> {
             // Fall through: still render the atom content into the body buffer (via self.w).
         }
 
+        // Inside a pending highlighted code block: accumulate raw source text.
+        if let Some(pc) = self.pending_code.as_mut() {
+            match a {
+                Atom::Text(t) => pc.buf.push_str(t),
+                Atom::Code { text, .. } => pc.buf.push_str(text),
+                Atom::SoftBreak | Atom::HardBreak => pc.buf.push('\n'),
+                _ => {}
+            }
+            return Ok(());
+        }
+
         let mut s = String::new();
         match a {
             Atom::Text(t) => escape_text(t, &mut s),
             Atom::Code { text, attr } => {
+                let lang = attr.and_then(|a| {
+                    a.classes
+                        .iter()
+                        .find_map(|c| c.strip_prefix("language-"))
+                        .filter(|l| !l.is_empty())
+                });
                 let at = self.attr(attr, "");
                 s.push_str(&format!("<code{at}>"));
-                escape_text(text, &mut s);
+                if let Some(lang) = lang.filter(|_| self.ctx.highlight) {
+                    let rendered = self.render_highlighted_code(text, lang)?;
+                    s.push_str(&rendered);
+                } else {
+                    escape_text(text, &mut s);
+                }
                 s.push_str("</code>");
             }
             Atom::SoftBreak => s.push('\n'),
@@ -782,6 +825,24 @@ impl R<'_, '_> {
         self.w(&s)
     }
 
+    fn render_highlighted_code(&self, text: &str, lang: &str) -> Result<String> {
+        if text.len() > crate::highlight::MAX_HIGHLIGHT_BYTES {
+            self.ctx.report.warn(
+                "highlight-too-large",
+                self.ctx.source,
+                format!(
+                    "code block ({} bytes) exceeds {} byte highlight limit; emitting unhighlighted",
+                    text.len(),
+                    crate::highlight::MAX_HIGHLIGHT_BYTES
+                ),
+            );
+            let mut escaped = String::with_capacity(text.len());
+            escape_text(text, &mut escaped);
+            return Ok(escaped);
+        }
+        crate::highlight::highlight_code(text, lang, self.ctx.highlight_theme)
+    }
+
     fn used_note(&mut self, label: &str) {
         self.notes_used.insert(label.to_string());
     }
@@ -813,6 +874,7 @@ pub fn render_body(
         notes_used: BTreeSet::new(),
         img: None,
         in_code_block: false,
+        pending_code: None,
         math_noted: false,
         pending_heading: None,
         slug_counts: HashMap::new(),

@@ -308,6 +308,8 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             theme: cfg.output.html.theme.clone(),
             search: cfg.output.html.search.unwrap_or(true),
             raw,
+            highlight: cfg.output.highlight.unwrap_or(true),
+            highlight_theme: cfg.output.highlight_theme.clone(),
         };
 
         let summary = write_docsite(&provider, &plan, &assets, &html_opts, &report, &tmp_dir)?;
@@ -361,6 +363,8 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 theme: cfg.output.html.theme.clone(),
                 search: cfg.output.html.search.unwrap_or(true),
                 raw,
+                highlight: cfg.output.highlight.unwrap_or(true),
+                highlight_theme: cfg.output.highlight_theme.clone(),
             };
             write_single_html(&provider, &plan, &assets, &html_opts, &report, &mut writer)?
         }
@@ -437,6 +441,8 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 modified: meta.modified.clone().unwrap_or_default(),
                 cover_image: cover_image_name,
                 jobs,
+                highlight: cfg.output.highlight.unwrap_or(true),
+                highlight_theme: cfg.output.highlight_theme.clone(),
             };
             write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
         }

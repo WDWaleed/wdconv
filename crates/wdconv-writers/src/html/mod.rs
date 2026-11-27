@@ -18,6 +18,10 @@ pub struct HtmlOptions {
     pub search: bool,
     /// Policy for raw HTML content found in sources.
     pub raw: RawPolicy,
+    /// Enable syntax highlighting for code blocks (default: true).
+    pub highlight: bool,
+    /// `syntect` theme name (default: `InspiredGitHub`).
+    pub highlight_theme: Option<String>,
 }
 
 impl Default for HtmlOptions {
@@ -27,6 +31,8 @@ impl Default for HtmlOptions {
             theme: None,
             search: true,
             raw: RawPolicy::Strip,
+            highlight: true,
+            highlight_theme: None,
         }
     }
 }

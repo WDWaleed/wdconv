@@ -76,6 +76,10 @@ pub struct InputConfig {
 pub struct OutputConfig {
     /// Extra stylesheet, relative to the config file.
     pub css: Option<PathBuf>,
+    /// Enable syntax highlighting for code blocks (default: true).
+    pub highlight: Option<bool>,
+    /// `syntect` theme name (default: `"InspiredGitHub"`).
+    pub highlight_theme: Option<String>,
     pub epub: EpubConfig,
     pub pdf: PdfConfig,
     pub html: HtmlConfig,
@@ -357,6 +361,8 @@ fn merge_input(child: InputConfig, base: InputConfig) -> InputConfig {
 fn merge_output(child: OutputConfig, base: OutputConfig, cfg_dir: &Path, base_dir: &Path) -> OutputConfig {
     OutputConfig {
         css: child.css.or_else(|| rebase_opt_path(base.css, cfg_dir, base_dir)),
+        highlight: child.highlight.or(base.highlight),
+        highlight_theme: child.highlight_theme.or(base.highlight_theme),
         epub: merge_epub(child.epub, base.epub, cfg_dir, base_dir),
         pdf: merge_pdf(child.pdf, base.pdf),
         html: merge_html(child.html, base.html),

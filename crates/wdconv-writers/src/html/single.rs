@@ -89,6 +89,11 @@ pub fn write_single_html(
                 hrefs: &href_map,
                 chapter_dirs: &entry.dirs,
                 asset_prefix: Some("assets/"),
+                highlight: options.highlight,
+                highlight_theme: options
+                    .highlight_theme
+                    .as_deref()
+                    .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
             };
             render_body(out.events, &mut body_bytes, &ctx)?;
             Ok(())
@@ -107,6 +112,18 @@ pub fn write_single_html(
 
     // Assemble CSS
     let mut css = String::from(DEFAULT_CSS);
+    if options.highlight {
+        let syn_css = crate::highlight::highlight_css(
+            options
+                .highlight_theme
+                .as_deref()
+                .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+        );
+        if !syn_css.is_empty() {
+            css.push_str("\n/* Syntax highlighting */\n");
+            css.push_str(&syn_css);
+        }
+    }
     if let Some(custom) = &options.custom_css {
         css.push_str("\n/* Custom user styles */\n");
         css.push_str(custom);

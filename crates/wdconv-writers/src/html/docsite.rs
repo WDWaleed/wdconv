@@ -52,6 +52,18 @@ pub fn write_docsite(
     // 1. Write CSS stylesheet (main.css)
     let css_path = styles_dir.join("main.css");
     let mut css_content = String::from(DEFAULT_CSS);
+    if options.highlight {
+        let syn_css = crate::highlight::highlight_css(
+            options
+                .highlight_theme
+                .as_deref()
+                .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+        );
+        if !syn_css.is_empty() {
+            css_content.push_str("\n/* Syntax highlighting */\n");
+            css_content.push_str(&syn_css);
+        }
+    }
     if let Some(custom) = &options.custom_css {
         css_content.push_str("\n/* Custom user styles */\n");
         css_content.push_str(custom);
@@ -160,6 +172,11 @@ pub fn write_docsite(
                 hrefs: &href_map,
                 chapter_dirs: &entry.dirs,
                 asset_prefix: Some("assets/"),
+                highlight: options.highlight,
+                highlight_theme: options
+                    .highlight_theme
+                    .as_deref()
+                    .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
             };
             render_body(events, &mut body_bytes, &ctx)?;
             Ok(())

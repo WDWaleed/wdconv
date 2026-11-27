@@ -26,6 +26,10 @@ pub struct EpubOptions {
     pub cover_image: Option<String>,
     /// M08: number of parallel parse workers (0 = auto, 1 = sequential).
     pub jobs: usize,
+    /// M16: enable syntax highlighting for code blocks (default: true).
+    pub highlight: bool,
+    /// M16: `syntect` theme name (default: `InspiredGitHub`).
+    pub highlight_theme: Option<String>,
 }
 
 impl Default for EpubOptions {
@@ -36,6 +40,8 @@ impl Default for EpubOptions {
             modified: "1970-01-01T00:00:00Z".to_string(),
             cover_image: None,
             jobs: 1,
+            highlight: true,
+            highlight_theme: None,
         }
     }
 }
@@ -205,6 +211,17 @@ pub fn write_epub(
     zip.start_file("OEBPS/styles/main.css", deflated())
         .map_err(wz)?;
     zip.write_all(BASE_CSS.as_bytes()).map_err(wio)?;
+    if opts.highlight {
+        let syn_css = crate::highlight::highlight_css(
+            opts.highlight_theme
+                .as_deref()
+                .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+        );
+        if !syn_css.is_empty() {
+            zip.write_all(b"\n/* Syntax highlighting */\n").map_err(wio)?;
+            zip.write_all(syn_css.as_bytes()).map_err(wio)?;
+        }
+    }
     if let Some(css) = &opts.custom_css {
         zip.write_all(css.as_bytes()).map_err(wio)?;
     }
@@ -269,6 +286,11 @@ pub fn write_epub(
                 hrefs: &hrefs,
                 chapter_dirs: &entry.dirs,
                 asset_prefix: None,
+                highlight: opts.highlight,
+                highlight_theme: opts
+                    .highlight_theme
+                    .as_deref()
+                    .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
             };
             let mut title = String::new();
             let mut flags = ChapterFlags::default();
@@ -349,6 +371,11 @@ pub fn write_epub(
                             hrefs,
                             chapter_dirs: &entry.dirs,
                             asset_prefix: None,
+                            highlight: opts.highlight,
+                            highlight_theme: opts
+                                .highlight_theme
+                                .as_deref()
+                                .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                         };
 
                         let mut title = String::new();
