@@ -485,7 +485,7 @@ fn highlight_size_cap_diagnostic_and_config_disable() {
     write(
         &d,
         "01_big.md",
-        &format!("# Big Code\n\n```rust\n{big_line}\n```\n\n```rust\nfn small() {{}}\n```\n"),
+        format!("# Big Code\n\n```rust\n{big_line}\n```\n\n```rust\nfn small() {{}}\n```\n"),
     );
 
     let out = d.join("out/cap.epub");
