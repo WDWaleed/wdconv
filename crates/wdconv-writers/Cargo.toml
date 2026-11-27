@@ -26,6 +26,7 @@ typst = { workspace = true, optional = true }
 typst-pdf = { workspace = true, optional = true }
 typst-assets = { workspace = true, optional = true }
 minijinja.workspace = true
+syntect.workspace = true
 
 [lints]
 workspace = true

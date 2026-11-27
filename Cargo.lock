@@ -3775,6 +3775,7 @@ dependencies = [
  "quick-xml 0.37.5",
  "serde",
  "serde_json",
+ "syntect",
  "typst",
  "typst-assets",
  "typst-pdf",

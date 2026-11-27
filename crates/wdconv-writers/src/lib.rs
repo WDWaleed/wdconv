@@ -9,6 +9,7 @@
 //! * is deterministic: same input + options => byte-identical output (S-13).
 
 mod epub;
+pub mod highlight;
 pub mod html;
 pub mod markdown;
 mod provider;
@@ -19,6 +20,7 @@ mod xhtml;
 pub mod pdf;
 
 pub use epub::{write_epub, EpubOptions};
+pub use highlight::{highlight_code, highlight_css, DEFAULT_HIGHLIGHT_THEME, MAX_HIGHLIGHT_BYTES};
 pub use html::{write_docsite, write_single_html, HtmlOptions};
 pub use markdown::{
     markdown_lossy_node_list, write_markdown, MarkdownLossyNode, MarkdownOptions,
