@@ -402,3 +402,141 @@ fn m06_manifest_properties_mathml_and_svg() {
 
     run_epubcheck(&out);
 }
+
+#[test]
+fn highlight_multi_language_and_determinism() {
+    set_epoch();
+    let d = tmpdir("m16_highlight_multi");
+    let langs = [
+        ("rust", "fn main() { println!(\"hi\"); }"),
+        ("python", "def greet():\n    return 42"),
+        ("javascript", "const f = (x) => x * 2;"),
+        ("typescript", "interface User { name: string; }"),
+        ("c", "int main(void) { return 0; }"),
+        ("cpp", "#include <vector>\nstd::vector<int> v;"),
+        ("java", "public class Main { int x = 1; }"),
+        ("go", "package main\nfunc main() {}"),
+        ("ruby", "def hello; puts 'hi'; end"),
+        ("sql", "SELECT id, name FROM users WHERE active = 1;"),
+        ("bash", "echo \"hello world\""),
+        ("json", "{\"key\": [1, 2, true]}"),
+    ];
+    let mut md = String::from("# Multi-Language Highlighting\n\n");
+    for (lang, snippet) in &langs {
+        md.push_str(&format!("## {lang}\n\n```{lang}\n{snippet}\n```\n\n"));
+    }
+    write(&d, "01_code.md", &md);
+
+    let (out1, out2) = (d.join("out/a.epub"), d.join("out/b.epub"));
+    convert(&opts(&d, &out1)).unwrap();
+    convert(&opts(&d, &out2)).unwrap();
+
+    let bytes1 = std::fs::read(&out1).unwrap();
+    let bytes2 = std::fs::read(&out2).unwrap();
+    assert_eq!(bytes1, bytes2, "highlighted EPUB output must be deterministic");
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out1).unwrap()).unwrap();
+    let mut ch = String::new();
+    z.by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch)
+        .unwrap();
+    assert!(
+        ch.contains("class=\"syn-"),
+        "expected syntect classed spans in ch0001.xhtml"
+    );
+    for (lang, _) in &langs {
+        assert!(
+            ch.contains(&format!("class=\"language-{lang}\"")),
+            "missing language-{lang} class"
+        );
+    }
+
+    // Verify chapter XHTML is well-formed XML
+    let mut r = quick_xml::Reader::from_str(&ch);
+    r.config_mut().check_end_names = true;
+    loop {
+        match r.read_event() {
+            Ok(quick_xml::events::Event::Eof) => break,
+            Ok(_) => {}
+            Err(e) => panic!("ch0001.xhtml is not well-formed XML: {e}"),
+        }
+    }
+
+    let mut css = String::new();
+    z.by_name("OEBPS/styles/main.css")
+        .unwrap()
+        .read_to_string(&mut css)
+        .unwrap();
+    assert!(
+        css.contains(".syn-"),
+        "OEBPS/styles/main.css must include syntax highlighting CSS rules"
+    );
+
+    run_epubcheck(&out1);
+}
+
+#[test]
+fn highlight_size_cap_diagnostic_and_config_disable() {
+    set_epoch();
+    let d = tmpdir("m16_highlight_cap");
+    let big_line = "let x = 1;\n".repeat(7000); // > 64 KB
+    assert!(big_line.len() > 64 * 1024);
+    write(
+        &d,
+        "01_big.md",
+        &format!("# Big Code\n\n```rust\n{big_line}\n```\n\n```rust\nfn small() {{}}\n```\n"),
+    );
+
+    let out = d.join("out/cap.epub");
+    let summary = convert(&opts(&d, &out)).unwrap();
+    assert!(
+        summary
+            .diagnostics
+            .iter()
+            .any(|diag| diag.code == "highlight-too-large"),
+        "expected highlight-too-large diagnostic, got: {:?}",
+        summary.diagnostics
+    );
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut ch = String::new();
+    z.by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch)
+        .unwrap();
+    // Small block should still be highlighted
+    assert!(ch.contains("class=\"syn-"));
+
+    // Now test disabling highlight via wdconv.toml
+    write(
+        &d,
+        "wdconv.toml",
+        "[output]\nhighlight = false\n",
+    );
+    write(&d, "01_big.md", "# Small\n\n```rust\nfn small() {}\n```\n");
+    let out_off = d.join("out/off.epub");
+    convert(&opts(&d, &out_off)).unwrap();
+
+    let mut z_off = zip::ZipArchive::new(std::fs::File::open(&out_off).unwrap()).unwrap();
+    let mut ch_off = String::new();
+    z_off
+        .by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch_off)
+        .unwrap();
+    assert!(
+        !ch_off.contains("class=\"syn-"),
+        "highlighting should be disabled when output.highlight = false"
+    );
+    let mut css_off = String::new();
+    z_off
+        .by_name("OEBPS/styles/main.css")
+        .unwrap()
+        .read_to_string(&mut css_off)
+        .unwrap();
+    assert!(
+        !css_off.contains(".syn-"),
+        "syntax CSS should be omitted when output.highlight = false"
+    );
+}
