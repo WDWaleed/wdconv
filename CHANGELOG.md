@@ -7,7 +7,199 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+_Nothing yet._
+
+## [1.0.0] - 2026-11-29
+
+Horizon 1 & Horizon 2 complete (`v1.0.0`, tag `h2-exit` at `5cd671c`). First stable multi-format public release; the public API surface — crate entry points, CLI flags/subcommands, and `wdconv.toml` config schema — is now semver-stable, and breaking changes require `v2.0.0`.
+
+### Added (Horizon 2 — M13–M24)
+
+- **M24:** Horizon 2 Audit & Release Sign-Off (`b9db54e`, `5cd671c`):
+  - **Independent Architecture & Security Re-Audit**: Verified Horizon 2 milestones (M13–M23)
+    against Specs 01–06 and security checklist R-1 through R-8 (with R-7 deferred to Horizon 3
+    AsciiDoc reader M26). Confirmed `#![forbid(unsafe_code)]` across all production `src/`
+    crates (exceptions limited to `wdconv-testkit` and `crates/wdconv/tests/memory.rs`). Documented
+    intentional deviations in `docs/wdconv_architecture_v2/CHANGES_v2.md` §7.
+  - **Documentation & Benchmark Refresh (`b9db54e`)**: Updated `README.md` and `docs/benchmarking.md`
+    (§10) with measured M22 1k/2k-chapter RSS and M00 differential gate numbers, plus updated
+    feature inventory covering DOCX, LaTeX, reverse-EPUB, sandboxed Lua/WASM filters, academic
+    cross-references/citations, and new CLI subcommands.
+  - **Release Tags (`5cd671c`)**: Applied both `v1.0.0` ("Release v1.0.0 — first stable
+    multi-format public API") and `h2-exit` ("Horizon 2 complete: M13–M24 all gates passed")
+    annotated tags on the closing commit after clean `cargo clippy --workspace --all-targets -- -D
+    warnings`, `cargo test --workspace`, and M00 differential runner `[GATE PASSED]`.
+
+- **M23:** CLI Project, Filter & Diagnostic Subcommands (`e789858`, `932a283`, `f9c90ba`, `2b488c9`):
+  - **`wdconv doctor` (`crates/wdconv-cli/src/doctor.rs`)**: Probes external publishing tools —
+    EPUBCheck (binary or `java -jar` via `EPUBCHECK_JAR` / `epubcheck-5.1.0/epubcheck.jar`),
+    Typst, Pandoc, and LuaLaTeX — prints a GitHub-flavored Markdown status table (`| Tool | Status | Version |`), and exits `0`.
+  - **`wdconv filter test <FILE>` (`crates/wdconv-cli/src/filter_test.rs`)**: Executes a `.lua`
+    or `.wasm` filter against a synthetic IR sample via `wdconv::v2::test_filter_on_sample` and
+    prints an LCS-based line diff of the IR before and after mutation.
+  - **`wdconv build` (`crates/wdconv-cli/src/build.rs`)**: Project-mode compilation reading
+    `wdconv.toml` from `--dir` (default: cwd) or `--config`, supporting `--to`, `-o/--output`,
+    `--force`, and `-j/--jobs` overrides without requiring positional arguments.
+  - **CLI Ergonomics & Auto-Routing**: Made `INPUT_DIR` optional (`Option<PathBuf>`) to coexist
+    with subcommands while preserving legacy `wdconv <dir> -t ... -a ...` usage. Automatically
+    routes `.typ`/`.typst`/`.json`/`.pandoc`/`.docx`/`.tex`/`.latex`/`.html`/`.htm`/`.md`/`.markdown`
+    output extensions and `.docx`/`.epub` archive inputs to the v2 pipeline without requiring `--v2`.
+  - **CLI Smoke Tests (`crates/wdconv-cli/tests/cli_smoke.rs`)**: 5 integration tests covering
+    `doctor`, `filter test` (valid Lua diff + missing file error), and `build` (success + missing
+    config error).
+
+- **M22:** Large-Corpus Validation & Honest Per-Class Budgets (`37ee603`, `50f0f32`):
+  - **1k & 2k Chapter Corpus Generation**: Generated 1,000- and 2,000-chapter corpora (1,000
+    words/chapter) via `bench/gen` across three workload classes: `epub_plain` (6.24 MB /
+    12.49 MB), `epub_assets` (50/100 embedded PNGs, 6.78 MB / 13.57 MB), and `docx`.
+  - **Measured RSS & Linear Budget Envelopes (`bench/budgets.toml`)**: Measured Windows peak RSS
+    (`PeakWorkingSetSize`) and wall time with Lua filters disabled vs. enabled, fitting per-class
+    `base_mb + slope_mb_per_corpus_mb * corpus_mb` budgets instead of a single universal memory cap:
+    - `epub_plain`: 8.62–9.22 MB (1k) / 10.22–11.11 MB (2k); budget `8.0 + 0.35 * MB` (max 12.0 / 15.0 MB).
+    - `epub_assets`: 8.73–9.46 MB (1k) / 10.37–11.13 MB (2k); budget `8.5 + 0.30 * MB` (max 12.0 / 15.0 MB).
+    - `docx`: 27.00–28.00 MB (1k) / 48.00–48.80 MB (2k); budget `8.0 + 3.60 * MB` (max 35.0 / 60.0 MB, reflecting monolithic `word/document.xml` assembly).
+  - **Differential Regression Gate**: `bench/diff/runner.py` verified `[GATE PASSED]` across all
+    6 baseline corpora (`unicode-names`, `rtl`, `nested-deep`, `hostile`, `images-500`, `text-1000`)
+    with peak RSS 5.88–8.40 MB and 0 EPUBCheck 5.1 errors or warnings.
+
+- **M19:** Sandboxed WASM Filters — ABI, SDK & Host Runtime (`f1c97f3`, `417ceb3`, `d8c0676`, `15b0d24`):
+  - **Target-Agnostic SDK (`crates/wdconv-filter-sdk`)**: `#![no_std]` (`extern crate alloc`)
+    crate defining typed IR mirror types (`AbiNode`, `AbiItem`, `AbiTag`, `AbiAtom`, `AbiAttr`,
+    `AbiCitationData`, etc.) and a deterministic little-endian binary codec (`codec::encode_nodes` /
+    `decode_nodes` with `WDF1` magic, `ABI_VERSION = 1`, `MAX_ABI_DEPTH = 256`, and
+    `wdconv_abi_version() -> u32`), compiling on host without requiring a `wasm32` target.
+  - **WASM Host Runtime (`crates/wdconv-wasm`)**: Powered by `wasmtime 34` (`34.0.2`, `cranelift`,
+    `runtime`, `component-model`; `rmp-serde 1.3` in dependencies). Enforces `StoreLimits` (32 MiB
+    memory ceiling, 10 instances, 2 memories, 2 tables), instruction fuel metering
+    (`DEFAULT_FUEL_LIMIT = 10_000_000`), epoch-interruption watchdog (`DEFAULT_TIMEOUT = 2s`), and
+    startup `wdconv_abi_version()` verification. No WASI is linked — zero filesystem or network access.
+  - **Pipeline Integration & Adversarial Security Suite (`crates/wdconv/tests/v2_wasm.rs`)**:
+    Wired `WasmFilter` into the `[[filters]]` pipeline chain alongside `LuaFilter`. Added 5 tests
+    verifying WASI filesystem escape rejection, network import rejection, deterministic fuel-exhaustion
+    trapping, 32 MiB memory-growth enforcement, and cross-run determinism.
+
+- **M18:** Sandboxed Lua 5.4 Filters (`862472c`, `3749c5d`, `2a4b186`, `f528c81`):
+  - **Sandboxed Lua VM (`crates/wdconv-lua`)**: `mlua 0.10` (`lua54`, `vendored`) configured with
+    `StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8` and safe base globals, explicitly
+    clearing `dofile` and `loadfile` to `nil` and omitting `io`, `os`, `package`, and `debug`.
+    Installs `install_redos_guard` wrapping `string.{find,match,gmatch,gsub}` to reject patterns
+    with `>= 4` quantifiers on subjects `> 16` bytes before entering uninterruptible C matching.
+  - **Zero-JSON In-Process Tree Mutation (`tree.rs`)**: Implements `Filter` directly over
+    `wdconv_ir::Document<'a>` with Pandoc-compatible element handlers (`nil` unchanged, node replace,
+    array splice, `{}` delete) and post-filter tree balance/nesting re-validation.
+  - **Memory Cap, Watchdog & Pipeline Integration**: Enforces 32 MiB VM memory ceiling and a 2s
+    watchdog thread + VM instruction hook interrupting infinite loops. Wired into `crates/wdconv/src/v2/pipeline.rs`
+    for both the pre-write academic index pass and chapter conversion pass.
+  - **Adversarial Security Suite (`crates/wdconv/tests/v2_lua.rs`)**: 6 tests covering ReDoS pattern
+    bounding, 32 MiB `string.rep` memory bomb rejection, infinite-loop watchdog interruption,
+    `io`/`os`/`package`/`debug` escape blocking, `-j1` vs `-jN` determinism, and end-to-end
+    Pandoc-compatible pipeline mutation.
+
+- **M21:** CSL Citations & Bibliography (`0c5065f`, `eead1f9`, `35b9831`, `5443e8d`, `cfa7987`):
+  - **CSL Engine (`crates/wdconv-academic/src/bib.rs`)**: `BibResolver` backed by `hayagriva 0.8`
+    and `citationberg 0.5`, loading BibLaTeX/BibTeX (`.bib`) and Hayagriva YAML bibliographies,
+    built-in CSL styles (default `"chicago-author-date"`) or explicit `.csl` files, and configuring
+    `academic.citation_style` and `academic.placement` (`"book"` | `"chapter"`) in `wdconv.toml`.
+  - **Resolution, Disambiguation & Placement**: Formats `Normal`, `SuppressAuthor` (`[-@key]`),
+    and `AuthorOnly` citation clusters; automatically disambiguates same-author same-year entries;
+    emits `"citation-unknown"` diagnostics for missing keys; renders sorted bibliography chapters
+    (`"book"`) or per-chapter reference sections (`"chapter"`) across EPUB, HTML (`docsite` and
+    `single-html`), and Typst pipelines.
+  - **Integration Tests (`crates/wdconv/tests/v2_citations.rs`)**: 4 tests covering author-date and
+    suppressed-author citations across writers, disambiguation + unknown-key diagnostics,
+    per-chapter placement, and `-j1` vs `-jN` determinism.
+
+- **M20:** Cross-Chapter References (`23b0d58`, `b756407`, `5fd0ade`, `d85b18c`, `fb5e332`):
+  - **Index & Counter Engine (`crates/wdconv-academic/src/crossref.rs`)**: `CrossRefMap`,
+    `CrossRefEntry`, and `CrossRefMapBuilder` with independent monotonic global counters per prefix
+    (`fig:` → `Figure`, `tbl:` → `Table`, `eq:` → `Equation`, `lst:` → `Listing`).
+  - **Pre-Write Index Pass & Writer Resolution**: Inserted `build_academic_indices` between
+    planning and writing in `pipeline.rs` using `ChapterProvider::with_chapter`. Wired
+    `crossref: Option<Arc<CrossRefMap>>` into `EpubOptions`, `HtmlOptions`, `TypstOptions`,
+    `DocxOptions`, and `LatexOptions`, resolving internal cross-chapter links and emitting
+    `"cross-ref-unresolved"` warnings with `??` fallback when unresolved in XHTML/EPUB/HTML.
+  - **Integration Tests (`crates/wdconv/tests/v2_crossref.rs`)**: 3 tests verifying cross-chapter
+    label resolution, independent per-kind counter progression, unresolved diagnostics, and determinism.
+
+- **M17:** Reverse-EPUB 2/3 Reader (`08937f1`, `ba4c0c9`, `2672354`, `1901a95`):
+  - **Container, OPF & Navigation Parsing (`crates/wdconv-readers/src/epub.rs`)**: Parses
+    `META-INF/container.xml`, OPF `<metadata>`/`<manifest>`/`<spine>`, and EPUB 3 `nav.xhtml`
+    hierarchies with automatic fallback to EPUB 2 `toc.ncx`. Skips fixed-layout / pre-paginated
+    items with an `"epub-fixed-layout-skipped"` diagnostic.
+  - **Spine Streaming & Archive Safety (`crates/wdconv-readers/src/archive.rs`)**: Streams spine
+    XHTML through `read_html_with_resolver`, registers manifest assets into `AssetStore`, and
+    enforces R-5/R-6 archive guards (`MAX_COMPRESSION_RATIO = 100` above 1 MiB, entry count limits,
+    bounded entry reads, path-traversal/drive-prefix rejection, and symlink skipping).
+  - **Multi-Chapter Planning & Tests (`crates/wdconv/tests/v2_epub.rs`)**: Updated
+    `plan_chapters()` to unpack `.epub` OPF spines into `Vec<ChapterEntry>` for EPUB-to-any
+    conversion; added 3 tests covering EPUB→IR→EPUB round-trips, EPUB 2 NCX ingestion, fixed-layout
+    skipping, and zip-bomb rejection.
+
+- **M15:** Streaming DOCX Reader (`7018034`, `a48f152`, `b4400b0`, `8037dfa`, `dcf65e5`, `ee6c4b9`, `c5a44b8`, `418c2ef`, `8365d49`):
+  - **Archive Security & Package Parsing (`crates/wdconv-readers/src/docx.rs`)**: Enforces R-5
+    uncompressed byte caps (`max_entry_bytes * 4`, ratio limit 100 above 1 MiB) and R-6 safe path
+    validation (`is_safe_archive_path`, symlink skip). Parses `word/styles.xml`, `word/numbering.xml`,
+    and `word/footnotes.xml`, normalizing media targets in `word/_rels/document.xml.rels`.
+  - **Body Streaming, Tables, Tracked Changes & OMML**: Iterative `quick-xml` parser on
+    `word/document.xml` with nesting depth pre-scan, adjacent identical-run merging, `<w:tbl>` with
+    `<w:gridSpan>`, configurable tracked-change handling (`input.docx_tracked_changes = accept |
+    reject | ignore`), and `<m:oMath>` / `<m:oMathPara>` ingestion into `Atom::Math`.
+  - **Binary Pipeline Dispatch & Tests**: Added `"docx"` to `SOURCE_EXTS` and binary dispatch in
+    `FsProvider` bypassing text encoding detection (`decode()`/`chardetng`). Added round-trip and
+    hostile-archive pipeline tests in `crates/wdconv/tests/v2_docx.rs` plus `fuzz/fuzz_targets/docx_reader.rs`.
+
+- **M14:** LaTeX Writer (`69229b0`, `a2638bd`, `5b742cf`, `500887c`, `fc97e88`):
+  - **Escaping & Preamble (`crates/wdconv-writers/src/latex.rs`)**: `latex_escape` escapes all 15
+    LaTeX special characters (`\`, `{`, `}`, `$`, `&`, `#`, `^`, `_`, `%`, `~`, `<`, `>`, `|`, `"`,
+    `` ` ``) and breaks TeX `--`/`---` ligatures (`{}-`). Generates configurable preamble
+    (`output.latex.class`, default `"article"`) loading `inputenc`, `fontenc`, `booktabs`, `amsmath`,
+    `graphicx`, `ulem`, and `hyperref`.
+  - **Document Mapping & Escapes**: Maps headings (`\section`.. or `\chapter` for book class),
+    `booktabs` tables (`\toprule`/`\midrule`/`\bottomrule`), verbatim code blocks (neutralizing
+    `\end{verbatim}` breakouts), multi-footnote counter synchronization (`\footnotemark{}` +
+    `\footnotetext{}`), verbatim `Atom::Math` passthrough, `\cite`/`\citealt`/`\citeauthor`,
+    `\label{...}` anchors, `\hyperref[target]{...}` internal links, and R-2 URL allow-listing.
+  - **Pipeline Integration & Tests (`crates/wdconv/tests/v2_latex.rs`)**: Registered `LatexWriter`
+    in `WriterRegistry` and `Format::Latex` (`--to latex|tex`, `.tex` extension); verified with 4
+    integration tests including an optional `lualatex` compiler oracle gate.
+
+- **M13:** ECMA-376 DOCX Writer (`04714d7`, `e3ea0e4`, `9f83d7e`, `d4caf49`, `e63f6b1`, `9e4b1a7`, `b58c7cd`):
+  - **Package & Typography (`crates/wdconv-writers/src/docx.rs`)**: Streams valid OOXML `.docx`
+    ZIP archives (`[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`,
+    `word/styles.xml`, `word/numbering.xml`, `word/footnotes.xml`, `word/media/`) via
+    `zip::ZipWriter` (`Deflated`) directly to `&mut dyn WriteSeek`.
+  - **Rich Content & Academic Features**: Emits `Heading1`–`Heading6`, inline runs (`<w:b/>`,
+    `<w:i/>`, underline, strike, sub/superscript, `CodeChar`), code blocks, `<w:tbl>` with
+    `<w:gridSpan>` and `<w:jc>` column alignments, footnotes, OMML math (`<m:oMath>` /
+    `<m:oMathPara>` via `wdconv_academic::math::latex_to_omml`), embedded media relationships, and
+    R-2 unsafe URL neutralization.
+  - **Pipeline Integration, Tests & Fuzzing**: Registered `DocxWriter` in `WriterRegistry` and
+    `Format::Docx` (`--to docx`, `.docx` extension) with `output.docx.toc` config; verified with 12
+    writer integration tests in `crates/wdconv/tests/v2_docx.rs` and `fuzz/fuzz_targets/docx_writer.rs`.
+
+- **M16:** Deterministic Syntax Highlighting (`3c3a4db`, `1b01283`, `015f035`, `6b98191`):
+  - **Syntect Engine (`crates/wdconv-writers/src/highlight.rs`)**: Added `syntect 5.2`
+    highlighting (`highlight_code` / `highlight_css`) emitting classed `syn-*` HTML `<span>`
+    elements and deterministic theme CSS (default `"InspiredGitHub"`), configurable via
+    `output.highlight` and `output.highlight_theme`.
+  - **64 KB Block Size Cap & Integration**: Enforces `MAX_HIGHLIGHT_BYTES` (64 KB), falling back
+    to escaped unhighlighted `<code>` with a `"highlight-too-large"` diagnostic in `xhtml.rs`;
+    appends theme CSS in `epub.rs`. Verified in `crates/wdconv/tests/v2_epub.rs` (>10 languages,
+    size-cap diagnostic, config disable, and cross-run determinism).
+
+### Changed (Horizon 2)
+
+- **CLI `INPUT_DIR`**: Changed from required `PathBuf` to `Option<PathBuf>` in `crates/wdconv-cli/src/cli.rs`
+  so `doctor`, `filter test`, and `build` operate cleanly without a positional directory argument.
+
+### Fixed (Horizon 2)
+
+- **DOCX Reader (`418c2ef`)**: Normalized relationship media target paths before lookup in `word/_rels/document.xml.rels`.
+- **DOCX Writer (`b58c7cd`)**: Applied `Tag::Table` column alignments to Word `<w:jc>` paragraph properties.
+- **LaTeX Writer (`fc97e88`)**: Synchronized `\addtocounter{footnote}` / `\stepcounter{footnote}` for multi-footnote chapters.
+- **CLI Auto-Routing (`2b488c9`)**: Auto-routed `.docx`/`.tex`/`.html`/`.md` output paths and `.docx` input paths to the v2 pipeline without requiring `--v2`.
+
+### Added (Horizon 1 — M02–M12)
 
 - **M12:** Academic Engine Math Hub (`MathTree` & MathML / Typst / OMML Emitters):
   - **Academic Crate Architecture (`crates/wdconv-academic`)**: Created new workspace member dedicated to academic engine
@@ -258,7 +450,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now carries `forbid(unsafe_code)` workspace-lint with `wdconv-testkit` exempted to `deny`.
   Rust 2024 edition keyword `gen` renamed to `gen_events` in `roundtrip.rs`.
 
-### Changed
+### Changed (Horizon 1 — M01)
 
 - **M01:** `convert_dir` now uses a streaming pipeline (`convert_dir_streaming`) that writes each
   chapter and asset directly into the ZIP archive without accumulating all chapter XHTML strings
@@ -319,5 +511,6 @@ Initial stable release of `wdconv` and `wdconv-cli`.
 - **`#![forbid(unsafe_code)]`** and **`#![warn(missing_docs)]`** across the library crate.
 - **MSRV**: Rust 1.85.0.
 
-[Unreleased]: https://github.com/wdwaleed/wdconv/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wdwaleed/wdconv/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/wdwaleed/wdconv/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/wdwaleed/wdconv/releases/tag/v0.1.0
