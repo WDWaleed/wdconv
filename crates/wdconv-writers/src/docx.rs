@@ -388,6 +388,8 @@ struct DocxChapterRenderer<'a> {
     pending_task_prefix: Option<&'static str>,
     in_table_head: bool,
     in_table_cell: bool,
+    table_aligns: Vec<Align>,
+    table_col: usize,
     cell_had_para: bool,
     cell_align: Align,
     cell_header: bool,
@@ -562,8 +564,10 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.pending_task_prefix =
                     checked.map(|c| if c { "\u{2611} " } else { "\u{2610} " });
             }
-            Tag::Table { .. } => {
+            Tag::Table { aligns, .. } => {
                 self.close_para();
+                self.table_aligns = aligns.to_vec();
+                self.table_col = 0;
                 self.push_xml(
                     "<w:tbl><w:tblPr><w:tblBorders>\
                      <w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
@@ -579,6 +583,7 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.in_table_head = true;
             }
             Tag::TableRow => {
+                self.table_col = 0;
                 self.push_xml("<w:tr>");
                 if self.in_table_head {
                     self.push_xml("<w:trPr><w:tblHeader/></w:trPr>");
@@ -590,9 +595,18 @@ impl<'a> DocxChapterRenderer<'a> {
                 rowspan,
                 header,
             } => {
+                let effective_align = if align != Align::Default {
+                    align
+                } else {
+                    self.table_aligns
+                        .get(self.table_col)
+                        .copied()
+                        .unwrap_or(Align::Default)
+                };
+                self.table_col += colspan.max(1) as usize;
                 self.in_table_cell = true;
                 self.cell_had_para = false;
-                self.cell_align = align;
+                self.cell_align = effective_align;
                 self.cell_header = header;
                 if header {
                     self.style.bold += 1;
@@ -1061,6 +1075,8 @@ pub fn write_docx(
                 pending_task_prefix: None,
                 in_table_head: false,
                 in_table_cell: false,
+                table_aligns: Vec::new(),
+                table_col: 0,
                 cell_had_para: false,
                 cell_align: Align::Default,
                 cell_header: false,
