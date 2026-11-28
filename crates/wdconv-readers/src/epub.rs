@@ -53,6 +53,258 @@ pub struct OpfPackage {
     pub nav_href: Option<String>,
 }
 
+/// A hierarchical TOC navigation entry parsed from `nav.xhtml` or `toc.ncx`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavEntry {
+    pub title: String,
+    pub href: String,
+    pub children: Vec<NavEntry>,
+}
+
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
+}
+
+fn resolve_nav_href(base_dir: &str, raw_href: &str) -> String {
+    let trimmed = raw_href.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let (path_part, frag) = match trimmed.split_once('#') {
+        Some((p, f)) => (p, Some(f)),
+        None => (trimmed, None),
+    };
+    let decoded = percent_decode(path_part);
+    let norm = normalize_archive_rel_path(base_dir, &decoded).unwrap_or_default();
+    match frag {
+        Some(f) if !f.is_empty() => format!("{norm}#{f}"),
+        _ => norm,
+    }
+}
+
+/// Parse an EPUB 3 `nav.xhtml` document into a hierarchical TOC tree.
+/// Prefers `<nav epub:type="toc">`, falling back to the first `<nav>` with an `<ol>`.
+pub fn parse_nav_xhtml(xml: &[u8], nav_path: &str) -> Vec<NavEntry> {
+    let nav_dir = dir_of(nav_path);
+    let mut reader = XmlReader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+
+    let mut toc_entries: Option<Vec<NavEntry>> = None;
+    let mut first_entries: Option<Vec<NavEntry>> = None;
+
+    let mut in_nav = false;
+    let mut nav_is_toc = false;
+    let mut nav_depth: usize = 0;
+    let mut li_stack: Vec<NavEntry> = Vec::new();
+    let mut in_a = false;
+    let mut a_href = String::new();
+    let mut a_text = String::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                if !in_nav {
+                    if local == "nav" {
+                        in_nav = true;
+                        nav_depth = 1;
+                        nav_is_toc = attr_val(&e, "type")
+                            .is_some_and(|t| t.split_whitespace().any(|w| w == "toc"));
+                        li_stack.clear();
+                    }
+                    continue;
+                }
+                nav_depth += 1;
+                match local.as_str() {
+                    "li" => li_stack.push(NavEntry {
+                        title: String::new(),
+                        href: String::new(),
+                        children: Vec::new(),
+                    }),
+                    "a" if !li_stack.is_empty() => {
+                        in_a = true;
+                        a_href = attr_val(&e, "href").unwrap_or_default();
+                        a_text.clear();
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_a => {
+                if let Ok(u) = t.unescape() {
+                    a_text.push_str(&u);
+                }
+            }
+            Ok(XmlEvent::End(e)) if in_nav => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "a" if in_a => {
+                        in_a = false;
+                        if let Some(top) = li_stack.last_mut() {
+                            if top.href.is_empty() {
+                                top.title = a_text.split_whitespace().collect::<Vec<_>>().join(" ");
+                                top.href = resolve_nav_href(nav_dir, &a_href);
+                            }
+                        }
+                    }
+                    "li" => {
+                        if let Some(done) = li_stack.pop() {
+                            if let Some(parent) = li_stack.last_mut() {
+                                parent.children.push(done);
+                            } else if !done.title.is_empty() || !done.children.is_empty() {
+                                if nav_is_toc {
+                                    toc_entries.get_or_insert_with(Vec::new).push(done);
+                                } else if first_entries.is_none() || !toc_entries.is_some() {
+                                    first_entries.get_or_insert_with(Vec::new).push(done);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                nav_depth -= 1;
+                if nav_depth == 0 {
+                    in_nav = false;
+                    if nav_is_toc && toc_entries.as_ref().is_some_and(|v| !v.is_empty()) {
+                        break;
+                    }
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+
+    toc_entries
+        .filter(|v| !v.is_empty())
+        .or(first_entries)
+        .unwrap_or_default()
+}
+
+/// Parse an EPUB 2 `toc.ncx` document into a hierarchical TOC tree.
+pub fn parse_toc_ncx(xml: &[u8], ncx_path: &str) -> Vec<NavEntry> {
+    let ncx_dir = dir_of(ncx_path);
+    let mut reader = XmlReader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+
+    let mut roots: Vec<NavEntry> = Vec::new();
+    let mut stack: Vec<NavEntry> = Vec::new();
+    let mut in_nav_map = false;
+    let mut in_nav_label = false;
+    let mut in_text = false;
+    let mut label_buf = String::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "navMap" => in_nav_map = true,
+                    "navPoint" if in_nav_map => stack.push(NavEntry {
+                        title: String::new(),
+                        href: String::new(),
+                        children: Vec::new(),
+                    }),
+                    "navLabel" if !stack.is_empty() => in_nav_label = true,
+                    "text" if in_nav_label => {
+                        in_text = true;
+                        label_buf.clear();
+                    }
+                    "content" if !stack.is_empty() => {
+                        if let Some(src) = attr_val(&e, "src") {
+                            if let Some(top) = stack.last_mut() {
+                                top.href = resolve_nav_href(ncx_dir, &src);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if !stack.is_empty() => {
+                if e.local_name().as_ref() == b"content" {
+                    if let Some(src) = attr_val(&e, "src") {
+                        if let Some(top) = stack.last_mut() {
+                            top.href = resolve_nav_href(ncx_dir, &src);
+                        }
+                    }
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_text => {
+                if let Ok(u) = t.unescape() {
+                    label_buf.push_str(&u);
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "navMap" => in_nav_map = false,
+                    "text" if in_text => {
+                        in_text = false;
+                        if let Some(top) = stack.last_mut() {
+                            top.title = label_buf.split_whitespace().collect::<Vec<_>>().join(" ");
+                        }
+                    }
+                    "navLabel" => in_nav_label = false,
+                    "navPoint" if in_nav_map => {
+                        if let Some(done) = stack.pop() {
+                            if let Some(parent) = stack.last_mut() {
+                                parent.children.push(done);
+                            } else {
+                                roots.push(done);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    roots
+}
+
+/// Returns `true` if a spine item is fixed-layout pre-paginated.
+pub fn is_fixed_layout_item(pkg: &OpfPackage, item: &SpineItem) -> bool {
+    if item
+        .properties
+        .iter()
+        .any(|p| p == "rendition:layout-pre-paginated")
+    {
+        return true;
+    }
+    pkg.meta.rendition_layout.as_deref() == Some("pre-paginated")
+        && !item
+            .properties
+            .iter()
+            .any(|p| p == "rendition:layout-reflowable")
+}
+
+/// Filter linear spine items into manifest entries, skipping fixed-layout items with a diagnostic.
+pub fn resolve_spine_items<'a>(
+    pkg: &'a OpfPackage,
+    report: &Report,
+    source: &str,
+) -> Vec<&'a ManifestItem> {
+    let mut out = Vec::new();
+    for s in &pkg.spine {
+        if !s.linear {
+            continue;
+        }
+        if is_fixed_layout_item(pkg, s) {
+            report.warn(
+                "epub-fixed-layout-skipped",
+                source,
+                format!("fixed-layout pre-paginated spine item `{}` skipped", s.idref),
+            );
+            continue;
+        }
+        if let Some(item) = pkg.manifest.get(&s.idref) {
+            out.push(item);
+        }
+    }
+    out
+}
+
 fn attr_val(e: &quick_xml::events::BytesStart<'_>, local_name: &str) -> Option<String> {
     for a in e.attributes().flatten() {
         let key = a.key.local_name();
@@ -440,5 +692,81 @@ mod tests {
         let err = inspect_epub_package(&epub, &Limits::default(), &Report::new(), "bad.epub")
             .expect_err("expected error");
         assert!(err.to_string().contains("missing META-INF/container.xml"));
+    }
+
+    #[test]
+    fn parses_epub3_nav_xhtml_nested() {
+        let nav = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+          <body>
+            <nav epub:type="toc" id="toc">
+              <ol>
+                <li><a href="text/ch01.xhtml">Chapter One</a>
+                  <ol>
+                    <li><a href="text/ch01.xhtml#sec1">Section 1.1</a></li>
+                  </ol>
+                </li>
+                <li><a href="text/ch02.xhtml">Chapter Two</a></li>
+              </ol>
+            </nav>
+          </body>
+        </html>"#;
+
+        let toc = parse_nav_xhtml(nav, "OEBPS/nav.xhtml");
+        assert_eq!(toc.len(), 2);
+        assert_eq!(toc[0].title, "Chapter One");
+        assert_eq!(toc[0].href, "OEBPS/text/ch01.xhtml");
+        assert_eq!(toc[0].children.len(), 1);
+        assert_eq!(toc[0].children[0].title, "Section 1.1");
+        assert_eq!(toc[0].children[0].href, "OEBPS/text/ch01.xhtml#sec1");
+        assert_eq!(toc[1].href, "OEBPS/text/ch02.xhtml");
+    }
+
+    #[test]
+    fn parses_epub2_toc_ncx_fallback() {
+        let ncx = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+          <navMap>
+            <navPoint id="np-1" playOrder="1">
+              <navLabel><text>Part I</text></navLabel>
+              <content src="ch01.html"/>
+              <navPoint id="np-2" playOrder="2">
+                <navLabel><text>Sub</text></navLabel>
+                <content src="ch01.html#s1"/>
+              </navPoint>
+            </navPoint>
+          </navMap>
+        </ncx>"#;
+
+        let toc = parse_toc_ncx(ncx, "OEBPS/toc.ncx");
+        assert_eq!(toc.len(), 1);
+        assert_eq!(toc[0].title, "Part I");
+        assert_eq!(toc[0].href, "OEBPS/ch01.html");
+        assert_eq!(toc[0].children[0].title, "Sub");
+        assert_eq!(toc[0].children[0].href, "OEBPS/ch01.html#s1");
+    }
+
+    #[test]
+    fn skips_fixed_layout_spine_items_with_diagnostic() {
+        let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata><meta property="rendition:layout">reflowable</meta></metadata>
+          <manifest>
+            <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+            <item id="fxl" href="cover_fxl.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine>
+            <itemref idref="fxl" properties="rendition:layout-pre-paginated"/>
+            <itemref idref="c1"/>
+          </spine>
+        </package>"#;
+
+        let pkg = parse_opf_xml(opf, "OEBPS/content.opf", "fxl.epub").unwrap();
+        let report = Report::new();
+        let items = resolve_spine_items(&pkg, &report, "fxl.epub");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "c1");
+        let diags = report.into_diagnostics();
+        assert!(diags.iter().any(|d| d.code == "epub-fixed-layout-skipped"));
     }
 }
