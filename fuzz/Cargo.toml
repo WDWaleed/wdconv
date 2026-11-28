@@ -1,0 +1,22 @@
+[package]
+name = "wdconv-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+wdconv-writers = { path = "../crates/wdconv-writers" }
+wdconv-readers = { path = "../crates/wdconv-readers" }
+wdconv-core = { path = "../crates/wdconv-core" }
+wdconv-assets = { path = "../crates/wdconv-assets" }
+wdconv-ir = { path = "../crates/wdconv-ir" }
+
+[[bin]]
+name = "docx_writer"
+path = "fuzz_targets/docx_writer.rs"
+test = false
+doc = false
