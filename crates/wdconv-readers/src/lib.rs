@@ -8,12 +8,14 @@
 mod attr;
 mod citations;
 mod common;
+mod docx;
 mod html;
 mod markdown;
 mod registry;
 mod sub_super;
 
 pub use common::ReadCtx;
+pub use docx::read_docx;
 pub use html::read_html;
 pub use markdown::{read_markdown, split_front_matter};
 pub use registry::{HtmlReader, MarkdownReader, Reader, ReaderRegistry};
