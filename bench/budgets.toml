@@ -90,3 +90,68 @@ delay_injection        = true
 all_tests_passed   = true
 pdf_deterministic  = true
 max_peak_mib       = 64
+
+[workload.h2_m22]
+description = "Horizon 2 (M22) 1k and 2k chapter corpus validation across workload classes (filters on/off)"
+recorded_at = "2026-11-29"
+# Linear RSS envelope model per class: peak_rss_mb <= base_mb + slope_mb_per_corpus_mb * corpus_mb
+
+[workload.h2_m22.epub_plain]
+description = "Text-focused EPUB compilation (1,000 and 2,000 chapters, 1,000 words/chapter)"
+corpus_1k_mb = 6.24
+corpus_2k_mb = 12.49
+rss_1k_filters_off_mb = 8.62
+rss_1k_filters_on_mb  = 9.22
+rss_2k_filters_off_mb = 10.22
+rss_2k_filters_on_mb  = 11.11
+time_1k_filters_off_ms = 16636.52
+time_1k_filters_on_ms  = 1730.57
+time_2k_filters_off_ms = 21124.76
+time_2k_filters_on_ms  = 2621.82
+# Fitted equations:
+#   filters_off: 7.02 + 0.256 * MB
+#   filters_on:  7.34 + 0.302 * MB
+budget_base_mb = 8.0
+budget_slope_mb_per_corpus_mb = 0.35
+max_rss_1k_mb = 12.0
+max_rss_2k_mb = 15.0
+
+[workload.h2_m22.epub_assets]
+description = "EPUB compilation with 50/100 embedded PNGs (1,000 and 2,000 chapters)"
+corpus_1k_mb = 6.78
+corpus_2k_mb = 13.57
+rss_1k_filters_off_mb = 8.73
+rss_1k_filters_on_mb  = 9.46
+rss_2k_filters_off_mb = 10.37
+rss_2k_filters_on_mb  = 11.13
+time_1k_filters_off_ms = 18005.79
+time_1k_filters_on_ms  = 2204.61
+time_2k_filters_off_ms = 36631.89
+time_2k_filters_on_ms  = 4836.85
+# Fitted equations:
+#   filters_off: 7.09 + 0.242 * MB
+#   filters_on:  7.79 + 0.246 * MB
+budget_base_mb = 8.5
+budget_slope_mb_per_corpus_mb = 0.30
+max_rss_1k_mb = 12.0
+max_rss_2k_mb = 15.0
+
+[workload.h2_m22.docx]
+description = "Monolithic DOCX compilation (--to docx, 1,000 and 2,000 chapters)"
+corpus_1k_mb = 6.24
+corpus_2k_mb = 12.49
+rss_1k_filters_off_mb = 27.00
+rss_1k_filters_on_mb  = 28.00
+rss_2k_filters_off_mb = 48.00
+rss_2k_filters_on_mb  = 48.80
+time_1k_filters_off_ms = 688.70
+time_1k_filters_on_ms  = 1327.82
+time_2k_filters_off_ms = 1360.47
+time_2k_filters_on_ms  = 2682.99
+# Fitted equations (single word/document.xml DOM/buffer scales linearly with corpus size):
+#   filters_off: 6.03 + 3.360 * MB
+#   filters_on:  7.23 + 3.328 * MB
+budget_base_mb = 8.0
+budget_slope_mb_per_corpus_mb = 3.60
+max_rss_1k_mb = 35.0
+max_rss_2k_mb = 60.0
