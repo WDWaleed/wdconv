@@ -8,6 +8,7 @@
 //! * escapes every text, attribute and URL it emits, and treats raw content as hostile (S-14),
 //! * is deterministic: same input + options => byte-identical output (S-13).
 
+mod docx;
 mod epub;
 pub mod highlight;
 pub mod html;
@@ -19,6 +20,7 @@ mod xhtml;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 
+pub use docx::{write_docx, DocxOptions};
 pub use epub::{write_epub, EpubOptions};
 pub use highlight::{highlight_code, highlight_css, DEFAULT_HIGHLIGHT_THEME, MAX_HIGHLIGHT_BYTES};
 pub use html::{write_docsite, write_single_html, HtmlOptions};
