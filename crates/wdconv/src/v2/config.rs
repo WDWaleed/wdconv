@@ -84,6 +84,13 @@ pub struct OutputConfig {
     pub pdf: PdfConfig,
     pub html: HtmlConfig,
     pub docx: Option<DocxConfig>,
+    pub latex: Option<LatexConfig>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LatexConfig {
+    pub class: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -376,6 +383,14 @@ fn merge_output(child: OutputConfig, base: OutputConfig, cfg_dir: &Path, base_di
         docx: match (child.docx, base.docx) {
             (Some(c), Some(b)) => Some(DocxConfig {
                 toc: c.toc.or(b.toc),
+            }),
+            (Some(c), None) => Some(c),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        },
+        latex: match (child.latex, base.latex) {
+            (Some(c), Some(b)) => Some(LatexConfig {
+                class: c.class.or(b.class),
             }),
             (Some(c), None) => Some(c),
             (None, Some(b)) => Some(b),
