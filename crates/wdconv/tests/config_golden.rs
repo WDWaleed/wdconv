@@ -118,7 +118,7 @@ fn config_unknown_key_rejections() {
     assert!(toml::from_str::<Config>("[input]\nextra_field = 42\n").is_err());
     assert!(toml::from_str::<Config>("[output.epub]\nunknown_epub_key = 1\n").is_err());
     assert!(toml::from_str::<Config>("[output.pdf]\npaper_size = \"A4\"\n").is_err());
-    assert!(toml::from_str::<Config>("[academic]\ncitation_style = \"apa\"\n").is_err());
+    assert!(toml::from_str::<Config>("[academic]\nunknown_academic_key = \"apa\"\n").is_err());
     assert!(
         toml::from_str::<Config>("[[filters]]\ntype = \"lua\"\npath = \"f.lua\"\nextra = 1\n")
             .is_err()
