@@ -135,11 +135,26 @@ struct LatexRenderer<'a> {
     cite_mode: CitationMode,
     img_alt: Option<String>,
     img_url: String,
+    /// `(label, chapter_relative_counter)` for each `\footnotemark{}` emitted in this chapter.
+    footnote_marks: Vec<(String, usize)>,
+    footnote_marks_emitted: usize,
+    footnote_counter_rel: usize,
 }
 
 impl LatexRenderer<'_> {
     fn w(&mut self, s: &str) {
         self.out.push_str(s);
+    }
+
+    /// Adjust LaTeX's `footnote` counter so its chapter-relative value equals `target_rel`.
+    fn adjust_footnote_counter(&mut self, target_rel: usize) {
+        let delta = (target_rel as isize) - (self.footnote_counter_rel as isize);
+        if delta == 1 {
+            self.w("\\stepcounter{footnote}\n");
+        } else if delta != 0 {
+            self.w(&format!("\\addtocounter{{footnote}}{{{delta}}}\n"));
+        }
+        self.footnote_counter_rel = target_rel;
     }
 
     fn open(&mut self, kind: TagKind, open: &str, close: &'static str) {
@@ -282,7 +297,14 @@ impl LatexRenderer<'_> {
                 }
                 self.open(kind, "", "");
             }
-            Tag::FootnoteDefinition { .. } => {
+            Tag::FootnoteDefinition { label } => {
+                let target_rel = self
+                    .footnote_marks
+                    .iter()
+                    .find(|(l, _)| l == label)
+                    .map(|(_, rel)| *rel)
+                    .unwrap_or(self.footnote_marks_emitted);
+                self.adjust_footnote_counter(target_rel);
                 self.in_footnote = true;
                 self.open(kind, "\\footnotetext{", "}\n");
             }
@@ -451,7 +473,13 @@ impl LatexRenderer<'_> {
                     }
                 }
             }
-            Atom::FootnoteReference(_) => self.w("\\footnotemark{}"),
+            Atom::FootnoteReference(label) => {
+                self.footnote_marks_emitted += 1;
+                self.footnote_counter_rel += 1;
+                self.footnote_marks
+                    .push((label.to_string(), self.footnote_counter_rel));
+                self.w("\\footnotemark{}");
+            }
             Atom::Citation(c) => {
                 let key: String = c
                     .key
@@ -524,6 +552,9 @@ pub fn write_latex(
                 cite_mode: CitationMode::Normal,
                 img_alt: None,
                 img_url: String::new(),
+                footnote_marks: Vec::new(),
+                footnote_marks_emitted: 0,
+                footnote_counter_rel: 0,
             };
             for ev in out.events {
                 match ev.map_err(|e| Error::Read {
@@ -541,6 +572,7 @@ pub fn write_latex(
                     message: "event stream ended with unclosed elements".into(),
                 });
             }
+            r.adjust_footnote_counter(r.footnote_marks_emitted);
             Ok(())
         })?;
     }
@@ -701,5 +733,84 @@ mod tests {
         assert!(tex.contains("\\midrule"));
         assert!(tex.contains("\\bottomrule"));
         assert!(tex.contains("\\end{verbatim }"));
+    }
+
+    #[test]
+    fn multi_footnotes_adjust_counter_for_each_footnotetext() {
+        use std::io::Cursor;
+        use wdconv_ir::{ChapterMeta, ReadOutput};
+
+        struct MultiFootnoteProvider;
+        impl ChapterProvider for MultiFootnoteProvider {
+            fn with_chapter(
+                &self,
+                _entry: &ChapterEntry,
+                f: &mut dyn FnMut(ReadOutput<'_>) -> Result<()>,
+            ) -> Result<()> {
+                let events = [
+                    Ok(Event::Start(Tag::Paragraph)),
+                    Ok(Event::Atom(Atom::Text("One"))),
+                    Ok(Event::Atom(Atom::FootnoteReference("a"))),
+                    Ok(Event::Atom(Atom::Text(" Two"))),
+                    Ok(Event::Atom(Atom::FootnoteReference("b"))),
+                    Ok(Event::Atom(Atom::Text(" Three"))),
+                    Ok(Event::Atom(Atom::FootnoteReference("c"))),
+                    Ok(Event::End(TagKind::Paragraph)),
+                    Ok(Event::Start(Tag::FootnoteDefinition { label: "a" })),
+                    Ok(Event::Start(Tag::Paragraph)),
+                    Ok(Event::Atom(Atom::Text("First note"))),
+                    Ok(Event::End(TagKind::Paragraph)),
+                    Ok(Event::End(TagKind::FootnoteDefinition)),
+                    Ok(Event::Start(Tag::FootnoteDefinition { label: "b" })),
+                    Ok(Event::Start(Tag::Paragraph)),
+                    Ok(Event::Atom(Atom::Text("Second note"))),
+                    Ok(Event::End(TagKind::Paragraph)),
+                    Ok(Event::End(TagKind::FootnoteDefinition)),
+                    Ok(Event::Start(Tag::FootnoteDefinition { label: "c" })),
+                    Ok(Event::Start(Tag::Paragraph)),
+                    Ok(Event::Atom(Atom::Text("Third note"))),
+                    Ok(Event::End(TagKind::Paragraph)),
+                    Ok(Event::End(TagKind::FootnoteDefinition)),
+                ];
+                f(ReadOutput {
+                    meta: ChapterMeta::default(),
+                    events: Box::new(events.into_iter()),
+                })
+            }
+        }
+
+        let plan = BookPlan {
+            meta: Metadata::default(),
+            chapters: vec![ChapterEntry {
+                source: PathBuf::from("ch1.md"),
+                dirs: vec![],
+                stem: "ch1".into(),
+                index: 0,
+                byte_range: None,
+            }],
+        };
+        let mut buf = Cursor::new(Vec::new());
+        write_latex(
+            &MultiFootnoteProvider,
+            &plan,
+            &AssetStore::new(),
+            &LatexOptions::default(),
+            &Report::new(),
+            &mut buf,
+        )
+        .unwrap();
+        let tex = String::from_utf8(buf.into_inner()).unwrap();
+        assert!(
+            tex.contains("\\addtocounter{footnote}{-2}\n\\footnotetext{First note}"),
+            "expected -2 counter adjustment before first footnotetext, got:\n{tex}"
+        );
+        assert!(
+            tex.contains("\\stepcounter{footnote}\n\\footnotetext{Second note}"),
+            "expected stepcounter before second footnotetext, got:\n{tex}"
+        );
+        assert!(
+            tex.contains("\\stepcounter{footnote}\n\\footnotetext{Third note}"),
+            "expected stepcounter before third footnotetext, got:\n{tex}"
+        );
     }
 }
