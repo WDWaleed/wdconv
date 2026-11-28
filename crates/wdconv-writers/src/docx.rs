@@ -6,7 +6,7 @@ use std::io::Write;
 use wdconv_assets::AssetStore;
 use wdconv_core::text::{humanize, url_has_scheme, url_is_safe, xml_attr, xml_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
-use wdconv_ir::{Atom, Event, QuoteKind, Tag, TagKind};
+use wdconv_ir::{Align, Atom, Event, QuoteKind, Tag, TagKind};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -207,6 +207,63 @@ fn build_styles_xml() -> String {
     out
 }
 
+/// Render `word/numbering.xml` with bullet (numId=1), decimal (numId=2), and custom start overrides.
+fn build_numbering_xml(start_overrides: &[(u32, u32)]) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+         <w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\n",
+    );
+
+    // abstractNum 0: bullet list
+    out.push_str("<w:abstractNum w:abstractNumId=\"0\">\n");
+    let bullets = ["\u{2022}", "o", "\u{25AA}"];
+    for ilvl in 0..9 {
+        let indent = 720 * (ilvl + 1);
+        let glyph = bullets[ilvl % bullets.len()];
+        out.push_str(&format!(
+            "<w:lvl w:ilvl=\"{ilvl}\">\n\
+               <w:start w:val=\"1\"/>\n\
+               <w:numFmt w:val=\"bullet\"/>\n\
+               <w:lvlText w:val=\"{glyph}\"/>\n\
+               <w:lvlJc w:val=\"left\"/>\n\
+               <w:pPr><w:ind w:left=\"{indent}\" w:hanging=\"360\"/></w:pPr>\n\
+             </w:lvl>\n"
+        ));
+    }
+    out.push_str("</w:abstractNum>\n");
+
+    // abstractNum 1: decimal list
+    out.push_str("<w:abstractNum w:abstractNumId=\"1\">\n");
+    for ilvl in 0..9 {
+        let indent = 720 * (ilvl + 1);
+        let lvl_num = ilvl + 1;
+        out.push_str(&format!(
+            "<w:lvl w:ilvl=\"{ilvl}\">\n\
+               <w:start w:val=\"1\"/>\n\
+               <w:numFmt w:val=\"decimal\"/>\n\
+               <w:lvlText w:val=\"%{lvl_num}.\"/>\n\
+               <w:lvlJc w:val=\"left\"/>\n\
+               <w:pPr><w:ind w:left=\"{indent}\" w:hanging=\"360\"/></w:pPr>\n\
+             </w:lvl>\n"
+        ));
+    }
+    out.push_str("</w:abstractNum>\n");
+
+    out.push_str(
+        "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>\n\
+         <w:num w:numId=\"2\"><w:abstractNumId w:val=\"1\"/></w:num>\n",
+    );
+    for &(num_id, start) in start_overrides {
+        out.push_str(&format!(
+            "<w:num w:numId=\"{num_id}\"><w:abstractNumId w:val=\"1\"/>\
+             <w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride>\
+             </w:num>\n"
+        ));
+    }
+    out.push_str("</w:numbering>\n");
+    out
+}
+
 /// Inline formatting state tracked across nested IR inline tags.
 #[derive(Debug, Default, Clone, Copy)]
 struct InlineStyle {
@@ -275,6 +332,8 @@ struct DocxChapterRenderer<'a> {
     body: &'a mut String,
     rels: &'a mut Vec<DocRel>,
     next_rel_id: &'a mut usize,
+    numbering_overrides: &'a mut Vec<(u32, u32)>,
+    next_num_id: &'a mut u32,
     report: &'a Report,
     source: &'a str,
     raw: RawPolicy,
@@ -285,6 +344,14 @@ struct DocxChapterRenderer<'a> {
     quote_depth: usize,
     def_depth: usize,
     in_caption: bool,
+    list_stack: Vec<u32>,
+    pending_list_num: Option<(u32, usize)>,
+    pending_task_prefix: Option<&'static str>,
+    in_table_head: bool,
+    in_table_cell: bool,
+    cell_had_para: bool,
+    cell_align: Align,
+    cell_header: bool,
     open_hyperlinks: Vec<bool>,
     quote_kinds: Vec<QuoteKind>,
     img: Option<ImgAccum>,
@@ -296,17 +363,41 @@ impl<'a> DocxChapterRenderer<'a> {
         if self.in_para {
             self.close_para();
         }
+        if self.in_table_cell {
+            self.cell_had_para = true;
+        }
         self.body.push_str("<w:p>");
         let effective_style = p_style.or(if self.quote_depth > 0 {
             Some("Quote")
         } else {
             None
         });
-        if effective_style.is_some() || extra_ppr.is_some() || self.def_depth > 0 {
+        let list_pr = self.pending_list_num.take();
+        let jc = match self.cell_align {
+            Align::Left => Some("left"),
+            Align::Center => Some("center"),
+            Align::Right => Some("right"),
+            Align::Default => None,
+        };
+        if effective_style.is_some()
+            || extra_ppr.is_some()
+            || self.def_depth > 0
+            || list_pr.is_some()
+            || jc.is_some()
+        {
             self.body.push_str("<w:pPr>");
             if let Some(st) = effective_style {
                 self.body
                     .push_str(&format!("<w:pStyle w:val=\"{}\"/>", xml_attr(st)));
+            }
+            if let Some((num_id, ilvl)) = list_pr {
+                self.body.push_str(&format!(
+                    "<w:numPr><w:ilvl w:val=\"{ilvl}\"/><w:numId w:val=\"{num_id}\"/></w:numPr>"
+                ));
+            }
+            if let Some(align_val) = jc {
+                self.body
+                    .push_str(&format!("<w:jc w:val=\"{align_val}\"/>"));
             }
             if self.def_depth > 0 && effective_style.is_none() {
                 self.body.push_str("<w:ind w:left=\"720\"/>");
@@ -318,6 +409,9 @@ impl<'a> DocxChapterRenderer<'a> {
         }
         self.in_para = true;
         self.implicit_para = false;
+        if let Some(prefix) = self.pending_task_prefix.take() {
+            self.emit_run(prefix, false);
+        }
     }
 
     fn close_para(&mut self) {
@@ -382,6 +476,81 @@ impl<'a> DocxChapterRenderer<'a> {
             Tag::CodeBlock { .. } => {
                 self.in_code_block = true;
                 self.open_para(Some("CodeBlock"), None);
+            }
+            Tag::List { start } => {
+                self.close_para();
+                let num_id = match start {
+                    None => 1,
+                    Some(1) => 2,
+                    Some(n) => {
+                        let id = *self.next_num_id;
+                        *self.next_num_id += 1;
+                        self.numbering_overrides.push((id, n));
+                        id
+                    }
+                };
+                self.list_stack.push(num_id);
+            }
+            Tag::ListItem { checked } => {
+                self.close_para();
+                let ilvl = self.list_stack.len().saturating_sub(1).min(8);
+                let num_id = self.list_stack.last().copied().unwrap_or(1);
+                self.pending_list_num = Some((num_id, ilvl));
+                self.pending_task_prefix =
+                    checked.map(|c| if c { "\u{2611} " } else { "\u{2610} " });
+            }
+            Tag::Table { .. } => {
+                self.close_para();
+                self.body.push_str(
+                    "<w:tbl><w:tblPr><w:tblBorders>\
+                     <w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     <w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     <w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     <w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     <w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     <w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
+                     </w:tblBorders></w:tblPr>\n",
+                );
+            }
+            Tag::TableHead => {
+                self.in_table_head = true;
+            }
+            Tag::TableRow => {
+                self.body.push_str("<w:tr>");
+                if self.in_table_head {
+                    self.body.push_str("<w:trPr><w:tblHeader/></w:trPr>");
+                }
+            }
+            Tag::TableCell {
+                align,
+                colspan,
+                rowspan,
+                header,
+            } => {
+                self.in_table_cell = true;
+                self.cell_had_para = false;
+                self.cell_align = align;
+                self.cell_header = header;
+                if header {
+                    self.style.bold += 1;
+                }
+                self.body.push_str("<w:tc>");
+                if colspan > 1 || rowspan > 1 || header {
+                    self.body.push_str("<w:tcPr>");
+                    if colspan > 1 {
+                        self.body
+                            .push_str(&format!("<w:gridSpan w:val=\"{colspan}\"/>"));
+                    }
+                    if rowspan > 1 {
+                        self.body.push_str("<w:vMerge w:val=\"restart\"/>");
+                    }
+                    if header {
+                        self.body.push_str(
+                            "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EDEDED\"/>",
+                        );
+                    }
+                    self.body.push_str("</w:tcPr>");
+                }
             }
             Tag::DefinitionList => {
                 self.close_para();
@@ -499,6 +668,37 @@ impl<'a> DocxChapterRenderer<'a> {
             TagKind::CodeBlock => {
                 self.close_para();
                 self.in_code_block = false;
+            }
+            TagKind::List => {
+                self.close_para();
+                self.list_stack.pop();
+            }
+            TagKind::ListItem => {
+                self.close_para();
+                self.pending_list_num = None;
+                self.pending_task_prefix = None;
+            }
+            TagKind::Table => {
+                self.body.push_str("</w:tbl>\n");
+            }
+            TagKind::TableHead => {
+                self.in_table_head = false;
+            }
+            TagKind::TableRow => {
+                self.body.push_str("</w:tr>\n");
+            }
+            TagKind::TableCell => {
+                self.close_para();
+                if self.cell_header {
+                    self.style.bold = self.style.bold.saturating_sub(1);
+                }
+                if !self.cell_had_para {
+                    self.body.push_str("<w:p/>");
+                }
+                self.body.push_str("</w:tc>");
+                self.in_table_cell = false;
+                self.cell_align = Align::Default;
+                self.cell_header = false;
             }
             TagKind::DefinitionTerm => {
                 self.style.bold = self.style.bold.saturating_sub(1);
@@ -649,6 +849,8 @@ pub fn write_docx(
         },
     ];
     let mut next_rel_id: usize = 3;
+    let mut numbering_overrides: Vec<(u32, u32)> = Vec::new();
+    let mut next_num_id: u32 = 3;
 
     let mut doc_body = String::with_capacity(64 * 1024);
     if !plan.meta.title.trim().is_empty() {
@@ -669,6 +871,8 @@ pub fn write_docx(
                 body: &mut doc_body,
                 rels: &mut rels,
                 next_rel_id: &mut next_rel_id,
+                numbering_overrides: &mut numbering_overrides,
+                next_num_id: &mut next_num_id,
                 report,
                 source: &source,
                 raw: opts.raw,
@@ -679,6 +883,14 @@ pub fn write_docx(
                 quote_depth: 0,
                 def_depth: 0,
                 in_caption: false,
+                list_stack: Vec::new(),
+                pending_list_num: None,
+                pending_task_prefix: None,
+                in_table_head: false,
+                in_table_cell: false,
+                cell_had_para: false,
+                cell_align: Align::Default,
+                cell_header: false,
                 open_hyperlinks: Vec::new(),
                 quote_kinds: Vec::new(),
                 img: None,
@@ -721,11 +933,8 @@ pub fn write_docx(
 
     zip.start_file("word/numbering.xml", deflated())
         .map_err(wz)?;
-    zip.write_all(
-        b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-          <w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"/>\n",
-    )
-    .map_err(wio)?;
+    zip.write_all(build_numbering_xml(&numbering_overrides).as_bytes())
+        .map_err(wio)?;
 
     zip.start_file("word/_rels/document.xml.rels", deflated())
         .map_err(wz)?;
