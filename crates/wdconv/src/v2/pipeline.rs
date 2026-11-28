@@ -12,9 +12,11 @@ use wdconv_academic::crossref::{CrossRefMap, CrossRefMapBuilder};
 use wdconv_assets::AssetStore;
 use wdconv_core::text::{humanize, iso8601_utc};
 use wdconv_core::{
-    Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity,
+    ChapterEntry, Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result,
+    Severity,
 };
-use wdconv_ir::{Atom, Event, Tag};
+use wdconv_ir::{Atom, Event, ReadOutput, Tag};
+use wdconv_lua::{Filter as _, LuaFilter};
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
@@ -153,6 +155,169 @@ fn parse_raw(s: &str) -> Result<RawPolicy> {
         other => Err(Error::Config(format!(
             "unknown raw policy `{other}` (strip|escape|allow)"
         ))),
+    }
+}
+
+/// Wraps a [`ChapterProvider`] to apply configured Lua filters per chapter inside a chapter arena.
+struct FilteredProvider<'p, P: ChapterProvider> {
+    inner: &'p P,
+    filters: &'p [LuaFilter],
+    max_nesting: usize,
+}
+
+impl<P: ChapterProvider> ChapterProvider for FilteredProvider<'_, P> {
+    fn with_chapter(
+        &self,
+        entry: &ChapterEntry,
+        f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>,
+    ) -> Result<()> {
+        if self.filters.is_empty() {
+            return self.inner.with_chapter(entry, f);
+        }
+        let source = entry.source.display().to_string();
+        self.inner.with_chapter(entry, &mut |out| {
+            let filter_arena = bumpalo::Bump::new();
+            let cloned_events = out
+                .events
+                .map(|res| res.map(|ev| clone_event_into(&filter_arena, ev)));
+            let mut doc =
+                wdconv_ir::build(&filter_arena, cloned_events, self.max_nesting).map_err(|e| {
+                    Error::Read {
+                        source_name: source.clone(),
+                        message: format!("filter pre-build error: {e}"),
+                    }
+                })?;
+            for filter in self.filters {
+                filter.apply(&filter_arena, &mut doc).map_err(|e| {
+                    Error::Write(format!("lua filter `{}` failed: {e}", filter.name()))
+                })?;
+            }
+            let filtered_out = ReadOutput {
+                meta: out.meta,
+                events: Box::new(doc.events().map(Ok)),
+            };
+            f(filtered_out)
+        })
+    }
+}
+
+fn clone_attr_into<'b>(arena: &'b bumpalo::Bump, attr: wdconv_ir::Attr<'_>) -> wdconv_ir::Attr<'b> {
+    attr.map(|a| wdconv_ir::make_attr(arena, a.id, a.classes, a.kvs))
+        .flatten()
+}
+
+fn clone_event_into<'b>(arena: &'b bumpalo::Bump, ev: Event<'_>) -> Event<'b> {
+    match ev {
+        Event::End(k) => Event::End(k),
+        Event::Start(tag) => Event::Start(match tag {
+            Tag::Paragraph => Tag::Paragraph,
+            Tag::Plain => Tag::Plain,
+            Tag::Heading { level, attr } => Tag::Heading {
+                level,
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::BlockQuote => Tag::BlockQuote,
+            Tag::Callout(c) => Tag::Callout(c),
+            Tag::CodeBlock { lang, attr } => Tag::CodeBlock {
+                lang: arena.alloc_str(lang),
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::List { start } => Tag::List { start },
+            Tag::ListItem { checked } => Tag::ListItem { checked },
+            Tag::DefinitionList => Tag::DefinitionList,
+            Tag::DefinitionTerm => Tag::DefinitionTerm,
+            Tag::DefinitionDef => Tag::DefinitionDef,
+            Tag::LineBlock => Tag::LineBlock,
+            Tag::Line => Tag::Line,
+            Tag::Table { aligns, attr } => Tag::Table {
+                aligns: arena.alloc_slice_copy(aligns),
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::TableHead => Tag::TableHead,
+            Tag::TableBody => Tag::TableBody,
+            Tag::TableFoot => Tag::TableFoot,
+            Tag::TableRow => Tag::TableRow,
+            Tag::TableCell {
+                align,
+                colspan,
+                rowspan,
+                header,
+            } => Tag::TableCell {
+                align,
+                colspan,
+                rowspan,
+                header,
+            },
+            Tag::Caption => Tag::Caption,
+            Tag::Div { attr } => Tag::Div {
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::Figure { attr } => Tag::Figure {
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::FootnoteDefinition { label } => Tag::FootnoteDefinition {
+                label: arena.alloc_str(label),
+            },
+            Tag::Emphasis => Tag::Emphasis,
+            Tag::Strong => Tag::Strong,
+            Tag::Strikethrough => Tag::Strikethrough,
+            Tag::Superscript => Tag::Superscript,
+            Tag::Subscript => Tag::Subscript,
+            Tag::Underline => Tag::Underline,
+            Tag::SmallCaps => Tag::SmallCaps,
+            Tag::Link { url, title, attr } => Tag::Link {
+                url: arena.alloc_str(url),
+                title: arena.alloc_str(title),
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::Image { url, title, attr } => Tag::Image {
+                url: arena.alloc_str(url),
+                title: arena.alloc_str(title),
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::Span { attr } => Tag::Span {
+                attr: clone_attr_into(arena, attr),
+            },
+            Tag::Quoted(q) => Tag::Quoted(q),
+            Tag::Ruby => Tag::Ruby,
+            Tag::RubyText => Tag::RubyText,
+            Tag::CiteCluster => Tag::CiteCluster,
+        }),
+        Event::Atom(atom) => Event::Atom(match atom {
+            Atom::Text(s) => Atom::Text(arena.alloc_str(s)),
+            Atom::Code { text, attr } => Atom::Code {
+                text: arena.alloc_str(text),
+                attr: clone_attr_into(arena, attr),
+            },
+            Atom::SoftBreak => Atom::SoftBreak,
+            Atom::HardBreak => Atom::HardBreak,
+            Atom::Rule => Atom::Rule,
+            Atom::Math {
+                notation,
+                display,
+                source,
+            } => Atom::Math {
+                notation,
+                display,
+                source: arena.alloc_str(source),
+            },
+            Atom::RawInline { format, text } => Atom::RawInline {
+                format: arena.alloc_str(format),
+                text: arena.alloc_str(text),
+            },
+            Atom::RawBlock { format, text } => Atom::RawBlock {
+                format: arena.alloc_str(format),
+                text: arena.alloc_str(text),
+            },
+            Atom::FootnoteReference(l) => Atom::FootnoteReference(arena.alloc_str(l)),
+            Atom::Citation(c) => Atom::Citation(arena.alloc(wdconv_ir::CitationData {
+                key: arena.alloc_str(c.key),
+                prefix: arena.alloc_str(c.prefix),
+                suffix: arena.alloc_str(c.suffix),
+                locator: arena.alloc_str(c.locator),
+                mode: c.mode,
+            })),
+        }),
     }
 }
 
@@ -409,16 +574,48 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         None => wdconv_readers::DocxTrackedChanges::Accept,
     };
 
+    // M18.3: Load configured `[[filters]]` (Lua 5.4 sandboxed filters).
+    let mut lua_filters: Vec<LuaFilter> = Vec::with_capacity(cfg.filters.len());
+    for f in &cfg.filters {
+        match f.filter_type.as_str() {
+            "lua" => {
+                let path = if f.path.is_relative() {
+                    let from_cfg = cfg_dir.join(&f.path);
+                    if from_cfg.is_file() {
+                        from_cfg
+                    } else {
+                        root.join(&f.path)
+                    }
+                } else {
+                    f.path.clone()
+                };
+                let filter = LuaFilter::from_file(&path)
+                    .map_err(|e| Error::Config(format!("failed to load Lua filter: {e}")))?;
+                lua_filters.push(filter);
+            }
+            other => {
+                return Err(Error::Config(format!(
+                    "unsupported filter type `{other}` (expected `lua`)"
+                )));
+            }
+        }
+    }
+
     // M20.2: Pre-write cross-reference index pass (uses isolated assets/report to avoid duplicate diagnostics).
     let index_assets = AssetStore::new();
     let index_report = Report::new();
-    let index_provider = FsProvider {
+    let index_fs = FsProvider {
         root: &root,
         assets: &index_assets,
         report: &index_report,
         limits: &limits,
         raw,
         docx_tracked_changes,
+    };
+    let index_provider = FilteredProvider {
+        inner: &index_fs,
+        filters: &lua_filters,
+        max_nesting: limits.max_nesting,
     };
     let (crossref, cite_clusters) = build_academic_indices(&index_provider, &plan)?;
 
@@ -475,13 +672,18 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     };
 
     let assets = AssetStore::new();
-    let provider = FsProvider {
+    let fs_provider = FsProvider {
         root: &root,
         assets: &assets,
         report: &report,
         limits: &limits,
         raw,
         docx_tracked_changes,
+    };
+    let provider = FilteredProvider {
+        inner: &fs_provider,
+        filters: &lua_filters,
+        max_nesting: limits.max_nesting,
     };
 
     // Format & temporary sink in the target directory (atomic rename)

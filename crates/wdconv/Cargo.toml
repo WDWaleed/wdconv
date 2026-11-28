@@ -19,6 +19,7 @@ wdconv-academic = { workspace = true }
 wdconv-readers = { workspace = true }
 wdconv-writers = { workspace = true }
 wdconv-pandoc = { workspace = true }
+wdconv-lua = { workspace = true }
 bumpalo = { workspace = true }
 thiserror = { workspace = true }
 natord = { workspace = true }

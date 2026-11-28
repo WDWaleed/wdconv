@@ -3,8 +3,11 @@
 pub mod tree;
 
 use bumpalo::Bump;
-use mlua::{Lua, LuaOptions, StdLib, Table, Value};
+use mlua::{HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use wdconv_ir::Document;
 
@@ -41,23 +44,32 @@ pub fn create_sandboxed_lua() -> Result<Lua, LuaFilterError> {
     Ok(lua)
 }
 
+/// Default per-filter Lua VM memory ceiling (32 MiB).
+pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
+/// Default per-filter execution timeout (2 seconds).
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// A compiled/source-backed Lua 5.4 filter implementing [`Filter`].
 #[derive(Debug, Clone)]
 pub struct LuaFilter {
     name: String,
     source: String,
+    memory_limit: usize,
+    timeout: Duration,
 }
 
 impl LuaFilter {
-    /// Create a Lua filter from an in-memory script string.
+    /// Create a Lua filter from an in-memory script string with default 32 MiB / 2s limits.
     pub fn from_source(name: impl Into<String>, source: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             source: source.into(),
+            memory_limit: DEFAULT_MEMORY_LIMIT_BYTES,
+            timeout: DEFAULT_TIMEOUT,
         }
     }
 
-    /// Load a Lua filter script from disk.
+    /// Load a Lua filter script from disk with default 32 MiB / 2s limits.
     pub fn from_file(path: &Path) -> Result<Self, LuaFilterError> {
         let source = std::fs::read_to_string(path).map_err(|source| LuaFilterError::Io {
             path: path.display().to_string(),
@@ -66,7 +78,23 @@ impl LuaFilter {
         Ok(Self {
             name: path.display().to_string(),
             source,
+            memory_limit: DEFAULT_MEMORY_LIMIT_BYTES,
+            timeout: DEFAULT_TIMEOUT,
         })
+    }
+
+    /// Override the memory ceiling (in bytes).
+    #[must_use]
+    pub fn with_memory_limit(mut self, bytes: usize) -> Self {
+        self.memory_limit = bytes;
+        self
+    }
+
+    /// Override the watchdog timeout duration.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     fn collect_handler_tables(&self, lua: &Lua) -> Result<Vec<Table>, LuaFilterError> {
@@ -115,11 +143,56 @@ impl Filter for LuaFilter {
 
     fn apply<'a>(&self, arena: &'a Bump, doc: &mut Document<'a>) -> Result<(), LuaFilterError> {
         let lua = create_sandboxed_lua()?;
-        let passes = self.collect_handler_tables(&lua)?;
-        for pass in &passes {
-            tree::apply_handler_table(&lua, arena, doc, pass)?;
+        lua.set_memory_limit(self.memory_limit)?;
+
+        let timed_out = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+
+        let hook_flag = Arc::clone(&timed_out);
+        lua.set_hook(
+            HookTriggers::new().every_nth_instruction(10_000),
+            move |_lua, _debug| {
+                if hook_flag.load(Ordering::Relaxed) {
+                    Err(mlua::Error::RuntimeError(
+                        "Lua filter execution timed out".into(),
+                    ))
+                } else {
+                    Ok(VmState::Continue)
+                }
+            },
+        );
+
+        let wd_timed_out = Arc::clone(&timed_out);
+        let wd_done = Arc::clone(&done);
+        let timeout = self.timeout;
+        let watchdog = std::thread::spawn(move || {
+            let deadline = Instant::now() + timeout;
+            while !wd_done.load(Ordering::Acquire) {
+                let now = Instant::now();
+                if now >= deadline {
+                    wd_timed_out.store(true, Ordering::Release);
+                    break;
+                }
+                std::thread::park_timeout(deadline - now);
+            }
+        });
+
+        let exec_res = (|| -> Result<(), LuaFilterError> {
+            let passes = self.collect_handler_tables(&lua)?;
+            for pass in &passes {
+                tree::apply_handler_table(&lua, arena, doc, pass)?;
+            }
+            Ok(())
+        })();
+
+        done.store(true, Ordering::Release);
+        watchdog.thread().unpark();
+        let _ = watchdog.join();
+
+        if timed_out.load(Ordering::Acquire) {
+            return Err(LuaFilterError::Timeout);
         }
-        Ok(())
+        exec_res
     }
 }
 
