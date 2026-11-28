@@ -15,6 +15,7 @@ categories = ["text-processing", "parser-implementations"]
 wdconv-core = { workspace = true }
 wdconv-ir = { workspace = true }
 wdconv-assets = { workspace = true }
+wdconv-academic = { workspace = true }
 wdconv-readers = { workspace = true }
 wdconv-writers = { workspace = true }
 wdconv-pandoc = { workspace = true }

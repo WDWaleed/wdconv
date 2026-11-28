@@ -4,17 +4,20 @@ use super::provider::FsProvider;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use wdconv_academic::crossref::{CrossRefMap, CrossRefMapBuilder};
 use wdconv_assets::AssetStore;
 use wdconv_core::text::{humanize, iso8601_utc};
 use wdconv_core::{
     Diagnostic, Direction, Error, Limits, Metadata, RawPolicy, Report, Result, Severity,
 };
+use wdconv_ir::{Atom, Event, Tag};
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
-    BookPlan, DocxOptions, EpubOptions, HtmlOptions, LatexOptions, MarkdownOptions, TypstOptions,
-    write_docsite, write_docx, write_epub, write_latex, write_markdown, write_single_html,
-    write_typst,
+    BookPlan, ChapterProvider, DocxOptions, EpubOptions, HtmlOptions, LatexOptions,
+    MarkdownOptions, TypstOptions, write_docsite, write_docx, write_epub, write_latex,
+    write_markdown, write_single_html, write_typst,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +151,47 @@ fn parse_raw(s: &str) -> Result<RawPolicy> {
             "unknown raw policy `{other}` (strip|escape|allow)"
         ))),
     }
+}
+
+/// Pre-write index pass scanning all chapters for cross-reference anchor IDs (`fig:`, `tbl:`, `eq:`, `lst:`).
+pub fn build_crossref_index(
+    provider: &dyn ChapterProvider,
+    plan: &BookPlan,
+) -> Result<Arc<CrossRefMap>> {
+    let mut builder = CrossRefMapBuilder::new();
+    for entry in &plan.chapters {
+        let chapter_file = format!("ch{:04}.xhtml", entry.index + 1);
+        let source = entry.source.display().to_string();
+        provider.with_chapter(entry, &mut |output| {
+            for ev in output.events {
+                let ev = ev.map_err(|e| Error::Read {
+                    source_name: source.clone(),
+                    message: e.message,
+                })?;
+                let attr = match ev {
+                    Event::Start(
+                        Tag::Heading { attr, .. }
+                        | Tag::CodeBlock { attr, .. }
+                        | Tag::Table { attr, .. }
+                        | Tag::Div { attr }
+                        | Tag::Figure { attr }
+                        | Tag::Link { attr, .. }
+                        | Tag::Image { attr, .. }
+                        | Tag::Span { attr },
+                    )
+                    | Event::Atom(Atom::Code { attr, .. }) => attr,
+                    _ => None,
+                };
+                if let Some(a) = attr {
+                    if !a.id.is_empty() {
+                        builder.register(a.id, entry.index, &chapter_file);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(Arc::new(builder.build()))
 }
 
 fn modified_now(meta: &Metadata) -> String {
@@ -310,6 +354,19 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Some(s) => wdconv_readers::DocxTrackedChanges::parse(s)?,
         None => wdconv_readers::DocxTrackedChanges::Accept,
     };
+
+    // M20.2: Pre-write cross-reference index pass (uses isolated assets/report to avoid duplicate diagnostics).
+    let index_assets = AssetStore::new();
+    let index_report = Report::new();
+    let index_provider = FsProvider {
+        root: &root,
+        assets: &index_assets,
+        report: &index_report,
+        limits: &limits,
+        raw,
+        docx_tracked_changes,
+    };
+    let _crossref = build_crossref_index(&index_provider, &plan)?;
 
     let assets = AssetStore::new();
     let provider = FsProvider {
