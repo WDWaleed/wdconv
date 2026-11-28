@@ -7,7 +7,32 @@ use quick_xml::Reader as XmlReader;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 use wdconv_core::{Error, Result};
-use wdconv_ir::{Atom, ChapterMeta, Event, ReadOutput, StreamError, Tag, TagKind};
+use wdconv_ir::{Align, Atom, ChapterMeta, Event, ReadOutput, StreamError, Tag, TagKind};
+
+/// Policy for DOCX tracked changes (`<w:ins>` and `<w:del>`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum DocxTrackedChanges {
+    /// Apply `<w:ins>` and skip `<w:del>` (default).
+    #[default]
+    Accept,
+    /// Skip `<w:ins>` and keep `<w:del>` / `<w:delText>`.
+    Reject,
+    /// Skip both `<w:ins>` and `<w:del>`.
+    Ignore,
+}
+
+impl DocxTrackedChanges {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "accept" => Ok(Self::Accept),
+            "reject" => Ok(Self::Reject),
+            "ignore" => Ok(Self::Ignore),
+            other => Err(Error::Config(format!(
+                "unknown input.docx_tracked_changes `{other}` (expected accept|reject|ignore)"
+            ))),
+        }
+    }
+}
 use zip::ZipArchive;
 
 /// Maximum compression ratio allowed for entries > 1 MiB (R-5 zip-bomb guard).
@@ -572,6 +597,21 @@ enum ParaItem {
     HardBreak,
     LinkStart(String),
     LinkEnd,
+    FootnoteRef(String),
+    Image(String, String),
+}
+
+#[derive(Debug)]
+struct TableCellData {
+    colspan: u32,
+    align: Align,
+    paras: Vec<Vec<ParaItem>>,
+}
+
+#[derive(Debug)]
+struct TableRowData {
+    is_header: bool,
+    cells: Vec<TableCellData>,
 }
 
 fn push_styled_run<'a>(
@@ -627,12 +667,23 @@ fn bool_attr_enabled(e: &quick_xml::events::BytesStart<'_>) -> bool {
     }
 }
 
+fn tracked_allows(tracked: DocxTrackedChanges, ins_depth: usize, del_depth: usize) -> bool {
+    match tracked {
+        DocxTrackedChanges::Accept => del_depth == 0,
+        DocxTrackedChanges::Reject => ins_depth == 0,
+        DocxTrackedChanges::Ignore => ins_depth == 0 && del_depth == 0,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn parse_document_xml<'a>(
     arena: &'a Bump,
     xml: &[u8],
     styles: &StyleMap,
     numbering: &NumberingMap,
     rels: &HashMap<String, String>,
+    media: &HashMap<String, Vec<u8>>,
+    tracked: DocxTrackedChanges,
     ctx: &ReadCtx<'_>,
 ) -> Result<(ChapterMeta, Vec<std::result::Result<Event<'a>, StreamError>>)> {
     check_xml_depth(xml, ctx.limits.max_nesting, ctx.source)?;
@@ -663,6 +714,22 @@ fn parse_document_xml<'a>(
         }
     };
 
+    // Tracked changes state
+    let mut ins_depth: usize = 0;
+    let mut del_depth: usize = 0;
+
+    // Table state
+    let mut table_depth: usize = 0;
+    let mut table_rows: Vec<TableRowData> = Vec::new();
+    let mut cur_row_header = false;
+    let mut cur_row_cells: Vec<TableCellData> = Vec::new();
+    let mut in_tr_pr = false;
+    let mut in_tc = false;
+    let mut in_tc_pr = false;
+    let mut cur_cell_colspan: u32 = 1;
+    let mut cur_cell_align = Align::Default;
+    let mut cur_cell_paras: Vec<Vec<ParaItem>> = Vec::new();
+
     // Per-paragraph state
     let mut in_para = false;
     let mut in_ppr = false;
@@ -672,9 +739,11 @@ fn parse_document_xml<'a>(
     let mut para_style = ParaStyleKind::Normal;
     let mut para_num_id: Option<u32> = None;
     let mut para_ilvl: u32 = 0;
+    let mut para_align = Align::Default;
     let mut cur_rstyle = RunStyle::default();
     let mut para_items: Vec<ParaItem> = Vec::new();
     let mut open_hyperlink = false;
+    let mut pending_img_alt = String::new();
 
     let push_run_text = |items: &mut Vec<ParaItem>, style: RunStyle, txt: &str| {
         if txt.is_empty() {
@@ -694,15 +763,54 @@ fn parse_document_xml<'a>(
             Ok(XmlEvent::Start(e)) => {
                 let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 match local.as_str() {
+                    "ins" => ins_depth += 1,
+                    "del" => del_depth += 1,
+                    "tbl" => {
+                        if table_depth == 0 {
+                            close_code_block(&mut in_code_block, &mut events);
+                            close_all_lists(&mut open_lists, &mut events);
+                            table_rows.clear();
+                        }
+                        table_depth += 1;
+                    }
+                    "tr" if table_depth == 1 => {
+                        cur_row_header = false;
+                        cur_row_cells.clear();
+                    }
+                    "trPr" if table_depth == 1 => in_tr_pr = true,
+                    "tblHeader" if in_tr_pr => cur_row_header = true,
+                    "tc" if table_depth == 1 => {
+                        in_tc = true;
+                        cur_cell_colspan = 1;
+                        cur_cell_align = Align::Default;
+                        cur_cell_paras.clear();
+                    }
+                    "tcPr" if in_tc => in_tc_pr = true,
+                    "gridSpan" if in_tc_pr => {
+                        if let Some(n) = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()) {
+                            cur_cell_colspan = n.max(1);
+                        }
+                    }
                     "p" => {
                         in_para = true;
                         para_style = ParaStyleKind::Normal;
                         para_num_id = None;
                         para_ilvl = 0;
+                        para_align = Align::Default;
                         para_items.clear();
                         open_hyperlink = false;
                     }
                     "pPr" if in_para => in_ppr = true,
+                    "jc" if in_ppr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            para_align = match v.as_str() {
+                                "left" | "start" => Align::Left,
+                                "center" => Align::Center,
+                                "right" | "end" => Align::Right,
+                                _ => Align::Default,
+                            };
+                        }
+                    }
                     "pStyle" if in_ppr => {
                         if let Some(id) = attr_val(&e, "val") {
                             para_style = styles.resolve_para(&id);
@@ -761,13 +869,61 @@ fn parse_document_xml<'a>(
                             }
                         }
                     }
-                    "t" if in_run => in_text = true,
+                    "t" | "delText" if in_run => in_text = true,
+                    "docPr" if in_run => {
+                        if let Some(name) = attr_val(&e, "name") {
+                            pending_img_alt = name;
+                        }
+                    }
                     _ => {}
                 }
             }
             Ok(XmlEvent::Empty(e)) => {
                 let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 match local.as_str() {
+                    "tblHeader" if in_tr_pr => cur_row_header = true,
+                    "gridSpan" if in_tc_pr => {
+                        if let Some(n) = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()) {
+                            cur_cell_colspan = n.max(1);
+                        }
+                    }
+                    "jc" if in_ppr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            para_align = match v.as_str() {
+                                "left" | "start" => Align::Left,
+                                "center" => Align::Center,
+                                "right" | "end" => Align::Right,
+                                _ => Align::Default,
+                            };
+                        }
+                    }
+                    "footnoteReference" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
+                        if let Some(id) = attr_val(&e, "id") {
+                            para_items.push(ParaItem::FootnoteRef(id));
+                        }
+                    }
+                    "docPr" if in_run => {
+                        if let Some(name) = attr_val(&e, "name") {
+                            pending_img_alt = name;
+                        }
+                    }
+                    "blip" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
+                        if let Some(rid) = attr_val(&e, "embed") {
+                            if let Some(target) = rels.get(&rid) {
+                                if let Some(img_bytes) = media.get(target) {
+                                    let ext = target.rsplit('.').next().unwrap_or("png");
+                                    if let Ok(url) = ctx.assets.register_bytes(
+                                        img_bytes.clone(),
+                                        ext,
+                                        ctx.limits.max_image_bytes,
+                                    ) {
+                                        let alt = std::mem::take(&mut pending_img_alt);
+                                        para_items.push(ParaItem::Image(url, alt));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "pStyle" if in_ppr => {
                         if let Some(id) = attr_val(&e, "val") {
                             para_style = styles.resolve_para(&id);
@@ -808,16 +964,16 @@ fn parse_document_xml<'a>(
                             }
                         }
                     }
-                    "br" if in_run => {
+                    "br" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
                         para_items.push(ParaItem::HardBreak);
                     }
-                    "tab" if in_run => {
+                    "tab" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
                         push_run_text(&mut para_items, cur_rstyle, "\t");
                     }
                     _ => {}
                 }
             }
-            Ok(XmlEvent::Text(t)) if in_text => {
+            Ok(XmlEvent::Text(t)) if in_text && tracked_allows(tracked, ins_depth, del_depth) => {
                 if let Ok(unescaped) = t.unescape() {
                     push_run_text(&mut para_items, cur_rstyle, &unescaped);
                 }
@@ -825,16 +981,51 @@ fn parse_document_xml<'a>(
             Ok(XmlEvent::End(e)) => {
                 let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 match local.as_str() {
-                    "t" => in_text = false,
+                    "ins" => ins_depth = ins_depth.saturating_sub(1),
+                    "del" => del_depth = del_depth.saturating_sub(1),
+                    "t" | "delText" => in_text = false,
                     "rPr" => in_rpr = false,
-                    "r" => in_run = false,
+                    "r" => {
+                        in_run = false;
+                        pending_img_alt.clear();
+                    }
                     "hyperlink" if open_hyperlink => {
                         para_items.push(ParaItem::LinkEnd);
                         open_hyperlink = false;
                     }
                     "pPr" => in_ppr = false,
+                    "trPr" => in_tr_pr = false,
+                    "tcPr" => in_tc_pr = false,
+                    "tc" if in_tc && table_depth == 1 => {
+                        in_tc = false;
+                        cur_row_cells.push(TableCellData {
+                            colspan: cur_cell_colspan,
+                            align: cur_cell_align,
+                            paras: std::mem::take(&mut cur_cell_paras),
+                        });
+                    }
+                    "tr" if table_depth == 1 => {
+                        table_rows.push(TableRowData {
+                            is_header: cur_row_header,
+                            cells: std::mem::take(&mut cur_row_cells),
+                        });
+                    }
+                    "tbl" if table_depth > 0 => {
+                        table_depth -= 1;
+                        if table_depth == 0 && !table_rows.is_empty() {
+                            emit_table(arena, &table_rows, ctx, &mut events);
+                            table_rows.clear();
+                        }
+                    }
                     "p" if in_para => {
                         in_para = false;
+                        if in_tc && table_depth == 1 {
+                            if cur_cell_align == Align::Default && para_align != Align::Default {
+                                cur_cell_align = para_align;
+                            }
+                            cur_cell_paras.push(std::mem::take(&mut para_items));
+                            continue;
+                        }
                         if para_style == ParaStyleKind::Title && meta.title.is_none() {
                             let title_text: String = para_items
                                 .iter()
@@ -984,6 +1175,173 @@ fn parse_document_xml<'a>(
     Ok((meta, events))
 }
 
+fn emit_table<'a>(
+    arena: &'a Bump,
+    rows: &[TableRowData],
+    ctx: &ReadCtx<'_>,
+    out: &mut Vec<std::result::Result<Event<'a>, StreamError>>,
+) {
+    let first_aligns: Vec<Align> = rows
+        .first()
+        .map(|r| r.cells.iter().map(|c| c.align).collect())
+        .unwrap_or_default();
+    let aligns = arena.alloc_slice_copy(&first_aligns);
+    out.push(Ok(Event::Start(Tag::Table { aligns, attr: None })));
+
+    let head_end = rows
+        .iter()
+        .position(|r| !r.is_header)
+        .unwrap_or(rows.len());
+
+    if head_end > 0 {
+        out.push(Ok(Event::Start(Tag::TableHead)));
+        for row in &rows[..head_end] {
+            emit_table_row(arena, row, true, ctx, out);
+        }
+        out.push(Ok(Event::End(TagKind::TableHead)));
+    }
+    if head_end < rows.len() {
+        out.push(Ok(Event::Start(Tag::TableBody)));
+        for row in &rows[head_end..] {
+            emit_table_row(arena, row, false, ctx, out);
+        }
+        out.push(Ok(Event::End(TagKind::TableBody)));
+    }
+    out.push(Ok(Event::End(TagKind::Table)));
+}
+
+fn emit_table_row<'a>(
+    arena: &'a Bump,
+    row: &TableRowData,
+    header: bool,
+    ctx: &ReadCtx<'_>,
+    out: &mut Vec<std::result::Result<Event<'a>, StreamError>>,
+) {
+    out.push(Ok(Event::Start(Tag::TableRow)));
+    for cell in &row.cells {
+        out.push(Ok(Event::Start(Tag::TableCell {
+            align: cell.align,
+            colspan: cell.colspan,
+            rowspan: 1,
+            header,
+        })));
+        for (i, para) in cell.paras.iter().enumerate() {
+            if i > 0 || cell.paras.len() > 1 {
+                out.push(Ok(Event::Start(Tag::Paragraph)));
+                emit_para_items(arena, para, ctx, out);
+                out.push(Ok(Event::End(TagKind::Paragraph)));
+            } else {
+                emit_para_items(arena, para, ctx, out);
+            }
+        }
+        out.push(Ok(Event::End(TagKind::TableCell)));
+    }
+    out.push(Ok(Event::End(TagKind::TableRow)));
+}
+
+fn parse_footnotes_xml<'a>(
+    arena: &'a Bump,
+    xml: &[u8],
+    ctx: &ReadCtx<'_>,
+    out: &mut Vec<std::result::Result<Event<'a>, StreamError>>,
+) {
+    let mut reader = XmlReader::from_reader(xml);
+    reader.config_mut().trim_text(false);
+
+    let mut cur_id: Option<String> = None;
+    let mut in_para = false;
+    let mut in_run = false;
+    let mut in_rpr = false;
+    let mut in_text = false;
+    let mut cur_rstyle = RunStyle::default();
+    let mut para_items: Vec<ParaItem> = Vec::new();
+    let mut fn_paras: Vec<Vec<ParaItem>> = Vec::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "footnote" => {
+                        let ftype = attr_val(&e, "type").unwrap_or_default();
+                        let id = attr_val(&e, "id").unwrap_or_default();
+                        if ftype != "separator"
+                            && ftype != "continuationSeparator"
+                            && id.parse::<i64>().is_ok_and(|n| n > 0)
+                        {
+                            cur_id = Some(id);
+                            fn_paras.clear();
+                        }
+                    }
+                    "p" if cur_id.is_some() => {
+                        in_para = true;
+                        para_items.clear();
+                    }
+                    "r" if in_para => {
+                        in_run = true;
+                        cur_rstyle = RunStyle::default();
+                    }
+                    "rPr" if in_run => in_rpr = true,
+                    "b" if in_rpr => cur_rstyle.bold = bool_attr_enabled(&e),
+                    "i" if in_rpr => cur_rstyle.italic = bool_attr_enabled(&e),
+                    "t" if in_run => in_text = true,
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Empty(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "b" if in_rpr => cur_rstyle.bold = bool_attr_enabled(&e),
+                    "i" if in_rpr => cur_rstyle.italic = bool_attr_enabled(&e),
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_text => {
+                if let Ok(unescaped) = t.unescape() {
+                    if !unescaped.is_empty() {
+                        if let Some(ParaItem::Text(ps, pb)) = para_items.last_mut() {
+                            if *ps == cur_rstyle {
+                                pb.push_str(&unescaped);
+                                continue;
+                            }
+                        }
+                        para_items.push(ParaItem::Text(cur_rstyle, unescaped.into_owned()));
+                    }
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "t" => in_text = false,
+                    "rPr" => in_rpr = false,
+                    "r" => in_run = false,
+                    "p" if in_para => {
+                        in_para = false;
+                        fn_paras.push(std::mem::take(&mut para_items));
+                    }
+                    "footnote" => {
+                        if let Some(id) = cur_id.take() {
+                            out.push(Ok(Event::Start(Tag::FootnoteDefinition {
+                                label: arena.alloc_str(&id),
+                            })));
+                            for p in &fn_paras {
+                                out.push(Ok(Event::Start(Tag::Paragraph)));
+                                emit_para_items(arena, p, ctx, out);
+                                out.push(Ok(Event::End(TagKind::Paragraph)));
+                            }
+                            out.push(Ok(Event::End(TagKind::FootnoteDefinition)));
+                            fn_paras.clear();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+}
+
 fn emit_para_items<'a>(
     arena: &'a Bump,
     items: &[ParaItem],
@@ -995,6 +1353,20 @@ fn emit_para_items<'a>(
         match item {
             ParaItem::Text(style, text) => push_styled_run(arena, out, *style, text),
             ParaItem::HardBreak => out.push(Ok(Event::Atom(Atom::HardBreak))),
+            ParaItem::FootnoteRef(id) => {
+                out.push(Ok(Event::Atom(Atom::FootnoteReference(arena.alloc_str(id)))));
+            }
+            ParaItem::Image(url, alt) => {
+                out.push(Ok(Event::Start(Tag::Image {
+                    url: arena.alloc_str(url),
+                    title: "",
+                    attr: None,
+                })));
+                if !alt.is_empty() {
+                    out.push(Ok(Event::Atom(Atom::Text(arena.alloc_str(alt)))));
+                }
+                out.push(Ok(Event::End(TagKind::Image)));
+            }
             ParaItem::LinkStart(url) => {
                 let resolved = resolve_link(arena, ctx, url);
                 if !resolved.is_empty() {
@@ -1019,11 +1391,21 @@ fn emit_para_items<'a>(
     }
 }
 
-/// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream.
+/// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream using default tracked-changes policy (`Accept`).
 pub fn read_docx<'a>(
     arena: &'a Bump,
     bytes: &[u8],
     ctx: &ReadCtx<'_>,
+) -> Result<ReadOutput<'a>> {
+    read_docx_with_options(arena, bytes, ctx, DocxTrackedChanges::Accept)
+}
+
+/// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream with configurable tracked-changes handling.
+pub fn read_docx_with_options<'a>(
+    arena: &'a Bump,
+    bytes: &[u8],
+    ctx: &ReadCtx<'_>,
+    tracked: DocxTrackedChanges,
 ) -> Result<ReadOutput<'a>> {
     let archive = extract_safe_archive(bytes, ctx)?;
     let styles = archive
@@ -1041,9 +1423,19 @@ pub fn read_docx<'a>(
         .as_deref()
         .map(parse_rels_xml)
         .unwrap_or_default();
-    let _ = (&archive.footnotes_xml, &archive.media);
-    let (meta, events) =
-        parse_document_xml(arena, &archive.document_xml, &styles, &numbering, &rels, ctx)?;
+    let (meta, mut events) = parse_document_xml(
+        arena,
+        &archive.document_xml,
+        &styles,
+        &numbering,
+        &rels,
+        &archive.media,
+        tracked,
+        ctx,
+    )?;
+    if let Some(fn_xml) = archive.footnotes_xml.as_deref() {
+        parse_footnotes_xml(arena, fn_xml, ctx, &mut events);
+    }
     Ok(ReadOutput {
         meta,
         events: Box::new(events.into_iter()),
@@ -1219,5 +1611,68 @@ mod tests {
         // Adjacent bold runs merged into a single Atom::Text("Hello World")
         assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Hello World")))));
         assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::Link { url: "https://example.com", .. }))));
+    }
+
+    #[test]
+    fn parses_tables_footnotes_and_tracked_changes() {
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = test_ctx(&assets, &report, &limits);
+        let arena = Bump::new();
+
+        let doc_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:r><w:t>Base </w:t></w:r>
+              <w:ins><w:r><w:t>Added</w:t></w:r></w:ins>
+              <w:del><w:r><w:delText>Removed</w:delText></w:r></w:del>
+              <w:r><w:footnoteReference w:id="1"/></w:r>
+            </w:p>
+            <w:tbl>
+              <w:tr><w:trPr><w:tblHeader/></w:trPr>
+                <w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc>
+              </w:tr>
+              <w:tr>
+                <w:tc><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>C1</w:t></w:r></w:p></w:tc>
+                <w:tc><w:p><w:r><w:t>C2</w:t></w:r></w:p></w:tc>
+              </w:tr>
+            </w:tbl>
+          </w:body>
+        </w:document>"#;
+        let fn_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:footnote w:type="separator" w:id="-1"><w:p/></w:footnote>
+          <w:footnote w:id="1"><w:p><w:r><w:t>Note body</w:t></w:r></w:p></w:footnote>
+        </w:footnotes>"#;
+
+        let bytes = make_zip(&[
+            ("word/document.xml", doc_xml),
+            ("word/footnotes.xml", fn_xml),
+        ]);
+
+        // Accept (default): ins included, del skipped
+        let evs: Vec<_> = read_docx(&arena, &bytes, &ctx)
+            .unwrap()
+            .events
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Base Added")))));
+        assert!(!evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Removed"))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::FootnoteReference("1")))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::FootnoteDefinition { label: "1" }))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Note body")))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::TableCell { colspan: 2, header: true, .. }))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::TableCell { align: Align::Center, header: false, .. }))));
+
+        // Reject: del included, ins skipped
+        let evs_rej: Vec<_> = read_docx_with_options(&arena, &bytes, &ctx, DocxTrackedChanges::Reject)
+            .unwrap()
+            .events
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Base Removed")))));
+        assert!(!evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Added"))));
     }
 }

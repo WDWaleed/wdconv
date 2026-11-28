@@ -69,6 +69,8 @@ pub struct InputConfig {
     pub exclude: Vec<String>,
     /// Split a single large file at ATX headings of this level (1–6). `0` = disabled.
     pub split_level: Option<u8>,
+    /// DOCX tracked changes policy: `"accept"` (default), `"reject"`, or `"ignore"`.
+    pub docx_tracked_changes: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -369,6 +371,7 @@ fn merge_input(child: InputConfig, base: InputConfig) -> InputConfig {
         include: if child.include.is_empty() { base.include } else { child.include },
         exclude: if child.exclude.is_empty() { base.exclude } else { child.exclude },
         split_level: child.split_level.or(base.split_level),
+        docx_tracked_changes: child.docx_tracked_changes.or(base.docx_tracked_changes),
     }
 }
 
