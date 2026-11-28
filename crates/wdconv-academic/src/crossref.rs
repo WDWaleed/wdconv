@@ -197,6 +197,9 @@ mod tests {
 
         let map = b.build();
         assert_eq!(map.len(), 5);
-        assert_eq!(map.get("fig:flow").unwrap().chapter_file, "text/ch0002.xhtml");
+        assert_eq!(
+            map.get("fig:flow").unwrap().chapter_file,
+            "text/ch0002.xhtml"
+        );
     }
 }
