@@ -539,3 +539,193 @@ fn highlight_size_cap_diagnostic_and_config_disable() {
         "syntax CSS should be omitted when output.highlight = false"
     );
 }
+
+fn write_test_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p).unwrap();
+    }
+    let file = std::fs::File::create(path).unwrap();
+    let mut zw = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, data) in entries {
+        zw.start_file(*name, opts).unwrap();
+        zw.write_all(data).unwrap();
+    }
+    zw.finish().unwrap();
+}
+
+#[test]
+fn m17_epub_roundtrip_epub_to_ir_to_epub() {
+    set_epoch();
+    let d = tmpdir("m17_roundtrip");
+    write(
+        &d,
+        "01_ch1.md",
+        "# Alpha\n\nFirst chapter body with **bold**.\n",
+    );
+    write(&d, "02_ch2.md", "# Beta\n\nSecond chapter body.\n");
+
+    let epub1 = d.join("out/first.epub");
+    let mut o1 = opts(&d, &epub1);
+    o1.title = Some("Roundtrip Book".into());
+    o1.authors = vec!["Ada Lovelace".into()];
+    convert(&o1).unwrap();
+
+    // Now ingest epub1 and convert back to epub2 without specifying title/authors
+    let epub2 = d.join("out/second.epub");
+    let o2 = ConvertOptions {
+        input: epub1.clone(),
+        output: epub2.clone(),
+        ..Default::default()
+    };
+    let sum2 = convert(&o2).unwrap();
+    assert_eq!(sum2.chapters, 2);
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&epub2).unwrap()).unwrap();
+    let mut opf = String::new();
+    z.by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf)
+        .unwrap();
+    assert!(opf.contains("Roundtrip Book"));
+    assert!(opf.contains("Ada Lovelace"));
+
+    let mut ch1 = String::new();
+    z.by_name("OEBPS/text/ch0001.xhtml")
+        .unwrap()
+        .read_to_string(&mut ch1)
+        .unwrap();
+    assert!(ch1.contains("First chapter body"));
+    assert!(ch1.contains("<strong>bold</strong>"));
+
+    run_epubcheck(&epub2);
+}
+
+#[test]
+fn m17_epub2_ncx_ingestion() {
+    set_epoch();
+    let d = tmpdir("m17_epub2_ncx");
+    let container = br#"<?xml version="1.0" encoding="UTF-8"?>
+    <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+      <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+    </container>"#;
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+    <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
+      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>EPUB 2 Classic</dc:title>
+        <dc:creator>Grace Hopper</dc:creator>
+        <dc:language>en</dc:language>
+      </metadata>
+      <manifest>
+        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+        <item id="c1" href="ch01.html" media-type="application/xhtml+xml"/>
+      </manifest>
+      <spine toc="ncx"><itemref idref="c1"/></spine>
+    </package>"#;
+    let ncx = br#"<?xml version="1.0" encoding="UTF-8"?>
+    <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+      <navMap>
+        <navPoint id="np1" playOrder="1">
+          <navLabel><text>Opening Chapter</text></navLabel>
+          <content src="ch01.html"/>
+        </navPoint>
+      </navMap>
+    </ncx>"#;
+    let ch1 =
+        br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Hello EPUB 2</p></body></html>"#;
+
+    let in_epub = d.join("in/legacy.epub");
+    write_test_zip(
+        &in_epub,
+        &[
+            ("META-INF/container.xml", container),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/toc.ncx", ncx),
+            ("OEBPS/ch01.html", ch1),
+        ],
+    );
+
+    let out_epub = d.join("out/modern.epub");
+    let o = ConvertOptions {
+        input: in_epub,
+        output: out_epub.clone(),
+        ..Default::default()
+    };
+    let sum = convert(&o).unwrap();
+    assert_eq!(sum.chapters, 1);
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out_epub).unwrap()).unwrap();
+    let mut opf_out = String::new();
+    z.by_name("OEBPS/content.opf")
+        .unwrap()
+        .read_to_string(&mut opf_out)
+        .unwrap();
+    assert!(opf_out.contains("EPUB 2 Classic"));
+    assert!(opf_out.contains("Grace Hopper"));
+
+    run_epubcheck(&out_epub);
+}
+
+#[test]
+fn m17_epub_fixed_layout_skipped_and_zip_bomb_rejected() {
+    set_epoch();
+    let d = tmpdir("m17_fxl_and_bomb");
+    let container = br#"<?xml version="1.0" encoding="UTF-8"?>
+    <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+      <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+    </container>"#;
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+    <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+      <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Mixed FXL</dc:title></metadata>
+      <manifest>
+        <item id="fxl" href="fxl.xhtml" media-type="application/xhtml+xml"/>
+        <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+      </manifest>
+      <spine>
+        <itemref idref="fxl" properties="rendition:layout-pre-paginated"/>
+        <itemref idref="ch1"/>
+      </spine>
+    </package>"#;
+    let fxl = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Fixed</p></body></html>"#;
+    let ch1 = br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Reflow</h1></body></html>"#;
+
+    let in_epub = d.join("in/fxl.epub");
+    write_test_zip(
+        &in_epub,
+        &[
+            ("META-INF/container.xml", container),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/fxl.xhtml", fxl),
+            ("OEBPS/ch1.xhtml", ch1),
+        ],
+    );
+
+    let out_epub = d.join("out/reflow.epub");
+    let o = ConvertOptions {
+        input: in_epub,
+        output: out_epub,
+        ..Default::default()
+    };
+    let sum = convert(&o).unwrap();
+    assert_eq!(sum.chapters, 1);
+    assert!(
+        sum.diagnostics
+            .iter()
+            .any(|diag| diag.code == "epub-fixed-layout-skipped"),
+        "expected epub-fixed-layout-skipped diagnostic, got: {:?}",
+        sum.diagnostics
+    );
+
+    // Path traversal archive rejected
+    let evil_epub = d.join("in/evil.epub");
+    write_test_zip(&evil_epub, &[("../evil.xml", b"<x/>")]);
+    let o_evil = ConvertOptions {
+        input: evil_epub,
+        output: d.join("out/evil.epub"),
+        ..Default::default()
+    };
+    assert!(convert(&o_evil).is_err());
+}

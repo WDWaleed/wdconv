@@ -283,6 +283,20 @@ pub fn is_fixed_layout_item(pkg: &OpfPackage, item: &SpineItem) -> bool {
             .any(|p| p == "rendition:layout-reflowable")
 }
 
+/// Return linear, reflowable spine items in reading order without emitting diagnostics.
+pub fn spine_chapters(pkg: &OpfPackage) -> Vec<&ManifestItem> {
+    let mut out = Vec::new();
+    for s in &pkg.spine {
+        if !s.linear || is_fixed_layout_item(pkg, s) {
+            continue;
+        }
+        if let Some(item) = pkg.manifest.get(&s.idref) {
+            out.push(item);
+        }
+    }
+    out
+}
+
 /// Filter linear spine items into manifest entries, skipping fixed-layout items with a diagnostic.
 pub fn resolve_spine_items<'a>(
     pkg: &'a OpfPackage,
@@ -298,7 +312,10 @@ pub fn resolve_spine_items<'a>(
             report.warn(
                 "epub-fixed-layout-skipped",
                 source,
-                format!("fixed-layout pre-paginated spine item `{}` skipped", s.idref),
+                format!(
+                    "fixed-layout pre-paginated spine item `{}` skipped",
+                    s.idref
+                ),
             );
             continue;
         }
@@ -658,20 +675,16 @@ pub fn extract_safe_epub(
         )? {
             continue;
         }
-        let data = read_bounded_entry(
-            entry,
-            max_entry_bytes,
-            &mut total_remaining,
-            source,
-            &name,
-        )?;
+        let data = read_bounded_entry(entry, max_entry_bytes, &mut total_remaining, source, &name)?;
         files.insert(name, data);
     }
 
-    let container_bytes = files.get("META-INF/container.xml").ok_or_else(|| Error::Read {
-        source_name: source.to_string(),
-        message: "missing META-INF/container.xml in epub archive".into(),
-    })?;
+    let container_bytes = files
+        .get("META-INF/container.xml")
+        .ok_or_else(|| Error::Read {
+            source_name: source.to_string(),
+            message: "missing META-INF/container.xml in epub archive".into(),
+        })?;
     let opf_path = parse_container_xml(container_bytes, source)?;
     let opf_bytes = files.get(&opf_path).ok_or_else(|| Error::Read {
         source_name: source.to_string(),
@@ -724,7 +737,7 @@ pub fn read_epub_spine_chapter<'a>(
     spine_index: usize,
     ctx: &'a ReadCtx<'a>,
 ) -> Result<ReadOutput<'a>> {
-    let chapters = resolve_spine_items(&archive.package, ctx.report, ctx.source);
+    let chapters = spine_chapters(&archive.package);
     let item = chapters.get(spine_index).ok_or_else(|| Error::Read {
         source_name: ctx.source.to_string(),
         message: format!(
@@ -1001,8 +1014,14 @@ mod tests {
         let out = read_epub_chapter_from_bytes(&arena, &epub, 0, &ctx).unwrap();
         assert_eq!(out.meta.title.as_deref(), Some("First Chapter"));
         let evs: Vec<_> = out.events.map(|r| r.unwrap()).collect();
-        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::Image { .. }))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Diagram")))));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Start(Tag::Image { .. })))
+        );
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("Diagram"))))
+        );
         assert_eq!(assets.list().len(), 1);
     }
 

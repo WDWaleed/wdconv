@@ -28,6 +28,13 @@ fn cmp_components(a: &[String], b: &[String]) -> Ordering {
 pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Vec<ChapterEntry>> {
     let meta = std::fs::metadata(root).map_err(|e| Error::io(root, e))?;
     if meta.is_file() {
+        if root
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+        {
+            return plan_epub_file(root, limits, report);
+        }
         let stem = root
             .file_stem()
             .and_then(|s| s.to_str())
@@ -104,6 +111,44 @@ pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Ve
                 index,
                 source,
                 dirs,
+                stem,
+                byte_range: None,
+            }
+        })
+        .collect())
+}
+
+fn plan_epub_file(root: &Path, limits: &Limits, report: &Report) -> Result<Vec<ChapterEntry>> {
+    use std::io::Read;
+    let source = root.display().to_string();
+    let file = std::fs::File::open(root).map_err(|e| Error::io(root, e))?;
+    let cap = limits.max_file_bytes;
+    let mut bytes = Vec::new();
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::io(root, e))?;
+    if bytes.len() as u64 > cap {
+        return Err(Error::Limit(format!("{source} exceeds {cap} bytes")));
+    }
+
+    let pkg = wdconv_readers::epub::inspect_epub_package(&bytes, limits, report, &source)?;
+    let items = wdconv_readers::epub::resolve_spine_items(&pkg, report, &source);
+    if items.is_empty() {
+        return Err(Error::Empty(root.to_path_buf()));
+    }
+    Ok(items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let stem = Path::new(&item.href)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("chapter")
+                .to_string();
+            ChapterEntry {
+                index,
+                source: root.to_path_buf(),
+                dirs: Vec::new(),
                 stem,
                 byte_range: None,
             }

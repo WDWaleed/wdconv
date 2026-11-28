@@ -7,6 +7,7 @@ use wdconv_core::text::humanize;
 use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
 use wdconv_ir::ReadOutput;
 use wdconv_pandoc::PandocReader;
+use wdconv_readers::epub::read_epub_chapter_from_bytes;
 use wdconv_readers::{
     DocxTrackedChanges, MarkdownReader, ReadCtx, ReaderRegistry, read_docx_with_options,
 };
@@ -86,14 +87,28 @@ impl ChapterProvider for FsProvider<'_> {
         };
         let arena = Bump::new();
 
-        // Binary `.docx` packages must bypass text `decode()` / `chardetng`.
-        let is_docx = entry
+        // Binary `.docx` and `.epub` packages must bypass text `decode()` / `chardetng`.
+        let ext_lower = entry
             .source
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
-        if is_docx {
+            .map(str::to_ascii_lowercase);
+        if ext_lower.as_deref() == Some("docx") {
             let mut out = read_docx_with_options(&arena, &bytes, &ctx, self.docx_tracked_changes)?;
+            if out
+                .meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .is_none()
+            {
+                out.meta.title = Some(humanize(&entry.stem));
+            }
+            return f(out);
+        }
+        if ext_lower.as_deref() == Some("epub") {
+            let mut out = read_epub_chapter_from_bytes(&arena, &bytes, entry.index, &ctx)?;
             if out
                 .meta
                 .title

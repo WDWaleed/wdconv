@@ -220,7 +220,29 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         chapters
     };
 
-    // Book-level metadata: CLI overrides config overrides default
+    // For `.epub` inputs, use OPF metadata as fallback below CLI and wdconv.toml.
+    let epub_meta = if opts.input.is_file()
+        && opts
+            .input
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+    {
+        std::fs::read(&opts.input).ok().and_then(|b| {
+            wdconv_readers::epub::inspect_epub_package(
+                &b,
+                &limits,
+                &Report::new(),
+                &opts.input.display().to_string(),
+            )
+            .ok()
+            .map(|p| p.meta)
+        })
+    } else {
+        None
+    };
+
+    // Book-level metadata: CLI overrides config overrides OPF overrides default
     let default_title = if opts.input.is_file() {
         opts.input
             .file_stem()
@@ -237,11 +259,14 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         .title
         .clone()
         .or(cfg.book.title)
+        .or_else(|| epub_meta.as_ref().and_then(|m| m.title.clone()))
         .unwrap_or(default_title);
     let authors = if !opts.authors.is_empty() {
         opts.authors.clone()
     } else if !cfg.book.authors.is_empty() {
         cfg.book.authors
+    } else if let Some(em) = &epub_meta {
+        em.authors.clone()
     } else {
         Vec::new()
     };
@@ -249,9 +274,19 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         .language
         .clone()
         .or(cfg.book.language)
+        .or_else(|| epub_meta.as_ref().and_then(|m| m.language.clone()))
         .unwrap_or_else(|| "en".into());
-    let identifier = opts.identifier.clone().or(cfg.book.identifier);
-    let direction = if opts.rtl || cfg.book.direction.as_deref() == Some("rtl") {
+    let identifier = opts
+        .identifier
+        .clone()
+        .or(cfg.book.identifier)
+        .or_else(|| epub_meta.as_ref().and_then(|m| m.identifier.clone()));
+    let direction = if opts.rtl
+        || cfg.book.direction.as_deref() == Some("rtl")
+        || epub_meta
+            .as_ref()
+            .is_some_and(|m| m.direction == Direction::Rtl)
+    {
         Direction::Rtl
     } else {
         Direction::Ltr

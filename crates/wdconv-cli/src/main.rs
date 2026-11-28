@@ -60,14 +60,14 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         })
         .unwrap_or(false);
 
-    // .docx inputs must also route to v2 — v1 only handles directories.
-    let input_is_docx = args
+    // .docx and .epub inputs must also route to v2 — v1 only handles directories.
+    let input_is_archive = args
         .input_dir
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx") || e.eq_ignore_ascii_case("epub"));
 
-    if args.v2 || args.to.is_some() || output_ext_v2 || input_is_docx {
+    if args.v2 || args.to.is_some() || output_ext_v2 || input_is_archive {
         return run_v2(args, reporter);
     }
 

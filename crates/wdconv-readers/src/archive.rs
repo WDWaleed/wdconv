@@ -2,8 +2,8 @@
 
 use std::io::Read;
 use wdconv_core::{Error, Limits, Report, Result};
-use zip::read::ZipFile;
 use zip::ZipArchive;
+use zip::read::ZipFile;
 
 /// Maximum compression ratio allowed for entries > 1 MiB (R-5 zip-bomb guard).
 pub const MAX_COMPRESSION_RATIO: u64 = 100;
@@ -24,7 +24,11 @@ pub fn is_safe_archive_path(raw: &str) -> bool {
 /// Normalize a relative archive path by resolving `.` and `..` segments cleanly.
 /// Returns `None` if `..` would escape the archive root.
 pub fn normalize_archive_rel_path(base_dir: &str, rel: &str) -> Option<String> {
-    let rel_clean = rel.split(['#', '?']).next().unwrap_or("").replace('\\', "/");
+    let rel_clean = rel
+        .split(['#', '?'])
+        .next()
+        .unwrap_or("")
+        .replace('\\', "/");
     let mut stack: Vec<&str> = if rel_clean.starts_with('/') {
         Vec::new()
     } else {
