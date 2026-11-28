@@ -129,6 +129,8 @@ pub struct HtmlConfig {
 pub struct AcademicConfig {
     pub bibliography: Option<PathBuf>,
     pub csl: Option<PathBuf>,
+    pub citation_style: Option<String>,
+    pub placement: Option<String>,
 }
 
 /// `[[filters]]` table entry.
@@ -453,6 +455,8 @@ fn merge_academic(
         csl: child
             .csl
             .or_else(|| rebase_opt_path(base.csl, cfg_dir, base_dir)),
+        citation_style: child.citation_style.or(base.citation_style),
+        placement: child.placement.or(base.placement),
     }
 }
 

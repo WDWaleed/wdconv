@@ -3689,6 +3689,8 @@ dependencies = [
 name = "wdconv-academic"
 version = "0.1.0"
 dependencies = [
+ "citationberg",
+ "hayagriva",
  "quick-xml 0.37.5",
  "thiserror 2.0.21",
  "wdconv-core",

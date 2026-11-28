@@ -66,5 +66,7 @@ typst-pdf = "0.13.1"
 typst-assets = { version = "0.13.1", features = ["fonts"] }
 minijinja = { version = "2.7", features = ["fuel"] }
 syntect = { version = "5.2", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
+hayagriva = "0.8"
+citationberg = "0.5"
 
 
