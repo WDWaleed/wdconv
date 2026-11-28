@@ -180,7 +180,7 @@ pub fn write_docsite(
                     .as_deref()
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                 crossref: options.crossref.as_deref(),
-                crossref_ext: ".html",
+                crossref_chapter_fmt: Some((".html", 0)),
             };
             render_body(events, &mut body_bytes, &ctx)?;
             Ok(())

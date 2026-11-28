@@ -296,7 +296,7 @@ pub fn write_epub(
                     .as_deref()
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                 crossref: opts.crossref.as_deref(),
-                crossref_ext: ".xhtml",
+                crossref_chapter_fmt: Some((".xhtml", 1)),
             };
             let mut title = String::new();
             let mut flags = ChapterFlags::default();
@@ -383,7 +383,7 @@ pub fn write_epub(
                                 .as_deref()
                                 .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                             crossref: opts.crossref.as_deref(),
-                            crossref_ext: ".xhtml",
+                            crossref_chapter_fmt: Some((".xhtml", 1)),
                         };
 
                         let mut title = String::new();

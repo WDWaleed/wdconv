@@ -28,8 +28,9 @@ pub struct RenderCtx<'r> {
     pub highlight_theme: &'r str,
     /// M20: cross-chapter reference index.
     pub crossref: Option<&'r CrossRefMap>,
-    /// M20: chapter file extension for multi-file cross-ref links (e.g. `".xhtml"`, `".html"`, or `""` for single-file).
-    pub crossref_ext: &'r str,
+    /// M20: `(ext, index_offset)` for multi-file cross-ref links (e.g. `Some((".xhtml", 1))` for EPUB,
+    /// `Some((".html", 0))` for Docsite, `None` for single-file HTML).
+    pub crossref_chapter_fmt: Option<(&'r str, usize)>,
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -497,15 +498,14 @@ impl R<'_, '_> {
                     if CrossRefMap::is_crossref_id(frag) {
                         if let Some(map) = self.ctx.crossref {
                             if let Some(entry) = map.get(frag) {
-                                let href = if self.ctx.crossref_ext.is_empty() {
-                                    format!("#{}", safe_id(frag))
-                                } else {
-                                    format!(
+                                let href = match self.ctx.crossref_chapter_fmt {
+                                    Some((ext, offset)) => format!(
                                         "ch{:04}{}#{}",
-                                        entry.chapter_index + 1,
-                                        self.ctx.crossref_ext,
+                                        entry.chapter_index + offset,
+                                        ext,
                                         safe_id(frag)
-                                    )
+                                    ),
+                                    None => format!("#{}", safe_id(frag)),
                                 };
                                 let a = self.attr(attr, "");
                                 let mut h = String::new();
