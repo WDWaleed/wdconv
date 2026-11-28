@@ -20,3 +20,9 @@ name = "docx_writer"
 path = "fuzz_targets/docx_writer.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "docx_reader"
+path = "fuzz_targets/docx_reader.rs"
+test = false
+doc = false

@@ -329,9 +329,10 @@ fn docx_10b_writer_strips_unsafe_ir_urls() {
 fn docx_11_determinism_and_multi_chapter() {
     set_epoch();
     let d = tmpdir("docx_det");
+    let out_dir = tmpdir("docx_det_out");
     write(&d, "01.md", "# Chapter One\n\nAlpha.\n");
     write(&d, "02.md", "# Chapter Two\n\nBeta.\n");
-    let (a, b) = (d.join("out/a.docx"), d.join("out/b.docx"));
+    let (a, b) = (out_dir.join("a.docx"), out_dir.join("b.docx"));
     convert(&opts(&d, &a)).unwrap();
     convert(&opts(&d, &b)).unwrap();
     assert_eq!(
@@ -342,4 +343,87 @@ fn docx_11_determinism_and_multi_chapter() {
     let mut z = zip::ZipArchive::new(std::fs::File::open(&a).unwrap()).unwrap();
     let doc = read_zip_str(&mut z, "word/document.xml");
     assert!(doc.contains("<w:br w:type=\"page\"/>"));
+}
+
+#[test]
+fn docx_12_reader_roundtrip_semantic_equivalence() {
+    set_epoch();
+    let d = tmpdir("docx_rt");
+    write(&d, "pic.png", png(1));
+    write(
+        &d,
+        "01.md",
+        "# Roundtrip Heading\n\n\
+         Paragraph with **bold**, *italic*, `code`, and [link](https://example.com).\n\n\
+         - item one\n- item two\n\n\
+         | H1 | H2 |\n|:---|---:|\n| L | R |\n\n\
+         Footnote[^1] and image ![alt](pic.png).\n\n[^1]: Note text.\n",
+    );
+
+    let docx1 = d.join("out/first.docx");
+    convert(&opts(&d, &docx1)).unwrap();
+
+    // Round-trip: DOCX -> DOCX and DOCX -> EPUB via FsProvider
+    let docx2 = d.join("out/second.docx");
+    convert(&opts(&docx1, &docx2)).unwrap();
+    assert_all_xml_well_formed(&docx2);
+
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&docx2).unwrap()).unwrap();
+    let doc = read_zip_str(&mut z, "word/document.xml");
+    assert!(doc.contains("w:val=\"Heading1\""));
+    assert!(doc.contains("<w:b/>"));
+    assert!(doc.contains("<w:i/>"));
+    assert!(doc.contains("<w:rStyle w:val=\"CodeChar\"/>"));
+    assert!(doc.contains("<w:numPr>"));
+    assert!(doc.contains("<w:tbl>"));
+    assert!(doc.contains("<w:footnoteReference w:id=\"1\"/>"));
+    assert!(doc.contains("<w:drawing>"));
+
+    let epub_out = d.join("out/from_docx.epub");
+    let epub_summary = convert(&opts(&docx1, &epub_out)).unwrap();
+    assert_eq!(epub_summary.chapters, 1);
+    assert!(epub_out.is_file());
+}
+
+#[test]
+fn docx_13_reader_hostile_archives_via_pipeline() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    set_epoch();
+    let d = tmpdir("docx_hostile_reader");
+
+    // 1. Path traversal archive
+    let bad_path_docx = d.join("traversal.docx");
+    {
+        let f = std::fs::File::create(&bad_path_docx).unwrap();
+        let mut zw = ZipWriter::new(f);
+        zw.start_file("../escape.xml", SimpleFileOptions::default())
+            .unwrap();
+        zw.write_all(b"<x/>").unwrap();
+        zw.finish().unwrap();
+    }
+    let err = convert(&opts(&bad_path_docx, &d.join("out/t.epub"))).unwrap_err();
+    assert!(err.to_string().contains("unsafe archive entry path"));
+
+    // 2. Deeply nested XML (> max_nesting)
+    let deep_docx = d.join("deep.docx");
+    {
+        let f = std::fs::File::create(&deep_docx).unwrap();
+        let mut zw = ZipWriter::new(f);
+        zw.start_file("word/document.xml", SimpleFileOptions::default())
+            .unwrap();
+        let mut xml = String::new();
+        for _ in 0..300 {
+            xml.push_str("<a>");
+        }
+        for _ in 0..300 {
+            xml.push_str("</a>");
+        }
+        zw.write_all(xml.as_bytes()).unwrap();
+        zw.finish().unwrap();
+    }
+    let err2 = convert(&opts(&deep_docx, &d.join("out/d.epub"))).unwrap_err();
+    assert!(err2.to_string().contains("nesting depth"));
 }
