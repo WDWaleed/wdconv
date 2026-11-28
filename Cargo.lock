@@ -3756,10 +3756,12 @@ dependencies = [
  "bumpalo",
  "ego-tree",
  "pulldown-cmark",
+ "quick-xml 0.37.5",
  "scraper",
  "wdconv-assets",
  "wdconv-core",
  "wdconv-ir",
+ "zip",
 ]
 
 [[package]]
