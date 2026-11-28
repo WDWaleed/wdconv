@@ -202,8 +202,7 @@ impl<P: ChapterProvider> ChapterProvider for FilteredProvider<'_, P> {
 }
 
 fn clone_attr_into<'b>(arena: &'b bumpalo::Bump, attr: wdconv_ir::Attr<'_>) -> wdconv_ir::Attr<'b> {
-    attr.map(|a| wdconv_ir::make_attr(arena, a.id, a.classes, a.kvs))
-        .flatten()
+    attr.and_then(|a| wdconv_ir::make_attr(arena, a.id, a.classes, a.kvs))
 }
 
 fn clone_event_into<'b>(arena: &'b bumpalo::Bump, ev: Event<'_>) -> Event<'b> {

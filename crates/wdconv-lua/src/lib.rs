@@ -40,8 +40,57 @@ pub fn create_sandboxed_lua() -> Result<Lua, LuaFilterError> {
     // Remove base globals that touch the filesystem or dynamic code loading.
     globals.set("dofile", Value::Nil)?;
     globals.set("loadfile", Value::Nil)?;
+    install_redos_guard(&lua)?;
     tree::register_pandoc_helpers(&lua)?;
     Ok(lua)
+}
+
+/// Guard Lua's C-level pattern matching (`string.find`, `string.match`, `string.gmatch`,
+/// `string.gsub`) against catastrophic backtracking (ReDoS), since C calls do not yield to
+/// VM instruction hooks.
+fn install_redos_guard(lua: &Lua) -> Result<(), LuaFilterError> {
+    let string_tbl: Table = lua.globals().get("string")?;
+    for fn_name in ["find", "match", "gmatch", "gsub"] {
+        let orig: mlua::Function = string_tbl.get(fn_name)?;
+        let guarded = lua.create_function(move |_lua, args: mlua::MultiValue| {
+            let mut it = args.iter();
+            let subj_len = match it.next() {
+                Some(Value::String(s)) => s.as_bytes().len(),
+                _ => 0,
+            };
+            if let Some(Value::String(pat)) = it.next() {
+                let pat_str = pat.to_str()?;
+                if subj_len > 16 && count_lua_quantifiers(&pat_str) >= 4 {
+                    return Err(mlua::Error::RuntimeError(
+                        "Lua pattern rejected: potential ReDoS (too many backtracking quantifiers)"
+                            .into(),
+                    ));
+                }
+            }
+            orig.call::<mlua::MultiValue>(args)
+        })?;
+        string_tbl.set(fn_name, guarded)?;
+    }
+    Ok(())
+}
+
+fn count_lua_quantifiers(pat: &str) -> usize {
+    let mut count = 0usize;
+    let mut escaped = false;
+    for b in pat.bytes() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if b == b'%' {
+            escaped = true;
+            continue;
+        }
+        if matches!(b, b'*' | b'+' | b'-') {
+            count += 1;
+        }
+    }
+    count
 }
 
 /// Default per-filter Lua VM memory ceiling (32 MiB).
