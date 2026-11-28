@@ -4342,6 +4342,7 @@ dependencies = [
  "wdconv-pandoc",
  "wdconv-readers",
  "wdconv-testkit",
+ "wdconv-wasm",
  "wdconv-writers",
  "zip",
 ]

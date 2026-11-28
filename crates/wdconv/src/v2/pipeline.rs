@@ -17,6 +17,7 @@ use wdconv_core::{
 };
 use wdconv_ir::{Atom, Event, ReadOutput, Tag};
 use wdconv_lua::{Filter as _, LuaFilter};
+use wdconv_wasm::WasmFilter;
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
@@ -158,10 +159,32 @@ fn parse_raw(s: &str) -> Result<RawPolicy> {
     }
 }
 
-/// Wraps a [`ChapterProvider`] to apply configured Lua filters per chapter inside a chapter arena.
+enum PipelineFilter {
+    Lua(LuaFilter),
+    Wasm(WasmFilter),
+}
+
+impl PipelineFilter {
+    fn apply<'a>(
+        &self,
+        arena: &'a bumpalo::Bump,
+        doc: &mut wdconv_ir::Document<'a>,
+    ) -> Result<()> {
+        match self {
+            Self::Lua(f) => f
+                .apply(arena, doc)
+                .map_err(|e| Error::Write(format!("lua filter `{}` failed: {e}", f.name()))),
+            Self::Wasm(f) => f
+                .apply(arena, doc)
+                .map_err(|e| Error::Write(format!("wasm filter `{}` failed: {e}", f.name()))),
+        }
+    }
+}
+
+/// Wraps a [`ChapterProvider`] to apply configured Lua/WASM filters per chapter inside a chapter arena.
 struct FilteredProvider<'p, P: ChapterProvider> {
     inner: &'p P,
-    filters: &'p [LuaFilter],
+    filters: &'p [PipelineFilter],
     max_nesting: usize,
 }
 
@@ -188,9 +211,7 @@ impl<P: ChapterProvider> ChapterProvider for FilteredProvider<'_, P> {
                     }
                 })?;
             for filter in self.filters {
-                filter.apply(&filter_arena, &mut doc).map_err(|e| {
-                    Error::Write(format!("lua filter `{}` failed: {e}", filter.name()))
-                })?;
+                filter.apply(&filter_arena, &mut doc)?;
             }
             let filtered_out = ReadOutput {
                 meta: out.meta,
@@ -573,28 +594,33 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         None => wdconv_readers::DocxTrackedChanges::Accept,
     };
 
-    // M18.3: Load configured `[[filters]]` (Lua 5.4 sandboxed filters).
-    let mut lua_filters: Vec<LuaFilter> = Vec::with_capacity(cfg.filters.len());
+    // M18.3 / M19.3: Load configured `[[filters]]` (Lua 5.4 and sandboxed WASM filters).
+    let mut lua_filters: Vec<PipelineFilter> = Vec::with_capacity(cfg.filters.len());
     for f in &cfg.filters {
+        let path = if f.path.is_relative() {
+            let from_cfg = cfg_dir.join(&f.path);
+            if from_cfg.is_file() {
+                from_cfg
+            } else {
+                root.join(&f.path)
+            }
+        } else {
+            f.path.clone()
+        };
         match f.filter_type.as_str() {
             "lua" => {
-                let path = if f.path.is_relative() {
-                    let from_cfg = cfg_dir.join(&f.path);
-                    if from_cfg.is_file() {
-                        from_cfg
-                    } else {
-                        root.join(&f.path)
-                    }
-                } else {
-                    f.path.clone()
-                };
                 let filter = LuaFilter::from_file(&path)
                     .map_err(|e| Error::Config(format!("failed to load Lua filter: {e}")))?;
-                lua_filters.push(filter);
+                lua_filters.push(PipelineFilter::Lua(filter));
+            }
+            "wasm" => {
+                let filter = WasmFilter::from_file(&path)
+                    .map_err(|e| Error::Config(format!("failed to load WASM filter: {e}")))?;
+                lua_filters.push(PipelineFilter::Wasm(filter));
             }
             other => {
                 return Err(Error::Config(format!(
-                    "unsupported filter type `{other}` (expected `lua`)"
+                    "unsupported filter type `{other}` (expected `lua` or `wasm`)"
                 )));
             }
         }

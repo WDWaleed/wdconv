@@ -2,6 +2,9 @@
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BVec;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use thiserror::Error;
 use wasmtime::{
     Config, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
@@ -20,6 +23,8 @@ use wdconv_ir::{
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 32 * 1024 * 1024;
 /// Default per-invocation instruction fuel budget.
 pub const DEFAULT_FUEL_LIMIT: u64 = 10_000_000;
+/// Default per-invocation epoch watchdog timeout (2 seconds).
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Errors produced by the WASM filter runtime.
 #[derive(Debug, Error)]
@@ -40,6 +45,8 @@ pub enum WasmFilterError {
     MissingExport(&'static str),
     #[error("WASM guest memory out of bounds: {0}")]
     MemoryBounds(String),
+    #[error("WASM filter exceeded execution timeout")]
+    Timeout,
 }
 
 impl From<AbiError> for WasmFilterError {
@@ -72,6 +79,7 @@ pub struct WasmFilter {
     module: Module,
     memory_limit: usize,
     fuel_limit: u64,
+    timeout: Duration,
 }
 
 impl std::fmt::Debug for WasmFilter {
@@ -98,6 +106,7 @@ impl WasmFilter {
             module,
             memory_limit: DEFAULT_MEMORY_LIMIT_BYTES,
             fuel_limit: DEFAULT_FUEL_LIMIT,
+            timeout: DEFAULT_TIMEOUT,
         };
         filter.verify_abi_version()?;
         Ok(filter)
@@ -123,6 +132,13 @@ impl WasmFilter {
     #[must_use]
     pub fn with_fuel_limit(mut self, fuel: u64) -> Self {
         self.fuel_limit = fuel;
+        self
+    }
+
+    /// Override the epoch watchdog timeout duration.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
         self
     }
 
@@ -187,7 +203,40 @@ impl WasmFilter {
             .write(&mut store, in_ptr as usize, input)
             .map_err(|e| WasmFilterError::MemoryBounds(e.to_string()))?;
 
-        let packed = filter_fn.call(&mut store, (in_ptr, in_len))?;
+        store.set_epoch_deadline(1);
+        let timed_out = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let wd_engine = self.engine.clone();
+        let wd_timed_out = Arc::clone(&timed_out);
+        let wd_done = Arc::clone(&done);
+        let timeout = self.timeout;
+        let watchdog = std::thread::spawn(move || {
+            let deadline = Instant::now() + timeout;
+            while !wd_done.load(Ordering::Acquire) {
+                let now = Instant::now();
+                if now >= deadline {
+                    wd_timed_out.store(true, Ordering::Release);
+                    wd_engine.increment_epoch();
+                    break;
+                }
+                std::thread::park_timeout(deadline - now);
+            }
+        });
+
+        let call_res = filter_fn.call(&mut store, (in_ptr, in_len));
+        done.store(true, Ordering::Release);
+        watchdog.thread().unpark();
+        let _ = watchdog.join();
+
+        let packed = match call_res {
+            Ok(v) => v,
+            Err(e) => {
+                if timed_out.load(Ordering::Acquire) {
+                    return Err(WasmFilterError::Timeout);
+                }
+                return Err(WasmFilterError::Wasm(e));
+            }
+        };
         let out_ptr = (packed >> 32) as usize;
         let out_len = (packed & 0xFFFF_FFFF) as usize;
 
@@ -599,6 +648,30 @@ mod tests {
             .with_fuel_limit(5_000);
         let err = filter.filter_abi_bytes(&[]).unwrap_err();
         assert!(matches!(err, WasmFilterError::Wasm(_)), "got: {err:?}");
+    }
+
+    #[test]
+    fn enforces_epoch_interruption_watchdog() {
+        let wat = r#"
+            (module
+                (memory (export "memory") 1)
+                (func (export "wdconv_abi_version") (result i32) (i32.const 1))
+                (func (export "wdconv_alloc") (param i32) (result i32) (i32.const 0))
+                (func (export "wdconv_filter") (param i32 i32) (result i64)
+                    (loop $inf
+                        (br $inf)
+                    )
+                    (i64.const 0)
+                )
+            )
+        "#;
+        let wasm = wat::parse_str(wat).unwrap();
+        let filter = WasmFilter::from_bytes("epoch_loop", &wasm)
+            .unwrap()
+            .with_fuel_limit(1_000_000_000)
+            .with_timeout(Duration::from_millis(50));
+        let err = filter.filter_abi_bytes(&[]).unwrap_err();
+        assert!(matches!(err, WasmFilterError::Timeout), "got: {err:?}");
     }
 
     #[test]
