@@ -1,3 +1,4 @@
+use crate::docx::{write_docx, DocxOptions};
 use crate::epub::{write_epub, EpubOptions};
 use crate::html::{write_single_html, HtmlOptions};
 use crate::markdown::{write_markdown, MarkdownOptions};
@@ -200,6 +201,39 @@ impl Writer for MarkdownWriter {
     }
 }
 
+/// Writer for ECMA-376 `.docx` documents.
+#[derive(Debug, Default, Clone)]
+pub struct DocxWriter {
+    pub options: DocxOptions,
+}
+
+impl DocxWriter {
+    pub fn new(options: DocxOptions) -> Self {
+        Self { options }
+    }
+}
+
+impl Writer for DocxWriter {
+    fn id(&self) -> &'static str {
+        "docx"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["docx"]
+    }
+
+    fn write(
+        &self,
+        provider: &dyn ChapterProvider,
+        plan: &BookPlan,
+        assets: &AssetStore,
+        report: &Report,
+        sink: &mut dyn WriteSeek,
+    ) -> Result<WriteSummary> {
+        write_docx(provider, plan, assets, &self.options, report, sink)
+    }
+}
+
 /// Registry of writers supporting resolution by explicit format string or output file extension.
 pub struct WriterRegistry {
     writers: Vec<Box<dyn Writer>>,
@@ -225,6 +259,7 @@ impl WriterRegistry {
         reg.register(Box::new(SingleHtmlWriter::default()));
         reg.register(Box::new(DocsiteWriter::default()));
         reg.register(Box::new(MarkdownWriter::default()));
+        reg.register(Box::new(DocxWriter::default()));
         reg
     }
 

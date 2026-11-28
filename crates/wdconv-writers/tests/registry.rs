@@ -20,6 +20,8 @@ fn test_writer_registry_resolution() {
     assert_eq!(w5.id(), "epub");
     let w6 = reg.resolve(None, Path::new("book.typ")).unwrap();
     assert_eq!(w6.id(), "typst");
+    let w7 = reg.resolve(None, Path::new("book.docx")).unwrap();
+    assert_eq!(w7.id(), "docx");
 
     // 3. Unknown explicit ID fails naming choices
     let err1 = reg.resolve(Some("pdf"), Path::new("out.pdf")).unwrap_err();
@@ -27,8 +29,8 @@ fn test_writer_registry_resolution() {
     assert!(err1.to_string().contains("epub, typst"));
 
     // 4. Unknown extension fails naming choices
-    let err2 = reg.resolve(None, Path::new("book.docx")).unwrap_err();
-    assert!(err2.to_string().contains("cannot infer format from `.docx`"));
+    let err2 = reg.resolve(None, Path::new("book.xyz")).unwrap_err();
+    assert!(err2.to_string().contains("cannot infer format from `.xyz`"));
     assert!(err2.to_string().contains("epub|typst"));
 
     // 5. No extension fails

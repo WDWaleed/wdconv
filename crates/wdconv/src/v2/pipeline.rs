@@ -12,8 +12,8 @@ use wdconv_core::{
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
-    write_docsite, write_epub, write_markdown, write_single_html, write_typst, BookPlan,
-    EpubOptions, HtmlOptions, MarkdownOptions, TypstOptions,
+    write_docsite, write_docx, write_epub, write_markdown, write_single_html, write_typst,
+    BookPlan, DocxOptions, EpubOptions, HtmlOptions, MarkdownOptions, TypstOptions,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub enum Format {
     Docsite,
     SingleHtml,
     Markdown,
+    Docx,
 }
 
 impl Format {
@@ -40,8 +41,9 @@ impl Format {
             "single-html" | "html-single" | "standalone-html" => Ok(Format::SingleHtml),
             "html" | "htm" => Ok(Format::SingleHtml),
             "markdown" | "md" | "commonmark" => Ok(Format::Markdown),
+            "docx" => Ok(Format::Docx),
             other => Err(Error::Config(format!(
-                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html, markdown{})",
+                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html, markdown, docx{})",
                 if cfg!(feature = "pdf") { ", pdf" } else { "" }
             ))),
         }
@@ -80,7 +82,7 @@ impl Format {
                 } else {
                     Format::parse(e).map_err(|_| {
                         Error::Config(format!(
-                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html|markdown{}",
+                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html|markdown|docx{}",
                             if cfg!(feature = "pdf") { "|pdf" } else { "" }
                         ))
                     })
@@ -468,6 +470,16 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 asset_prefix: "images/".into(),
             };
             write_markdown(&provider, &plan, &assets, &md_opts, &report, &mut writer)?
+        }
+        Format::Docx => {
+            let jobs = opts.jobs.or(cfg.build.jobs).unwrap_or(1);
+            let docx_opts = DocxOptions {
+                raw,
+                toc: cfg.output.docx.as_ref().and_then(|d| d.toc).unwrap_or(opts.toc),
+                modified: meta.modified.clone().unwrap_or_default(),
+                jobs,
+            };
+            write_docx(&provider, &plan, &assets, &docx_opts, &report, &mut writer)?
         }
         #[cfg(feature = "pdf")]
         Format::Pdf => {

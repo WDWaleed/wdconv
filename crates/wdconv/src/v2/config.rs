@@ -83,6 +83,13 @@ pub struct OutputConfig {
     pub epub: EpubConfig,
     pub pdf: PdfConfig,
     pub html: HtmlConfig,
+    pub docx: Option<DocxConfig>,
+}
+
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DocxConfig {
+    pub toc: Option<bool>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -366,6 +373,14 @@ fn merge_output(child: OutputConfig, base: OutputConfig, cfg_dir: &Path, base_di
         epub: merge_epub(child.epub, base.epub, cfg_dir, base_dir),
         pdf: merge_pdf(child.pdf, base.pdf),
         html: merge_html(child.html, base.html),
+        docx: match (child.docx, base.docx) {
+            (Some(c), Some(b)) => Some(DocxConfig {
+                toc: c.toc.or(b.toc),
+            }),
+            (Some(c), None) => Some(c),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        },
     }
 }
 
