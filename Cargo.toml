@@ -12,6 +12,7 @@ members = [
     "crates/wdconv-academic",
     "crates/wdconv-lua",
     "crates/wdconv-filter-sdk",
+    "crates/wdconv-wasm",
 ]
 resolver = "2"
 
@@ -42,6 +43,7 @@ wdconv-pandoc = { path = "crates/wdconv-pandoc" }
 wdconv-academic = { path = "crates/wdconv-academic" }
 wdconv-lua = { path = "crates/wdconv-lua" }
 wdconv-filter-sdk = { path = "crates/wdconv-filter-sdk" }
+wdconv-wasm = { path = "crates/wdconv-wasm" }
 bumpalo = { version = "3", features = ["collections"] }
 pulldown-cmark = { version = "0.12", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -73,5 +75,7 @@ syntect = { version = "5.2", default-features = false, features = ["default-synt
 hayagriva = "0.8"
 citationberg = "0.5"
 mlua = { version = "0.10", features = ["lua54", "vendored"] }
+wasmtime = { version = "34", default-features = false, features = ["cranelift", "runtime", "component-model"] }
+rmp-serde = "1.3"
 
 
