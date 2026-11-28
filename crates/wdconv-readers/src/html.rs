@@ -227,6 +227,15 @@ fn nesting_exceeds(src: &str, limit: usize) -> bool {
 }
 
 pub fn read_html<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
+    read_html_with_resolver(arena, src, ctx, &|_, _| None)
+}
+
+pub(crate) fn read_html_with_resolver<'a>(
+    arena: &'a Bump,
+    src: &str,
+    ctx: &'a ReadCtx<'a>,
+    img_resolver: &dyn Fn(&ReadCtx<'_>, &str) -> Option<String>,
+) -> ReadOutput<'a> {
     if nesting_exceeds(src, ctx.limits.max_nesting.saturating_mul(4)) {
         let e = StreamError::new(format!(
             "{}: markup nesting deeper than {} (rejected before parsing)",
@@ -298,7 +307,7 @@ pub fn read_html<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> Rea
                         )));
                         break;
                     }
-                    descend = open_element(&mut st, el, node);
+                    descend = open_element(&mut st, el, node, img_resolver);
                 }
                 _ => {}
             }
@@ -345,6 +354,7 @@ fn open_element<'a, 'c>(
     st: &mut St<'a, 'c>,
     el: &scraper::node::Element,
     node: ego_tree::NodeRef<'_, Node>,
+    img_resolver: &dyn Fn(&ReadCtx<'_>, &str) -> Option<String>,
 ) -> bool {
     let name = el.name();
     if is_skipped(name) {
@@ -439,7 +449,11 @@ fn open_element<'a, 'c>(
         }
         "img" => {
             st.ensure_implicit();
-            let url = resolve_image(a, st.ctx, el.attr("src").unwrap_or(""));
+            let raw_src = el.attr("src").unwrap_or("");
+            let url = match img_resolver(st.ctx, raw_src) {
+                Some(resolved) => a.alloc_str(&resolved),
+                None => resolve_image(a, st.ctx, raw_src),
+            };
             let alt = a.alloc_str(el.attr("alt").unwrap_or(""));
             let title = a.alloc_str(el.attr("title").unwrap_or(""));
             st.out.push(Event::Start(Tag::Image {

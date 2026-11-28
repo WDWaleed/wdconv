@@ -3,12 +3,16 @@
 use crate::archive::{
     check_archive_len, normalize_archive_rel_path, read_bounded_entry, validate_entry_headers,
 };
+use crate::common::ReadCtx;
+use crate::html::read_html_with_resolver;
+use bumpalo::Bump;
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::Event as XmlEvent;
 use std::collections::HashMap;
 use std::io::Cursor;
-use wdconv_core::text::percent_decode;
+use wdconv_core::text::{percent_decode, url_has_scheme};
 use wdconv_core::{Direction, Error, Limits, Report, Result};
+use wdconv_ir::ReadOutput;
 use zip::ZipArchive;
 
 /// Publication-level metadata extracted from an EPUB OPF package document.
@@ -612,6 +616,183 @@ pub fn inspect_epub_package(
     parse_opf_xml(&opf_bytes, &opf_path, source)
 }
 
+/// Bounds-checked, extracted EPUB archive with parsed OPF, TOC navigation, and file map.
+#[derive(Debug)]
+pub struct SafeEpubArchive {
+    pub package: OpfPackage,
+    pub nav: Vec<NavEntry>,
+    pub files: HashMap<String, Vec<u8>>,
+}
+
+/// Extract an entire `.epub` archive into memory with R-5 (zip bomb) and R-6 (path traversal) checks.
+pub fn extract_safe_epub(
+    bytes: &[u8],
+    limits: &Limits,
+    report: &Report,
+    source: &str,
+) -> Result<SafeEpubArchive> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::Read {
+        source_name: source.to_string(),
+        message: format!("invalid epub zip archive: {e}"),
+    })?;
+    check_archive_len(&archive, limits, "epub")?;
+
+    let max_entry_bytes = limits.max_file_bytes.max(1024);
+    let mut total_remaining = max_entry_bytes.saturating_mul(4);
+    let mut files: HashMap<String, Vec<u8>> = HashMap::new();
+
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| Error::Read {
+            source_name: source.to_string(),
+            message: format!("failed reading zip entry {i}: {e}"),
+        })?;
+        let name = entry.name().replace('\\', "/");
+        if !validate_entry_headers(
+            &entry,
+            &name,
+            max_entry_bytes,
+            total_remaining,
+            source,
+            report,
+            "epub",
+        )? {
+            continue;
+        }
+        let data = read_bounded_entry(
+            entry,
+            max_entry_bytes,
+            &mut total_remaining,
+            source,
+            &name,
+        )?;
+        files.insert(name, data);
+    }
+
+    let container_bytes = files.get("META-INF/container.xml").ok_or_else(|| Error::Read {
+        source_name: source.to_string(),
+        message: "missing META-INF/container.xml in epub archive".into(),
+    })?;
+    let opf_path = parse_container_xml(container_bytes, source)?;
+    let opf_bytes = files.get(&opf_path).ok_or_else(|| Error::Read {
+        source_name: source.to_string(),
+        message: format!("missing OPF package `{opf_path}` in epub archive"),
+    })?;
+    let package = parse_opf_xml(opf_bytes, &opf_path, source)?;
+
+    let mut nav = package
+        .nav_href
+        .as_deref()
+        .and_then(|href| files.get(href).map(|b| parse_nav_xhtml(b, href)))
+        .unwrap_or_default();
+
+    if nav.is_empty() {
+        if let Some(ncx_item) = package
+            .toc_ncx_id
+            .as_deref()
+            .and_then(|id| package.manifest.get(id))
+        {
+            if let Some(ncx_bytes) = files.get(&ncx_item.href) {
+                nav = parse_toc_ncx(ncx_bytes, &ncx_item.href);
+            }
+        }
+    }
+
+    Ok(SafeEpubArchive {
+        package,
+        nav,
+        files,
+    })
+}
+
+fn find_nav_title<'a>(entries: &'a [NavEntry], target_href: &str) -> Option<&'a str> {
+    for e in entries {
+        let base = e.href.split('#').next().unwrap_or("");
+        if base == target_href && !e.title.is_empty() {
+            return Some(&e.title);
+        }
+        if let Some(t) = find_nav_title(&e.children, target_href) {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// Stream a single linear, reflowable spine chapter from a [`SafeEpubArchive`] through `read_html`.
+pub fn read_epub_spine_chapter<'a>(
+    arena: &'a Bump,
+    archive: &SafeEpubArchive,
+    spine_index: usize,
+    ctx: &'a ReadCtx<'a>,
+) -> Result<ReadOutput<'a>> {
+    let chapters = resolve_spine_items(&archive.package, ctx.report, ctx.source);
+    let item = chapters.get(spine_index).ok_or_else(|| Error::Read {
+        source_name: ctx.source.to_string(),
+        message: format!(
+            "epub spine index {spine_index} out of bounds ({} chapters)",
+            chapters.len()
+        ),
+    })?;
+    let raw_bytes = archive.files.get(&item.href).ok_or_else(|| Error::Read {
+        source_name: ctx.source.to_string(),
+        message: format!("missing spine chapter `{}` in epub archive", item.href),
+    })?;
+    let html_str = String::from_utf8_lossy(raw_bytes);
+    let chapter_dir = dir_of(&item.href);
+
+    let mut out = read_html_with_resolver(arena, &html_str, ctx, &|c, raw_src| {
+        let trimmed = raw_src.trim();
+        if trimmed.is_empty() || url_has_scheme(trimmed) {
+            return None;
+        }
+        let decoded = percent_decode(trimmed.split(['#', '?']).next().unwrap_or(""));
+        let Some(arch_path) = normalize_archive_rel_path(chapter_dir, &decoded) else {
+            c.report.warn(
+                "image-outside-root",
+                c.source,
+                format!("epub image escapes archive root: {decoded}"),
+            );
+            return Some(String::new());
+        };
+        let Some(img_bytes) = archive.files.get(&arch_path) else {
+            c.report.warn(
+                "image-missing",
+                c.source,
+                format!("epub image not found: {arch_path}"),
+            );
+            return Some(String::new());
+        };
+        let ext = arch_path.rsplit('.').next().unwrap_or("png");
+        match c
+            .assets
+            .register_bytes(img_bytes.clone(), ext, c.limits.max_image_bytes)
+        {
+            Ok(asset_url) => Some(asset_url),
+            Err(e) => {
+                c.report.warn("image-rejected", c.source, e.to_string());
+                Some(String::new())
+            }
+        }
+    });
+
+    if out.meta.title.is_none() {
+        if let Some(t) = find_nav_title(&archive.nav, &item.href) {
+            out.meta.title = Some(t.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// Convenience wrapper to extract and read a single spine chapter from raw `.epub` bytes.
+pub fn read_epub_chapter_from_bytes<'a>(
+    arena: &'a Bump,
+    bytes: &[u8],
+    spine_index: usize,
+    ctx: &'a ReadCtx<'a>,
+) -> Result<ReadOutput<'a>> {
+    let archive = extract_safe_epub(bytes, ctx.limits, ctx.report, ctx.source)?;
+    read_epub_spine_chapter(arena, &archive, spine_index, ctx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -768,5 +949,79 @@ mod tests {
         assert_eq!(items[0].id, "c1");
         let diags = report.into_diagnostics();
         assert!(diags.iter().any(|d| d.code == "epub-fixed-layout-skipped"));
+    }
+
+    #[test]
+    fn streams_spine_chapters_and_registers_archive_images() {
+        use std::path::Path;
+        use wdconv_assets::AssetStore;
+        use wdconv_core::RawPolicy;
+        use wdconv_ir::{Atom, Event, Tag};
+
+        let container = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+        </container>"#;
+        let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Pic Book</dc:title></metadata>
+          <manifest>
+            <item id="ch1" href="text/ch01.xhtml" media-type="application/xhtml+xml"/>
+            <item id="img1" href="images/fig.png" media-type="image/png"/>
+          </manifest>
+          <spine><itemref idref="ch1"/></spine>
+        </package>"#;
+        let ch1 = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"><body>
+          <h1>First Chapter</h1>
+          <p>See <img src="../images/fig.png" alt="Diagram"/></p>
+        </body></html>"#;
+        let fake_png = b"\x89PNG\r\n\x1a\n";
+
+        let epub = make_zip(&[
+            ("META-INF/container.xml", container),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/text/ch01.xhtml", ch1),
+            ("OEBPS/images/fig.png", fake_png),
+        ]);
+
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = ReadCtx {
+            assets: &assets,
+            report: &report,
+            root: Path::new("."),
+            base_dir: Path::new("."),
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: "pic.epub",
+        };
+        let arena = Bump::new();
+        let out = read_epub_chapter_from_bytes(&arena, &epub, 0, &ctx).unwrap();
+        assert_eq!(out.meta.title.as_deref(), Some("First Chapter"));
+        let evs: Vec<_> = out.events.map(|r| r.unwrap()).collect();
+        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::Image { .. }))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Diagram")))));
+        assert_eq!(assets.list().len(), 1);
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_zip_bomb_in_epub() {
+        let evil = make_zip(&[("../evil.xml", b"<x/>")]);
+        let err = extract_safe_epub(&evil, &Limits::default(), &Report::new(), "evil.epub")
+            .expect_err("expected path traversal error");
+        assert!(err.to_string().contains("unsafe archive entry path"));
+
+        let container = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
+        let big = vec![b'A'; 4096];
+        let bomb = make_zip(&[("META-INF/container.xml", container), ("big.txt", &big)]);
+        let tiny_limits = Limits {
+            max_file_bytes: 1024,
+            ..Limits::default()
+        };
+        let err = extract_safe_epub(&bomb, &tiny_limits, &Report::new(), "bomb.epub")
+            .expect_err("expected size limit error");
+        assert!(matches!(err, Error::Limit(_)));
     }
 }
