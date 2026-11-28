@@ -4,8 +4,9 @@ use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use std::collections::BTreeMap;
 use std::io::Write;
 use wdconv_assets::AssetStore;
-use wdconv_core::text::{xml_attr, xml_text};
+use wdconv_core::text::{humanize, url_has_scheme, url_is_safe, xml_attr, xml_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
+use wdconv_ir::{Atom, Event, QuoteKind, Tag, TagKind};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -206,22 +207,431 @@ fn build_styles_xml() -> String {
     out
 }
 
+/// Inline formatting state tracked across nested IR inline tags.
+#[derive(Debug, Default, Clone, Copy)]
+struct InlineStyle {
+    bold: u32,
+    italic: u32,
+    underline: u32,
+    strike: u32,
+    sup: u32,
+    sub: u32,
+    small_caps: u32,
+    hyperlink: u32,
+}
+
+impl InlineStyle {
+    fn write_rpr(&self, out: &mut String, is_code: bool) {
+        let has_any = is_code
+            || self.bold > 0
+            || self.italic > 0
+            || self.underline > 0
+            || self.strike > 0
+            || self.sup > 0
+            || self.sub > 0
+            || self.small_caps > 0
+            || self.hyperlink > 0;
+        if !has_any {
+            return;
+        }
+        out.push_str("<w:rPr>");
+        if is_code {
+            out.push_str("<w:rStyle w:val=\"CodeChar\"/>");
+        } else if self.hyperlink > 0 {
+            out.push_str("<w:rStyle w:val=\"Hyperlink\"/>");
+        }
+        if self.bold > 0 {
+            out.push_str("<w:b/>");
+        }
+        if self.italic > 0 {
+            out.push_str("<w:i/>");
+        }
+        if self.underline > 0 {
+            out.push_str("<w:u w:val=\"single\"/>");
+        }
+        if self.strike > 0 {
+            out.push_str("<w:strike/>");
+        }
+        if self.sup > 0 {
+            out.push_str("<w:vertAlign w:val=\"superscript\"/>");
+        } else if self.sub > 0 {
+            out.push_str("<w:vertAlign w:val=\"subscript\"/>");
+        }
+        if self.small_caps > 0 {
+            out.push_str("<w:smallCaps/>");
+        }
+        out.push_str("</w:rPr>");
+    }
+}
+
+struct ImgAccum {
+    url: String,
+    title: String,
+    alt: String,
+}
+
+/// Streaming OOXML body renderer for a single chapter into `word/document.xml`.
+struct DocxChapterRenderer<'a> {
+    body: &'a mut String,
+    rels: &'a mut Vec<DocRel>,
+    next_rel_id: &'a mut usize,
+    report: &'a Report,
+    source: &'a str,
+    raw: RawPolicy,
+    style: InlineStyle,
+    in_para: bool,
+    implicit_para: bool,
+    in_code_block: bool,
+    quote_depth: usize,
+    def_depth: usize,
+    in_caption: bool,
+    open_hyperlinks: Vec<bool>,
+    quote_kinds: Vec<QuoteKind>,
+    img: Option<ImgAccum>,
+    stack: Vec<TagKind>,
+}
+
+impl<'a> DocxChapterRenderer<'a> {
+    fn open_para(&mut self, p_style: Option<&str>, extra_ppr: Option<&str>) {
+        if self.in_para {
+            self.close_para();
+        }
+        self.body.push_str("<w:p>");
+        let effective_style = p_style.or(if self.quote_depth > 0 {
+            Some("Quote")
+        } else {
+            None
+        });
+        if effective_style.is_some() || extra_ppr.is_some() || self.def_depth > 0 {
+            self.body.push_str("<w:pPr>");
+            if let Some(st) = effective_style {
+                self.body
+                    .push_str(&format!("<w:pStyle w:val=\"{}\"/>", xml_attr(st)));
+            }
+            if self.def_depth > 0 && effective_style.is_none() {
+                self.body.push_str("<w:ind w:left=\"720\"/>");
+            }
+            if let Some(ex) = extra_ppr {
+                self.body.push_str(ex);
+            }
+            self.body.push_str("</w:pPr>");
+        }
+        self.in_para = true;
+        self.implicit_para = false;
+    }
+
+    fn close_para(&mut self) {
+        if self.in_para {
+            self.body.push_str("</w:p>\n");
+            self.in_para = false;
+            self.implicit_para = false;
+        }
+    }
+
+    fn ensure_para(&mut self) {
+        if !self.in_para {
+            self.open_para(None, None);
+            self.implicit_para = true;
+        }
+    }
+
+    fn emit_run(&mut self, text: &str, is_code: bool) {
+        self.ensure_para();
+        self.body.push_str("<w:r>");
+        self.style.write_rpr(self.body, is_code);
+        self.body.push_str("<w:t xml:space=\"preserve\">");
+        self.body.push_str(&xml_text(text));
+        self.body.push_str("</w:t></w:r>");
+    }
+
+    fn add_external_rel(&mut self, rel_type: &str, target: &str) -> String {
+        let id = format!("rId{}", *self.next_rel_id);
+        *self.next_rel_id += 1;
+        self.rels.push(DocRel {
+            id: id.clone(),
+            rel_type: rel_type.to_string(),
+            target: target.to_string(),
+            external: true,
+        });
+        id
+    }
+
+    fn start(&mut self, tag: Tag<'_>) -> Result<()> {
+        let kind = tag.kind();
+        self.stack.push(kind);
+
+        if self.img.is_some() {
+            return Ok(());
+        }
+
+        match tag {
+            Tag::Paragraph | Tag::Plain => {
+                if !self.in_para {
+                    self.open_para(None, None);
+                }
+            }
+            Tag::Heading { level, .. } => {
+                let l = level.clamp(1, 6);
+                let st = format!("Heading{l}");
+                self.open_para(Some(&st), None);
+            }
+            Tag::BlockQuote | Tag::Callout(_) => {
+                self.close_para();
+                self.quote_depth += 1;
+            }
+            Tag::CodeBlock { .. } => {
+                self.in_code_block = true;
+                self.open_para(Some("CodeBlock"), None);
+            }
+            Tag::DefinitionList => {
+                self.close_para();
+            }
+            Tag::DefinitionTerm => {
+                self.open_para(None, None);
+                self.style.bold += 1;
+            }
+            Tag::DefinitionDef => {
+                self.close_para();
+                self.def_depth += 1;
+            }
+            Tag::LineBlock => {
+                self.close_para();
+            }
+            Tag::Line => {
+                self.open_para(None, None);
+            }
+            Tag::Caption => {
+                self.in_caption = true;
+                self.style.italic += 1;
+                self.open_para(None, None);
+            }
+            Tag::Emphasis => self.style.italic += 1,
+            Tag::Strong => self.style.bold += 1,
+            Tag::Strikethrough => self.style.strike += 1,
+            Tag::Superscript => self.style.sup += 1,
+            Tag::Subscript => self.style.sub += 1,
+            Tag::Underline => self.style.underline += 1,
+            Tag::SmallCaps => self.style.small_caps += 1,
+            Tag::Quoted(q) => {
+                self.quote_kinds.push(q);
+                match q {
+                    QuoteKind::Double => self.emit_run("\u{201C}", false),
+                    QuoteKind::Single => self.emit_run("\u{2018}", false),
+                }
+            }
+            Tag::Link { url, .. } => {
+                self.ensure_para();
+                let u = url.trim();
+                if u.is_empty() || !url_is_safe(u) {
+                    if !u.is_empty() {
+                        self.report.warn(
+                            "unsafe-link-stripped",
+                            self.source,
+                            format!("unsafe link scheme stripped in DOCX: {u}"),
+                        );
+                    }
+                    self.open_hyperlinks.push(false);
+                } else if let Some(frag) = u.strip_prefix('#') {
+                    self.style.hyperlink += 1;
+                    self.body.push_str(&format!(
+                        "<w:hyperlink w:anchor=\"{}\">",
+                        xml_attr(frag)
+                    ));
+                    self.open_hyperlinks.push(true);
+                } else if url_has_scheme(u) {
+                    self.style.hyperlink += 1;
+                    let rid = self.add_external_rel(
+                        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+                        u,
+                    );
+                    self.body
+                        .push_str(&format!("<w:hyperlink r:id=\"{}\">", xml_attr(&rid)));
+                    self.open_hyperlinks.push(true);
+                } else {
+                    // Relative internal link without fragment: render text cleanly
+                    self.open_hyperlinks.push(false);
+                }
+            }
+            Tag::Image { url, title, .. } => {
+                self.img = Some(ImgAccum {
+                    url: url.to_string(),
+                    title: title.to_string(),
+                    alt: String::new(),
+                });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, kind: TagKind) -> Result<()> {
+        let popped = self
+            .stack
+            .pop()
+            .ok_or_else(|| Error::Write("unbalanced stream: End without Start".into()))?;
+        if popped != kind {
+            return Err(Error::Write(format!(
+                "unbalanced stream: expected End({popped:?}), found End({kind:?})"
+            )));
+        }
+
+        if kind == TagKind::Image {
+            if let Some(img) = self.img.take() {
+                let _ = (&img.url, &img.title);
+                if !img.alt.is_empty() {
+                    self.emit_run(&format!("[Image: {}]", img.alt), false);
+                }
+            }
+            return Ok(());
+        }
+        if self.img.is_some() {
+            return Ok(());
+        }
+
+        match kind {
+            TagKind::Paragraph | TagKind::Plain | TagKind::Heading | TagKind::Line => {
+                self.close_para();
+            }
+            TagKind::BlockQuote | TagKind::Callout => {
+                self.close_para();
+                self.quote_depth = self.quote_depth.saturating_sub(1);
+            }
+            TagKind::CodeBlock => {
+                self.close_para();
+                self.in_code_block = false;
+            }
+            TagKind::DefinitionTerm => {
+                self.style.bold = self.style.bold.saturating_sub(1);
+                self.close_para();
+            }
+            TagKind::DefinitionDef => {
+                self.close_para();
+                self.def_depth = self.def_depth.saturating_sub(1);
+            }
+            TagKind::Caption => {
+                self.style.italic = self.style.italic.saturating_sub(1);
+                self.close_para();
+                self.in_caption = false;
+            }
+            TagKind::Emphasis => self.style.italic = self.style.italic.saturating_sub(1),
+            TagKind::Strong => self.style.bold = self.style.bold.saturating_sub(1),
+            TagKind::Strikethrough => self.style.strike = self.style.strike.saturating_sub(1),
+            TagKind::Superscript => self.style.sup = self.style.sup.saturating_sub(1),
+            TagKind::Subscript => self.style.sub = self.style.sub.saturating_sub(1),
+            TagKind::Underline => self.style.underline = self.style.underline.saturating_sub(1),
+            TagKind::SmallCaps => {
+                self.style.small_caps = self.style.small_caps.saturating_sub(1);
+            }
+            TagKind::Quoted => {
+                if let Some(q) = self.quote_kinds.pop() {
+                    match q {
+                        QuoteKind::Double => self.emit_run("\u{201D}", false),
+                        QuoteKind::Single => self.emit_run("\u{2019}", false),
+                    }
+                }
+            }
+            TagKind::Link => {
+                if let Some(true) = self.open_hyperlinks.pop() {
+                    self.body.push_str("</w:hyperlink>");
+                    self.style.hyperlink = self.style.hyperlink.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn atom(&mut self, a: Atom<'_>) -> Result<()> {
+        if let Some(img) = self.img.as_mut() {
+            match a {
+                Atom::Text(t) => img.alt.push_str(t),
+                Atom::Code { text, .. } => img.alt.push_str(text),
+                Atom::SoftBreak | Atom::HardBreak => img.alt.push(' '),
+                _ => {}
+            }
+            return Ok(());
+        }
+
+        match a {
+            Atom::Text(t) => {
+                if self.in_code_block {
+                    let mut lines = t.split('\n').peekable();
+                    while let Some(line) = lines.next() {
+                        if !line.is_empty() {
+                            self.emit_run(line, false);
+                        }
+                        if lines.peek().is_some() {
+                            self.ensure_para();
+                            self.body.push_str("<w:r><w:br/></w:r>");
+                        }
+                    }
+                } else {
+                    self.emit_run(t, false);
+                }
+            }
+            Atom::Code { text, .. } => {
+                self.emit_run(text, true);
+            }
+            Atom::SoftBreak => {
+                if self.in_code_block {
+                    self.ensure_para();
+                    self.body.push_str("<w:r><w:br/></w:r>");
+                } else {
+                    self.emit_run(" ", false);
+                }
+            }
+            Atom::HardBreak => {
+                self.ensure_para();
+                self.body.push_str("<w:r><w:br/></w:r>");
+            }
+            Atom::Rule => {
+                self.close_para();
+                self.body.push_str(
+                    "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr></w:p>\n",
+                );
+            }
+            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
+                match self.raw {
+                    RawPolicy::Strip => {
+                        self.report.warn(
+                            "raw-dropped",
+                            self.source,
+                            format!("raw {format} content dropped"),
+                        );
+                    }
+                    RawPolicy::Escape | RawPolicy::Allow => {
+                        self.emit_run(text, false);
+                    }
+                }
+            }
+            Atom::Citation(c) => {
+                self.emit_run(&format!("[{}]", c.key), false);
+            }
+            Atom::Math { source, .. } => {
+                self.emit_run(source, true);
+            }
+            Atom::FootnoteReference(label) => {
+                self.emit_run(&format!("[^{label}]"), false);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Write a book as an ECMA-376 `.docx` archive to `sink`.
 pub fn write_docx(
-    _provider: &dyn ChapterProvider,
+    provider: &dyn ChapterProvider,
     plan: &BookPlan,
     assets: &AssetStore,
-    _opts: &DocxOptions,
-    _report: &Report,
+    opts: &DocxOptions,
+    report: &Report,
     sink: &mut dyn WriteSeek,
 ) -> Result<WriteSummary> {
     if plan.chapters.is_empty() {
         return Err(Error::Write("no chapters to write".into()));
     }
 
-    let mut zip = ZipWriter::new(sink);
-
-    let rels = vec![
+    let mut rels = vec![
         DocRel {
             id: "rId1".into(),
             rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
@@ -238,6 +648,64 @@ pub fn write_docx(
             external: false,
         },
     ];
+    let mut next_rel_id: usize = 3;
+
+    let mut doc_body = String::with_capacity(64 * 1024);
+    if !plan.meta.title.trim().is_empty() {
+        doc_body.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>\n",
+            xml_text(&plan.meta.title)
+        ));
+    }
+
+    for (idx, entry) in plan.chapters.iter().enumerate() {
+        if idx > 0 {
+            doc_body.push_str("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>\n");
+        }
+        let source = entry.source.display().to_string();
+        let _ = humanize(&entry.stem);
+        provider.with_chapter(entry, &mut |out| {
+            let mut renderer = DocxChapterRenderer {
+                body: &mut doc_body,
+                rels: &mut rels,
+                next_rel_id: &mut next_rel_id,
+                report,
+                source: &source,
+                raw: opts.raw,
+                style: InlineStyle::default(),
+                in_para: false,
+                implicit_para: false,
+                in_code_block: false,
+                quote_depth: 0,
+                def_depth: 0,
+                in_caption: false,
+                open_hyperlinks: Vec::new(),
+                quote_kinds: Vec::new(),
+                img: None,
+                stack: Vec::new(),
+            };
+            for ev in out.events {
+                match ev.map_err(|e| Error::Read {
+                    source_name: source.clone(),
+                    message: e.message,
+                })? {
+                    Event::Start(t) => renderer.start(t)?,
+                    Event::End(k) => renderer.end(k)?,
+                    Event::Atom(a) => renderer.atom(a)?,
+                }
+            }
+            renderer.close_para();
+            if !renderer.stack.is_empty() {
+                return Err(Error::Read {
+                    source_name: source.clone(),
+                    message: "event stream ended with unclosed elements".into(),
+                });
+            }
+            Ok(())
+        })?;
+    }
+
+    let mut zip = ZipWriter::new(sink);
 
     let image_exts: BTreeMap<String, &'static str> = BTreeMap::new();
     let content_types = build_content_types(false, &image_exts);
@@ -266,7 +734,6 @@ pub fn write_docx(
 
     zip.start_file("word/document.xml", deflated())
         .map_err(wz)?;
-    let title = xml_text(&plan.meta.title);
     let doc_xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
          <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
@@ -276,7 +743,7 @@ pub fn write_docx(
                      xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" \
                      xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\n\
          <w:body>\n\
-         <w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>{title}</w:t></w:r></w:p>\n\
+         {doc_body}\
          <w:sectPr/>\n\
          </w:body>\n\
          </w:document>\n"
