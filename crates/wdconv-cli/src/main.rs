@@ -6,9 +6,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::Level;
 
 mod cli;
+mod doctor;
 mod output;
 
-use cli::Cli;
+use cli::{Cli, Commands};
 use output::ConsoleReporter;
 use wdconv::ConvertOptions;
 
@@ -37,6 +38,17 @@ fn main() {
 }
 
 fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
+    if let Some(cmd) = args.command {
+        return match cmd {
+            Commands::Doctor => doctor::run_doctor(),
+        };
+    }
+
+    let input_dir = args
+        .input_dir
+        .clone()
+        .ok_or_else(|| "input path missing: pass INPUT_DIR or a subcommand (e.g. `doctor`)".to_string())?;
+
     let output_ext_v2 = args
         .output
         .as_ref()
@@ -61,14 +73,13 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .unwrap_or(false);
 
     // .docx and .epub inputs must also route to v2 — v1 only handles directories.
-    let input_is_archive = args
-        .input_dir
+    let input_is_archive = input_dir
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("docx") || e.eq_ignore_ascii_case("epub"));
 
     if args.v2 || args.to.is_some() || output_ext_v2 || input_is_archive {
-        return run_v2(args, reporter);
+        return run_v2(args, input_dir, reporter);
     }
 
     // Validate title presence (declared optional in clap to allow future metadata.txt fallback)
@@ -83,16 +94,16 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
     }
 
     // Verify input directory exists
-    if !args.input_dir.exists() {
+    if !input_dir.exists() {
         return Err(format!(
             "input path does not exist: {}",
-            args.input_dir.display()
+            input_dir.display()
         ));
     }
-    if !args.input_dir.is_dir() {
+    if !input_dir.is_dir() {
         return Err(format!(
             "input path is not a directory: {}",
-            args.input_dir.display()
+            input_dir.display()
         ));
     }
 
@@ -152,9 +163,9 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
     let options = builder.build().map_err(|e| e.to_string())?;
 
     if args.dry_run {
-        reporter.progress(&format!("Scanning {} ...", args.input_dir.display()));
+        reporter.progress(&format!("Scanning {} ...", input_dir.display()));
         let (plan, report) =
-            wdconv::plan_dir_with_report(&args.input_dir, &options).map_err(|e| e.to_string())?;
+            wdconv::plan_dir_with_report(&input_dir, &options).map_err(|e| e.to_string())?;
 
         reporter
             .print_tree(&plan.to_string())
@@ -179,11 +190,11 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         return Ok(());
     }
 
-    reporter.progress(&format!("Scanning {} ...", args.input_dir.display()));
+    reporter.progress(&format!("Scanning {} ...", input_dir.display()));
     reporter.progress("Converting files ...");
 
     let report =
-        wdconv::convert_dir(&args.input_dir, &output_path, &options).map_err(|e| e.to_string())?;
+        wdconv::convert_dir(&input_dir, &output_path, &options).map_err(|e| e.to_string())?;
 
     reporter.finish(&output_path.display().to_string(), &report);
     Ok(())
@@ -216,7 +227,7 @@ fn parse_source_date_epoch() -> Result<Option<SystemTime>, String> {
     }
 }
 
-fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
+fn run_v2(args: Cli, input_dir: PathBuf, _reporter: &ConsoleReporter) -> Result<(), String> {
     let output_path = match args.output {
         Some(p) => p,
         None => {
@@ -231,7 +242,7 @@ fn run_v2(args: Cli, _reporter: &ConsoleReporter) -> Result<(), String> {
         ));
     }
     let opts = wdconv::v2::ConvertOptions {
-        input: args.input_dir,
+        input: input_dir,
         output: output_path.clone(),
         format: args.to,
         config: args.config,

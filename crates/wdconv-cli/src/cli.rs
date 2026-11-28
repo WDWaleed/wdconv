@@ -1,6 +1,6 @@
 //! Command-line argument parsing definitions for `wdconv`.
 
-use clap::{ArgAction, Parser, ValueEnum};
+use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use wdconv::ConvertOptions;
 
@@ -14,9 +14,13 @@ use wdconv::ConvertOptions;
     long_about = None
 )]
 pub struct Cli {
+    /// Optional subcommand (`doctor`, etc.)
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+
     /// Folder containing the source files
     #[arg(value_name = "INPUT_DIR")]
-    pub input_dir: PathBuf,
+    pub input_dir: Option<PathBuf>,
 
     /// Book title (optional in CLI arguments to allow future fallback to metadata.txt)
     #[arg(short = 't', long = "title", value_name = "TITLE")]
@@ -134,6 +138,13 @@ pub struct Cli {
     /// Errors only (suppress warnings and summary progress)
     #[arg(short = 'q', long = "quiet")]
     pub quiet: bool,
+}
+
+/// Top-level CLI subcommands.
+#[derive(Subcommand, Debug, Clone)]
+pub enum Commands {
+    /// Check external publishing tools (EPUBCheck, Typst, Pandoc, LuaLaTeX)
+    Doctor,
 }
 
 /// CLI argument choice for section divider page generation.
