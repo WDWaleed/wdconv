@@ -1,12 +1,12 @@
 //! Streaming ECMA-376 (`.docx`) writer consuming IR event streams (M13).
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use std::collections::BTreeMap;
-use std::io::Write;
-use wdconv_assets::AssetStore;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
+use wdconv_assets::{media_type_for_ext, strip_scheme, AssetData, AssetStore};
 use wdconv_core::text::{humanize, url_has_scheme, url_is_safe, xml_attr, xml_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
-use wdconv_ir::{Align, Atom, Event, QuoteKind, Tag, TagKind};
+use wdconv_ir::{Align, Atom, Event, MathNotation, QuoteKind, Tag, TagKind};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -264,6 +264,37 @@ fn build_numbering_xml(start_overrides: &[(u32, u32)]) -> String {
     out
 }
 
+/// Collected footnote entry for `word/footnotes.xml`.
+struct FootnoteEntry {
+    id: u32,
+    body: String,
+}
+
+/// Render `word/footnotes.xml` with separator, continuationSeparator, and collected footnotes.
+fn build_footnotes_xml(footnotes: &[FootnoteEntry]) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+         <w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
+                      xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
+                      xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\n\
+         <w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>\n\
+         <w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>\n",
+    );
+    for fn_entry in footnotes {
+        let body = if fn_entry.body.trim().is_empty() {
+            "<w:p><w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr></w:p>\n".to_string()
+        } else {
+            fn_entry.body.clone()
+        };
+        out.push_str(&format!(
+            "<w:footnote w:id=\"{}\">\n{body}</w:footnote>\n",
+            fn_entry.id
+        ));
+    }
+    out.push_str("</w:footnotes>\n");
+    out
+}
+
 /// Inline formatting state tracked across nested IR inline tags.
 #[derive(Debug, Default, Clone, Copy)]
 struct InlineStyle {
@@ -334,6 +365,14 @@ struct DocxChapterRenderer<'a> {
     next_rel_id: &'a mut usize,
     numbering_overrides: &'a mut Vec<(u32, u32)>,
     next_num_id: &'a mut u32,
+    footnotes: &'a mut Vec<FootnoteEntry>,
+    next_footnote_id: &'a mut u32,
+    chapter_footnote_ids: HashMap<String, u32>,
+    active_footnote: Option<(u32, String)>,
+    media_rels: &'a mut BTreeMap<String, String>,
+    image_exts: &'a mut BTreeMap<String, &'static str>,
+    next_doc_pr_id: &'a mut usize,
+    assets: &'a AssetStore,
     report: &'a Report,
     source: &'a str,
     raw: RawPolicy,
@@ -359,6 +398,28 @@ struct DocxChapterRenderer<'a> {
 }
 
 impl<'a> DocxChapterRenderer<'a> {
+    fn out_buf(&mut self) -> &mut String {
+        if let Some((_, ref mut fb)) = self.active_footnote {
+            fb
+        } else {
+            self.body
+        }
+    }
+
+    fn push_xml(&mut self, s: &str) {
+        self.out_buf().push_str(s);
+    }
+
+    fn alloc_footnote_id(&mut self, label: &str) -> u32 {
+        if let Some(&id) = self.chapter_footnote_ids.get(label) {
+            return id;
+        }
+        let id = *self.next_footnote_id;
+        *self.next_footnote_id += 1;
+        self.chapter_footnote_ids.insert(label.to_string(), id);
+        id
+    }
+
     fn open_para(&mut self, p_style: Option<&str>, extra_ppr: Option<&str>) {
         if self.in_para {
             self.close_para();
@@ -366,8 +427,10 @@ impl<'a> DocxChapterRenderer<'a> {
         if self.in_table_cell {
             self.cell_had_para = true;
         }
-        self.body.push_str("<w:p>");
-        let effective_style = p_style.or(if self.quote_depth > 0 {
+        self.push_xml("<w:p>");
+        let effective_style = p_style.or(if self.active_footnote.is_some() {
+            Some("FootnoteText")
+        } else if self.quote_depth > 0 {
             Some("Quote")
         } else {
             None
@@ -385,27 +448,25 @@ impl<'a> DocxChapterRenderer<'a> {
             || list_pr.is_some()
             || jc.is_some()
         {
-            self.body.push_str("<w:pPr>");
+            self.push_xml("<w:pPr>");
             if let Some(st) = effective_style {
-                self.body
-                    .push_str(&format!("<w:pStyle w:val=\"{}\"/>", xml_attr(st)));
+                self.push_xml(&format!("<w:pStyle w:val=\"{}\"/>", xml_attr(st)));
             }
             if let Some((num_id, ilvl)) = list_pr {
-                self.body.push_str(&format!(
+                self.push_xml(&format!(
                     "<w:numPr><w:ilvl w:val=\"{ilvl}\"/><w:numId w:val=\"{num_id}\"/></w:numPr>"
                 ));
             }
             if let Some(align_val) = jc {
-                self.body
-                    .push_str(&format!("<w:jc w:val=\"{align_val}\"/>"));
+                self.push_xml(&format!("<w:jc w:val=\"{align_val}\"/>"));
             }
             if self.def_depth > 0 && effective_style.is_none() {
-                self.body.push_str("<w:ind w:left=\"720\"/>");
+                self.push_xml("<w:ind w:left=\"720\"/>");
             }
             if let Some(ex) = extra_ppr {
-                self.body.push_str(ex);
+                self.push_xml(ex);
             }
-            self.body.push_str("</w:pPr>");
+            self.push_xml("</w:pPr>");
         }
         self.in_para = true;
         self.implicit_para = false;
@@ -416,7 +477,7 @@ impl<'a> DocxChapterRenderer<'a> {
 
     fn close_para(&mut self) {
         if self.in_para {
-            self.body.push_str("</w:p>\n");
+            self.push_xml("</w:p>\n");
             self.in_para = false;
             self.implicit_para = false;
         }
@@ -431,11 +492,13 @@ impl<'a> DocxChapterRenderer<'a> {
 
     fn emit_run(&mut self, text: &str, is_code: bool) {
         self.ensure_para();
-        self.body.push_str("<w:r>");
-        self.style.write_rpr(self.body, is_code);
-        self.body.push_str("<w:t xml:space=\"preserve\">");
-        self.body.push_str(&xml_text(text));
-        self.body.push_str("</w:t></w:r>");
+        let mut rpr = String::new();
+        self.style.write_rpr(&mut rpr, is_code);
+        self.push_xml("<w:r>");
+        self.push_xml(&rpr);
+        self.push_xml("<w:t xml:space=\"preserve\">");
+        self.push_xml(&xml_text(text));
+        self.push_xml("</w:t></w:r>");
     }
 
     fn add_external_rel(&mut self, rel_type: &str, target: &str) -> String {
@@ -501,7 +564,7 @@ impl<'a> DocxChapterRenderer<'a> {
             }
             Tag::Table { .. } => {
                 self.close_para();
-                self.body.push_str(
+                self.push_xml(
                     "<w:tbl><w:tblPr><w:tblBorders>\
                      <w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
                      <w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/>\
@@ -516,9 +579,9 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.in_table_head = true;
             }
             Tag::TableRow => {
-                self.body.push_str("<w:tr>");
+                self.push_xml("<w:tr>");
                 if self.in_table_head {
-                    self.body.push_str("<w:trPr><w:tblHeader/></w:trPr>");
+                    self.push_xml("<w:trPr><w:tblHeader/></w:trPr>");
                 }
             }
             Tag::TableCell {
@@ -534,22 +597,22 @@ impl<'a> DocxChapterRenderer<'a> {
                 if header {
                     self.style.bold += 1;
                 }
-                self.body.push_str("<w:tc>");
+                self.push_xml("<w:tc>");
                 if colspan > 1 || rowspan > 1 || header {
-                    self.body.push_str("<w:tcPr>");
+                    self.push_xml("<w:tcPr>");
                     if colspan > 1 {
                         self.body
                             .push_str(&format!("<w:gridSpan w:val=\"{colspan}\"/>"));
                     }
                     if rowspan > 1 {
-                        self.body.push_str("<w:vMerge w:val=\"restart\"/>");
+                        self.push_xml("<w:vMerge w:val=\"restart\"/>");
                     }
                     if header {
-                        self.body.push_str(
+                        self.push_xml(
                             "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EDEDED\"/>",
                         );
                     }
-                    self.body.push_str("</w:tcPr>");
+                    self.push_xml("</w:tcPr>");
                 }
             }
             Tag::DefinitionList => {
@@ -573,6 +636,16 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.in_caption = true;
                 self.style.italic += 1;
                 self.open_para(None, None);
+            }
+            Tag::FootnoteDefinition { label } => {
+                self.close_para();
+                let id = self.alloc_footnote_id(label);
+                self.active_footnote = Some((id, String::new()));
+                self.open_para(Some("FootnoteText"), None);
+                self.push_xml(
+                    "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>\
+                     <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>",
+                );
             }
             Tag::Emphasis => self.style.italic += 1,
             Tag::Strong => self.style.bold += 1,
@@ -602,7 +675,7 @@ impl<'a> DocxChapterRenderer<'a> {
                     self.open_hyperlinks.push(false);
                 } else if let Some(frag) = u.strip_prefix('#') {
                     self.style.hyperlink += 1;
-                    self.body.push_str(&format!(
+                    self.push_xml(&format!(
                         "<w:hyperlink w:anchor=\"{}\">",
                         xml_attr(frag)
                     ));
@@ -646,9 +719,65 @@ impl<'a> DocxChapterRenderer<'a> {
 
         if kind == TagKind::Image {
             if let Some(img) = self.img.take() {
-                let _ = (&img.url, &img.title);
-                if !img.alt.is_empty() {
-                    self.emit_run(&format!("[Image: {}]", img.alt), false);
+                if let Some(asset_name) = strip_scheme(&img.url) {
+                    if let Some(asset) = self.assets.list().into_iter().find(|a| a.name == asset_name) {
+                        let rid = if let Some(existing) = self.media_rels.get(asset_name) {
+                            existing.clone()
+                        } else {
+                            let id = format!("rId{}", *self.next_rel_id);
+                            *self.next_rel_id += 1;
+                            self.rels.push(DocRel {
+                                id: id.clone(),
+                                rel_type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image".into(),
+                                target: format!("media/{}", asset.name),
+                                external: false,
+                            });
+                            if let Some((_, ext)) = asset.name.rsplit_once('.') {
+                                let ext_l = ext.to_ascii_lowercase();
+                                if let Some(mime) = media_type_for_ext(&ext_l) {
+                                    self.image_exts.insert(ext_l, mime);
+                                }
+                            }
+                            self.media_rels.insert(asset_name.to_string(), id.clone());
+                            id
+                        };
+                        let doc_pr_id = *self.next_doc_pr_id;
+                        *self.next_doc_pr_id += 1;
+                        let alt_attr = xml_attr(&img.alt);
+                        let descr_attr = if img.title.is_empty() {
+                            alt_attr.clone()
+                        } else {
+                            xml_attr(&img.title)
+                        };
+                        let name_attr = xml_attr(&asset.name);
+                        self.ensure_para();
+                        self.push_xml(&format!(
+                            "<w:r><w:drawing>\
+                             <wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">\
+                             <wp:extent cx=\"3657600\" cy=\"2743200\"/>\
+                             <wp:docPr id=\"{doc_pr_id}\" name=\"{alt_attr}\" descr=\"{descr_attr}\"/>\
+                             <a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">\
+                             <pic:pic><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"{name_attr}\"/><pic:cNvPicPr/></pic:nvPicPr>\
+                             <pic:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+                             <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"3657600\" cy=\"2743200\"/></a:xfrm>\
+                             <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>\
+                             </pic:pic></a:graphicData></a:graphic>\
+                             </wp:inline></w:drawing></w:r>"
+                        ));
+                    } else if !img.alt.is_empty() {
+                        self.emit_run(&format!("[Image: {}]", img.alt), false);
+                    }
+                } else {
+                    if !img.url.is_empty() && !url_is_safe(&img.url) {
+                        self.report.warn(
+                            "unsafe-image-url",
+                            self.source,
+                            format!("unsafe image URL stripped in DOCX: {}", img.url),
+                        );
+                    }
+                    if !img.alt.is_empty() {
+                        self.emit_run(&format!("[Image: {}]", img.alt), false);
+                    }
                 }
             }
             return Ok(());
@@ -679,13 +808,13 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.pending_task_prefix = None;
             }
             TagKind::Table => {
-                self.body.push_str("</w:tbl>\n");
+                self.push_xml("</w:tbl>\n");
             }
             TagKind::TableHead => {
                 self.in_table_head = false;
             }
             TagKind::TableRow => {
-                self.body.push_str("</w:tr>\n");
+                self.push_xml("</w:tr>\n");
             }
             TagKind::TableCell => {
                 self.close_para();
@@ -693,9 +822,9 @@ impl<'a> DocxChapterRenderer<'a> {
                     self.style.bold = self.style.bold.saturating_sub(1);
                 }
                 if !self.cell_had_para {
-                    self.body.push_str("<w:p/>");
+                    self.push_xml("<w:p/>");
                 }
-                self.body.push_str("</w:tc>");
+                self.push_xml("</w:tc>");
                 self.in_table_cell = false;
                 self.cell_align = Align::Default;
                 self.cell_header = false;
@@ -712,6 +841,12 @@ impl<'a> DocxChapterRenderer<'a> {
                 self.style.italic = self.style.italic.saturating_sub(1);
                 self.close_para();
                 self.in_caption = false;
+            }
+            TagKind::FootnoteDefinition => {
+                self.close_para();
+                if let Some((id, body)) = self.active_footnote.take() {
+                    self.footnotes.push(FootnoteEntry { id, body });
+                }
             }
             TagKind::Emphasis => self.style.italic = self.style.italic.saturating_sub(1),
             TagKind::Strong => self.style.bold = self.style.bold.saturating_sub(1),
@@ -732,7 +867,7 @@ impl<'a> DocxChapterRenderer<'a> {
             }
             TagKind::Link => {
                 if let Some(true) = self.open_hyperlinks.pop() {
-                    self.body.push_str("</w:hyperlink>");
+                    self.push_xml("</w:hyperlink>");
                     self.style.hyperlink = self.style.hyperlink.saturating_sub(1);
                 }
             }
@@ -762,7 +897,7 @@ impl<'a> DocxChapterRenderer<'a> {
                         }
                         if lines.peek().is_some() {
                             self.ensure_para();
-                            self.body.push_str("<w:r><w:br/></w:r>");
+                            self.push_xml("<w:r><w:br/></w:r>");
                         }
                     }
                 } else {
@@ -775,18 +910,18 @@ impl<'a> DocxChapterRenderer<'a> {
             Atom::SoftBreak => {
                 if self.in_code_block {
                     self.ensure_para();
-                    self.body.push_str("<w:r><w:br/></w:r>");
+                    self.push_xml("<w:r><w:br/></w:r>");
                 } else {
                     self.emit_run(" ", false);
                 }
             }
             Atom::HardBreak => {
                 self.ensure_para();
-                self.body.push_str("<w:r><w:br/></w:r>");
+                self.push_xml("<w:r><w:br/></w:r>");
             }
             Atom::Rule => {
                 self.close_para();
-                self.body.push_str(
+                self.push_xml(
                     "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr></w:p>\n",
                 );
             }
@@ -807,11 +942,36 @@ impl<'a> DocxChapterRenderer<'a> {
             Atom::Citation(c) => {
                 self.emit_run(&format!("[{}]", c.key), false);
             }
-            Atom::Math { source, .. } => {
-                self.emit_run(source, true);
+            Atom::Math {
+                display,
+                source,
+                notation,
+            } => {
+                if notation == MathNotation::Latex {
+                    match wdconv_academic::math::latex_to_omml(source, display) {
+                        Ok(omml) => {
+                            self.ensure_para();
+                            self.push_xml(&omml);
+                        }
+                        Err(_) => {
+                            self.report.warn(
+                                "math-unsupported",
+                                self.source,
+                                format!("unsupported LaTeX math: {source}"),
+                            );
+                            self.emit_run(source, true);
+                        }
+                    }
+                } else {
+                    self.emit_run(source, true);
+                }
             }
             Atom::FootnoteReference(label) => {
-                self.emit_run(&format!("[^{label}]"), false);
+                let id = self.alloc_footnote_id(label);
+                self.ensure_para();
+                self.push_xml(&format!(
+                    "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"
+                ));
             }
         }
         Ok(())
@@ -851,6 +1011,11 @@ pub fn write_docx(
     let mut next_rel_id: usize = 3;
     let mut numbering_overrides: Vec<(u32, u32)> = Vec::new();
     let mut next_num_id: u32 = 3;
+    let mut footnotes: Vec<FootnoteEntry> = Vec::new();
+    let mut next_footnote_id: u32 = 1;
+    let mut media_rels: BTreeMap<String, String> = BTreeMap::new();
+    let mut image_exts: BTreeMap<String, &'static str> = BTreeMap::new();
+    let mut next_doc_pr_id: usize = 1;
 
     let mut doc_body = String::with_capacity(64 * 1024);
     if !plan.meta.title.trim().is_empty() {
@@ -873,6 +1038,14 @@ pub fn write_docx(
                 next_rel_id: &mut next_rel_id,
                 numbering_overrides: &mut numbering_overrides,
                 next_num_id: &mut next_num_id,
+                footnotes: &mut footnotes,
+                next_footnote_id: &mut next_footnote_id,
+                chapter_footnote_ids: HashMap::new(),
+                active_footnote: None,
+                media_rels: &mut media_rels,
+                image_exts: &mut image_exts,
+                next_doc_pr_id: &mut next_doc_pr_id,
+                assets,
                 report,
                 source: &source,
                 raw: opts.raw,
@@ -917,10 +1090,22 @@ pub fn write_docx(
         })?;
     }
 
+    let has_footnotes = !footnotes.is_empty();
+    if has_footnotes {
+        let id = format!("rId{next_rel_id}");
+        rels.push(DocRel {
+            id,
+            rel_type:
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+                    .into(),
+            target: "footnotes.xml".into(),
+            external: false,
+        });
+    }
+
     let mut zip = ZipWriter::new(sink);
 
-    let image_exts: BTreeMap<String, &'static str> = BTreeMap::new();
-    let content_types = build_content_types(false, &image_exts);
+    let content_types = build_content_types(has_footnotes, &image_exts);
     zip.start_file("[Content_Types].xml", deflated())
         .map_err(wz)?;
     zip.write_all(content_types.as_bytes()).map_err(wio)?;
@@ -935,6 +1120,37 @@ pub fn write_docx(
         .map_err(wz)?;
     zip.write_all(build_numbering_xml(&numbering_overrides).as_bytes())
         .map_err(wio)?;
+
+    if has_footnotes {
+        zip.start_file("word/footnotes.xml", deflated())
+            .map_err(wz)?;
+        zip.write_all(build_footnotes_xml(&footnotes).as_bytes())
+            .map_err(wio)?;
+    }
+
+    let mut media_buf = vec![0u8; 64 * 1024];
+    for a in assets.list() {
+        if !media_rels.contains_key(&a.name) {
+            continue;
+        }
+        let opts_a = if a.media_type == "image/svg+xml" {
+            deflated()
+        } else {
+            stored()
+        };
+        zip.start_file(format!("word/media/{}", a.name), opts_a)
+            .map_err(wz)?;
+        let mut r: Box<dyn Read> = match &a.data {
+            AssetData::File(_) | AssetData::Bytes(_) => AssetStore::open(&a)?,
+        };
+        loop {
+            let n = r.read(&mut media_buf).map_err(wio)?;
+            if n == 0 {
+                break;
+            }
+            zip.write_all(&media_buf[..n]).map_err(wio)?;
+        }
+    }
 
     zip.start_file("word/_rels/document.xml.rels", deflated())
         .map_err(wz)?;
