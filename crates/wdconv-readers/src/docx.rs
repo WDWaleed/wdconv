@@ -1,13 +1,13 @@
 //! Streaming ECMA-376 (`.docx`) reader producing IR event streams (M15).
 
-use crate::common::ReadCtx;
+use crate::common::{resolve_link, ReadCtx};
 use bumpalo::Bump;
-use std::collections::{HashMap, HashSet};
-use std::io::{Cursor, Read};
 use quick_xml::events::Event as XmlEvent;
 use quick_xml::Reader as XmlReader;
+use std::collections::{HashMap, HashSet};
+use std::io::{Cursor, Read};
 use wdconv_core::{Error, Result};
-use wdconv_ir::{ChapterMeta, Event, ReadOutput, StreamError};
+use wdconv_ir::{Atom, ChapterMeta, Event, ReadOutput, StreamError, Tag, TagKind};
 use zip::ZipArchive;
 
 /// Maximum compression ratio allowed for entries > 1 MiB (R-5 zip-bomb guard).
@@ -194,7 +194,6 @@ fn extract_safe_archive(bytes: &[u8], ctx: &ReadCtx<'_>) -> Result<SafeDocxArchi
     })
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParaStyleKind {
     Normal,
@@ -210,7 +209,6 @@ struct StyleMap {
     char_code: HashSet<String>,
 }
 
-#[allow(dead_code)]
 impl StyleMap {
     fn resolve_para(&self, style_id: &str) -> ParaStyleKind {
         if let Some(&k) = self.para.get(style_id) {
@@ -388,7 +386,6 @@ struct NumberingMap {
     start_overrides: HashMap<(u32, u32), u32>,
 }
 
-#[allow(dead_code)]
 impl NumberingMap {
     /// Resolve `(numId, ilvl)` to `(ordered, start)`.
     fn resolve(&self, num_id: u32, ilvl: u32) -> (bool, u32) {
@@ -520,36 +517,535 @@ fn parse_rels_xml(xml: &[u8]) -> HashMap<String, String> {
     map
 }
 
+/// Iterative depth pre-scan on `word/document.xml` (R-3).
+fn check_xml_depth(xml: &[u8], max_nesting: usize, source: &str) -> Result<()> {
+    let mut reader = XmlReader::from_reader(xml);
+    let mut depth: usize = 0;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(_)) => {
+                depth += 1;
+                if depth > max_nesting {
+                    return Err(Error::Limit(format!(
+                        "{source}: XML nesting depth {depth} exceeds limit {max_nesting}"
+                    )));
+                }
+            }
+            Ok(XmlEvent::Empty(_)) => {
+                if depth + 1 > max_nesting {
+                    return Err(Error::Limit(format!(
+                        "{source}: XML nesting depth {} exceeds limit {max_nesting}",
+                        depth + 1
+                    )));
+                }
+            }
+            Ok(XmlEvent::End(_)) => {
+                depth = depth.saturating_sub(1);
+            }
+            Ok(XmlEvent::Eof) => break,
+            Err(e) => {
+                return Err(Error::Read {
+                    source_name: source.to_string(),
+                    message: format!("malformed XML in word/document.xml: {e}"),
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct RunStyle {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    sup: bool,
+    sub: bool,
+    code: bool,
+}
+
+#[derive(Debug)]
+enum ParaItem {
+    Text(RunStyle, String),
+    HardBreak,
+    LinkStart(String),
+    LinkEnd,
+}
+
+fn push_styled_run<'a>(
+    arena: &'a Bump,
+    out: &mut Vec<std::result::Result<Event<'a>, StreamError>>,
+    style: RunStyle,
+    text: &str,
+) {
+    if text.is_empty() {
+        return;
+    }
+    if style.code {
+        out.push(Ok(Event::Atom(Atom::Code {
+            text: arena.alloc_str(text),
+            attr: None,
+        })));
+        return;
+    }
+    let mut closes = Vec::new();
+    if style.bold {
+        out.push(Ok(Event::Start(Tag::Strong)));
+        closes.push(TagKind::Strong);
+    }
+    if style.italic {
+        out.push(Ok(Event::Start(Tag::Emphasis)));
+        closes.push(TagKind::Emphasis);
+    }
+    if style.underline {
+        out.push(Ok(Event::Start(Tag::Underline)));
+        closes.push(TagKind::Underline);
+    }
+    if style.strike {
+        out.push(Ok(Event::Start(Tag::Strikethrough)));
+        closes.push(TagKind::Strikethrough);
+    }
+    if style.sup {
+        out.push(Ok(Event::Start(Tag::Superscript)));
+        closes.push(TagKind::Superscript);
+    } else if style.sub {
+        out.push(Ok(Event::Start(Tag::Subscript)));
+        closes.push(TagKind::Subscript);
+    }
+    out.push(Ok(Event::Atom(Atom::Text(arena.alloc_str(text)))));
+    for k in closes.into_iter().rev() {
+        out.push(Ok(Event::End(k)));
+    }
+}
+
+fn bool_attr_enabled(e: &quick_xml::events::BytesStart<'_>) -> bool {
+    match attr_val(e, "val") {
+        Some(v) => !matches!(v.as_str(), "0" | "false" | "off" | "none"),
+        None => true,
+    }
+}
+
+fn parse_document_xml<'a>(
+    arena: &'a Bump,
+    xml: &[u8],
+    styles: &StyleMap,
+    numbering: &NumberingMap,
+    rels: &HashMap<String, String>,
+    ctx: &ReadCtx<'_>,
+) -> Result<(ChapterMeta, Vec<std::result::Result<Event<'a>, StreamError>>)> {
+    check_xml_depth(xml, ctx.limits.max_nesting, ctx.source)?;
+
+    let mut events: Vec<std::result::Result<Event<'a>, StreamError>> = Vec::new();
+    let mut meta = ChapterMeta::default();
+
+    let mut reader = XmlReader::from_reader(xml);
+    reader.config_mut().trim_text(false);
+
+    // List nesting stack: (num_id, ilvl)
+    let mut open_lists: Vec<(u32, u32)> = Vec::new();
+    let mut in_code_block = false;
+
+    let close_all_lists = |lists: &mut Vec<(u32, u32)>,
+                           ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
+        while lists.pop().is_some() {
+            ev.push(Ok(Event::End(TagKind::ListItem)));
+            ev.push(Ok(Event::End(TagKind::List)));
+        }
+    };
+
+    let close_code_block = |in_cb: &mut bool,
+                            ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
+        if *in_cb {
+            ev.push(Ok(Event::End(TagKind::CodeBlock)));
+            *in_cb = false;
+        }
+    };
+
+    // Per-paragraph state
+    let mut in_para = false;
+    let mut in_ppr = false;
+    let mut in_rpr = false;
+    let mut in_run = false;
+    let mut in_text = false;
+    let mut para_style = ParaStyleKind::Normal;
+    let mut para_num_id: Option<u32> = None;
+    let mut para_ilvl: u32 = 0;
+    let mut cur_rstyle = RunStyle::default();
+    let mut para_items: Vec<ParaItem> = Vec::new();
+    let mut open_hyperlink = false;
+
+    let push_run_text = |items: &mut Vec<ParaItem>, style: RunStyle, txt: &str| {
+        if txt.is_empty() {
+            return;
+        }
+        if let Some(ParaItem::Text(prev_style, prev_buf)) = items.last_mut() {
+            if *prev_style == style {
+                prev_buf.push_str(txt);
+                return;
+            }
+        }
+        items.push(ParaItem::Text(style, txt.to_string()));
+    };
+
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "p" => {
+                        in_para = true;
+                        para_style = ParaStyleKind::Normal;
+                        para_num_id = None;
+                        para_ilvl = 0;
+                        para_items.clear();
+                        open_hyperlink = false;
+                    }
+                    "pPr" if in_para => in_ppr = true,
+                    "pStyle" if in_ppr => {
+                        if let Some(id) = attr_val(&e, "val") {
+                            para_style = styles.resolve_para(&id);
+                        }
+                    }
+                    "outlineLvl" if in_ppr => {
+                        if para_style == ParaStyleKind::Normal {
+                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok()) {
+                                para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
+                            }
+                        }
+                    }
+                    "numId" if in_ppr => {
+                        para_num_id = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok());
+                    }
+                    "ilvl" if in_ppr => {
+                        if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()) {
+                            para_ilvl = v;
+                        }
+                    }
+                    "hyperlink" if in_para && !open_hyperlink => {
+                        let url = if let Some(rid) = attr_val(&e, "id") {
+                            rels.get(&rid).cloned().unwrap_or_default()
+                        } else if let Some(anchor) = attr_val(&e, "anchor") {
+                            format!("#{anchor}")
+                        } else {
+                            String::new()
+                        };
+                        if !url.is_empty() {
+                            para_items.push(ParaItem::LinkStart(url));
+                            open_hyperlink = true;
+                        }
+                    }
+                    "r" if in_para => {
+                        in_run = true;
+                        cur_rstyle = RunStyle::default();
+                    }
+                    "rPr" if in_run => in_rpr = true,
+                    "b" if in_rpr => cur_rstyle.bold = bool_attr_enabled(&e),
+                    "i" if in_rpr => cur_rstyle.italic = bool_attr_enabled(&e),
+                    "u" if in_rpr => cur_rstyle.underline = bool_attr_enabled(&e),
+                    "strike" | "dstrike" if in_rpr => cur_rstyle.strike = bool_attr_enabled(&e),
+                    "vertAlign" if in_rpr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            if v == "superscript" {
+                                cur_rstyle.sup = true;
+                            } else if v == "subscript" {
+                                cur_rstyle.sub = true;
+                            }
+                        }
+                    }
+                    "rStyle" if in_rpr => {
+                        if let Some(id) = attr_val(&e, "val") {
+                            if styles.is_code_char(&id) {
+                                cur_rstyle.code = true;
+                            }
+                        }
+                    }
+                    "t" if in_run => in_text = true,
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Empty(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "pStyle" if in_ppr => {
+                        if let Some(id) = attr_val(&e, "val") {
+                            para_style = styles.resolve_para(&id);
+                        }
+                    }
+                    "outlineLvl" if in_ppr => {
+                        if para_style == ParaStyleKind::Normal {
+                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok()) {
+                                para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
+                            }
+                        }
+                    }
+                    "numId" if in_ppr => {
+                        para_num_id = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok());
+                    }
+                    "ilvl" if in_ppr => {
+                        if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()) {
+                            para_ilvl = v;
+                        }
+                    }
+                    "b" if in_rpr => cur_rstyle.bold = bool_attr_enabled(&e),
+                    "i" if in_rpr => cur_rstyle.italic = bool_attr_enabled(&e),
+                    "u" if in_rpr => cur_rstyle.underline = bool_attr_enabled(&e),
+                    "strike" | "dstrike" if in_rpr => cur_rstyle.strike = bool_attr_enabled(&e),
+                    "vertAlign" if in_rpr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            if v == "superscript" {
+                                cur_rstyle.sup = true;
+                            } else if v == "subscript" {
+                                cur_rstyle.sub = true;
+                            }
+                        }
+                    }
+                    "rStyle" if in_rpr => {
+                        if let Some(id) = attr_val(&e, "val") {
+                            if styles.is_code_char(&id) {
+                                cur_rstyle.code = true;
+                            }
+                        }
+                    }
+                    "br" if in_run => {
+                        para_items.push(ParaItem::HardBreak);
+                    }
+                    "tab" if in_run => {
+                        push_run_text(&mut para_items, cur_rstyle, "\t");
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_text => {
+                if let Ok(unescaped) = t.unescape() {
+                    push_run_text(&mut para_items, cur_rstyle, &unescaped);
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "t" => in_text = false,
+                    "rPr" => in_rpr = false,
+                    "r" => in_run = false,
+                    "hyperlink" if open_hyperlink => {
+                        para_items.push(ParaItem::LinkEnd);
+                        open_hyperlink = false;
+                    }
+                    "pPr" => in_ppr = false,
+                    "p" if in_para => {
+                        in_para = false;
+                        if para_style == ParaStyleKind::Title && meta.title.is_none() {
+                            let title_text: String = para_items
+                                .iter()
+                                .filter_map(|it| match it {
+                                    ParaItem::Text(_, s) => Some(s.as_str()),
+                                    _ => None,
+                                })
+                                .collect();
+                            if !title_text.trim().is_empty() {
+                                meta.title = Some(title_text);
+                            }
+                            continue;
+                        }
+
+                        if para_style != ParaStyleKind::CodeBlock {
+                            close_code_block(&mut in_code_block, &mut events);
+                        }
+
+                        if let Some(num_id) = para_num_id.filter(|&id| id > 0) {
+                            // List item paragraph
+                            while let Some(&(_, top_ilvl)) = open_lists.last() {
+                                if top_ilvl > para_ilvl {
+                                    open_lists.pop();
+                                    events.push(Ok(Event::End(TagKind::ListItem)));
+                                    events.push(Ok(Event::End(TagKind::List)));
+                                } else {
+                                    break;
+                                }
+                            }
+                            if let Some(&(top_id, top_ilvl)) = open_lists.last() {
+                                if top_ilvl == para_ilvl {
+                                    if top_id == num_id {
+                                        events.push(Ok(Event::End(TagKind::ListItem)));
+                                        events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                    } else {
+                                        open_lists.pop();
+                                        events.push(Ok(Event::End(TagKind::ListItem)));
+                                        events.push(Ok(Event::End(TagKind::List)));
+                                        let (ordered, start) = numbering.resolve(num_id, para_ilvl);
+                                        events.push(Ok(Event::Start(Tag::List {
+                                            start: if ordered { Some(start) } else { None },
+                                        })));
+                                        events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                        open_lists.push((num_id, para_ilvl));
+                                    }
+                                } else {
+                                    let (ordered, start) = numbering.resolve(num_id, para_ilvl);
+                                    events.push(Ok(Event::Start(Tag::List {
+                                        start: if ordered { Some(start) } else { None },
+                                    })));
+                                    events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                    open_lists.push((num_id, para_ilvl));
+                                }
+                            } else {
+                                let (ordered, start) = numbering.resolve(num_id, para_ilvl);
+                                events.push(Ok(Event::Start(Tag::List {
+                                    start: if ordered { Some(start) } else { None },
+                                })));
+                                events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                open_lists.push((num_id, para_ilvl));
+                            }
+
+                            events.push(Ok(Event::Start(Tag::Plain)));
+                            emit_para_items(arena, &para_items, ctx, &mut events);
+                            events.push(Ok(Event::End(TagKind::Plain)));
+                        } else {
+                            close_all_lists(&mut open_lists, &mut events);
+                            match para_style {
+                                ParaStyleKind::Heading(lvl) => {
+                                    if lvl == 1 && meta.title.is_none() {
+                                        let h_text: String = para_items
+                                            .iter()
+                                            .filter_map(|it| match it {
+                                                ParaItem::Text(_, s) => Some(s.as_str()),
+                                                _ => None,
+                                            })
+                                            .collect();
+                                        if !h_text.trim().is_empty() {
+                                            meta.title = Some(h_text);
+                                        }
+                                    }
+                                    events.push(Ok(Event::Start(Tag::Heading {
+                                        level: lvl,
+                                        attr: None,
+                                    })));
+                                    emit_para_items(arena, &para_items, ctx, &mut events);
+                                    events.push(Ok(Event::End(TagKind::Heading)));
+                                }
+                                ParaStyleKind::Quote => {
+                                    events.push(Ok(Event::Start(Tag::BlockQuote)));
+                                    events.push(Ok(Event::Start(Tag::Paragraph)));
+                                    emit_para_items(arena, &para_items, ctx, &mut events);
+                                    events.push(Ok(Event::End(TagKind::Paragraph)));
+                                    events.push(Ok(Event::End(TagKind::BlockQuote)));
+                                }
+                                ParaStyleKind::CodeBlock => {
+                                    if !in_code_block {
+                                        events.push(Ok(Event::Start(Tag::CodeBlock {
+                                            lang: "",
+                                            attr: None,
+                                        })));
+                                        in_code_block = true;
+                                    } else {
+                                        events.push(Ok(Event::Atom(Atom::SoftBreak)));
+                                    }
+                                    for item in &para_items {
+                                        match item {
+                                            ParaItem::Text(_, s) => {
+                                                events.push(Ok(Event::Atom(Atom::Text(
+                                                    arena.alloc_str(s),
+                                                ))));
+                                            }
+                                            ParaItem::HardBreak => {
+                                                events.push(Ok(Event::Atom(Atom::SoftBreak)));
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                ParaStyleKind::Normal | ParaStyleKind::Title => {
+                                    if !para_items.is_empty() {
+                                        events.push(Ok(Event::Start(Tag::Paragraph)));
+                                        emit_para_items(arena, &para_items, ctx, &mut events);
+                                        events.push(Ok(Event::End(TagKind::Paragraph)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(XmlEvent::Eof) => break,
+            Err(e) => {
+                return Err(Error::Read {
+                    source_name: ctx.source.to_string(),
+                    message: format!("error parsing word/document.xml: {e}"),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    close_code_block(&mut in_code_block, &mut events);
+    close_all_lists(&mut open_lists, &mut events);
+
+    Ok((meta, events))
+}
+
+fn emit_para_items<'a>(
+    arena: &'a Bump,
+    items: &[ParaItem],
+    ctx: &ReadCtx<'_>,
+    out: &mut Vec<std::result::Result<Event<'a>, StreamError>>,
+) {
+    let mut link_open = false;
+    for item in items {
+        match item {
+            ParaItem::Text(style, text) => push_styled_run(arena, out, *style, text),
+            ParaItem::HardBreak => out.push(Ok(Event::Atom(Atom::HardBreak))),
+            ParaItem::LinkStart(url) => {
+                let resolved = resolve_link(arena, ctx, url);
+                if !resolved.is_empty() {
+                    out.push(Ok(Event::Start(Tag::Link {
+                        url: resolved,
+                        title: "",
+                        attr: None,
+                    })));
+                    link_open = true;
+                }
+            }
+            ParaItem::LinkEnd => {
+                if link_open {
+                    out.push(Ok(Event::End(TagKind::Link)));
+                    link_open = false;
+                }
+            }
+        }
+    }
+    if link_open {
+        out.push(Ok(Event::End(TagKind::Link)));
+    }
+}
+
 /// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream.
 pub fn read_docx<'a>(
-    _arena: &'a Bump,
+    arena: &'a Bump,
     bytes: &[u8],
     ctx: &ReadCtx<'_>,
 ) -> Result<ReadOutput<'a>> {
     let archive = extract_safe_archive(bytes, ctx)?;
-    let _styles = archive
+    let styles = archive
         .styles_xml
         .as_deref()
         .map(parse_styles_xml)
         .unwrap_or_default();
-    let _numbering = archive
+    let numbering = archive
         .numbering_xml
         .as_deref()
         .map(parse_numbering_xml)
         .unwrap_or_default();
-    let _rels = archive
+    let rels = archive
         .document_rels_xml
         .as_deref()
         .map(parse_rels_xml)
         .unwrap_or_default();
-    let _ = (
-        &archive.document_xml,
-        &archive.footnotes_xml,
-        &archive.media,
-    );
-    let events: Vec<std::result::Result<Event<'a>, StreamError>> = Vec::new();
+    let _ = (&archive.footnotes_xml, &archive.media);
+    let (meta, events) =
+        parse_document_xml(arena, &archive.document_xml, &styles, &numbering, &rels, ctx)?;
     Ok(ReadOutput {
-        meta: ChapterMeta::default(),
+        meta,
         events: Box::new(events.into_iter()),
     })
 }
@@ -668,5 +1164,60 @@ mod tests {
         assert_eq!(num.resolve(1, 0), (false, 1));
         assert_eq!(num.resolve(2, 0), (true, 1));
         assert_eq!(num.resolve(3, 0), (true, 5));
+    }
+
+    #[test]
+    fn rejects_excessive_xml_nesting_depth() {
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits {
+            max_nesting: 4,
+            ..Limits::default()
+        };
+        let ctx = test_ctx(&assets, &report, &limits);
+        let arena = Bump::new();
+
+        let deep_xml = b"<a><b><c><d><e/></d></c></b></a>";
+        let bytes = make_zip(&[("word/document.xml", deep_xml)]);
+        let err = read_docx(&arena, &bytes, &ctx).err().expect("expected error");
+        assert!(matches!(err, Error::Limit(_)));
+    }
+
+    #[test]
+    fn merges_adjacent_runs_with_same_style_and_parses_blocks() {
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = test_ctx(&assets, &report, &limits);
+        let arena = Bump::new();
+
+        let doc_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+          <w:body>
+            <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter</w:t></w:r></w:p>
+            <w:p>
+              <w:r><w:rPr><w:b/></w:rPr><w:t>Hello </w:t></w:r>
+              <w:r><w:rPr><w:b/></w:rPr><w:t>World</w:t></w:r>
+              <w:hyperlink r:id="rId1"><w:r><w:t>Link</w:t></w:r></w:hyperlink>
+            </w:p>
+          </w:body>
+        </w:document>"#;
+        let rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>
+        </Relationships>"#;
+
+        let bytes = make_zip(&[
+            ("word/document.xml", doc_xml),
+            ("word/_rels/document.xml.rels", rels_xml),
+        ]);
+        let out = read_docx(&arena, &bytes, &ctx).unwrap();
+        assert_eq!(out.meta.title.as_deref(), Some("Chapter"));
+        let evs: Vec<_> = out.events.map(|r| r.unwrap()).collect();
+
+        // Adjacent bold runs merged into a single Atom::Text("Hello World")
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Hello World")))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::Link { url: "https://example.com", .. }))));
     }
 }
