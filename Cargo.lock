@@ -4334,6 +4334,7 @@ dependencies = [
  "toml",
  "tracing",
  "uuid",
+ "wat",
  "wdconv-academic",
  "wdconv-assets",
  "wdconv-core",

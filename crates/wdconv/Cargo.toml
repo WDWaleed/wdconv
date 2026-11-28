@@ -45,5 +45,6 @@ pdf = ["wdconv-writers/pdf"]
 tempfile.workspace = true
 serde_json.workspace = true
 proptest = "1.5"
+wat = "1"
 wdconv-testkit = { workspace = true }
 
