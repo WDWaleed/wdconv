@@ -8,6 +8,8 @@
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
 use std::io::{BufWriter, Write};
+use std::sync::Arc;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetStore, strip_scheme};
 use wdconv_core::{Direction, Error, RawPolicy, Report, Result};
 use wdconv_ir::*;
@@ -20,6 +22,8 @@ pub struct TypstOptions {
     pub toc: bool,
     /// M08: number of parallel parse workers (0 = auto, 1 = sequential).
     pub jobs: usize,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for TypstOptions {
@@ -29,6 +33,7 @@ impl Default for TypstOptions {
             asset_prefix: "assets/".into(),
             toc: false,
             jobs: 1,
+            crossref: None,
         }
     }
 }

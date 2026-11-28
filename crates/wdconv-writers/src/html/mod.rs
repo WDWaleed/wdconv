@@ -5,6 +5,8 @@ pub mod templates;
 pub use docsite::write_docsite;
 pub use single::write_single_html;
 
+use std::sync::Arc;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_core::RawPolicy;
 
 /// Options for HTML docsite and single-page rendering.
@@ -22,6 +24,8 @@ pub struct HtmlOptions {
     pub highlight: bool,
     /// `syntect` theme name (default: `InspiredGitHub`).
     pub highlight_theme: Option<String>,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for HtmlOptions {
@@ -33,6 +37,7 @@ impl Default for HtmlOptions {
             raw: RawPolicy::Strip,
             highlight: true,
             highlight_theme: None,
+            crossref: None,
         }
     }
 }

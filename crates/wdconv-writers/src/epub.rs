@@ -4,7 +4,9 @@ use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use crate::xhtml::{ChapterFlags, HrefMap, RenderCtx, render_body, safe_id};
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
+use std::sync::Arc;
 use uuid::Uuid;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetData, AssetStore};
 use wdconv_core::text::{humanize, xml_attr, xml_text};
 use wdconv_core::{Direction, Error, RawPolicy, Report, Result};
@@ -30,6 +32,8 @@ pub struct EpubOptions {
     pub highlight: bool,
     /// M16: `syntect` theme name (default: `InspiredGitHub`).
     pub highlight_theme: Option<String>,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for EpubOptions {
@@ -42,6 +46,7 @@ impl Default for EpubOptions {
             jobs: 1,
             highlight: true,
             highlight_theme: None,
+            crossref: None,
         }
     }
 }
@@ -290,6 +295,8 @@ pub fn write_epub(
                     .highlight_theme
                     .as_deref()
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+                crossref: opts.crossref.as_deref(),
+                crossref_ext: ".xhtml",
             };
             let mut title = String::new();
             let mut flags = ChapterFlags::default();
@@ -375,6 +382,8 @@ pub fn write_epub(
                                 .highlight_theme
                                 .as_deref()
                                 .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+                            crossref: opts.crossref.as_deref(),
+                            crossref_ext: ".xhtml",
                         };
 
                         let mut title = String::new();

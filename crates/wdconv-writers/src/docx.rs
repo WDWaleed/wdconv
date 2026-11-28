@@ -3,6 +3,8 @@
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
+use std::sync::Arc;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetData, AssetStore, media_type_for_ext, strip_scheme};
 use wdconv_core::text::{humanize, url_has_scheme, url_is_safe, xml_attr, xml_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
@@ -21,6 +23,8 @@ pub struct DocxOptions {
     pub modified: String,
     /// Number of parallel parse workers (0 = auto, 1 = sequential).
     pub jobs: usize,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for DocxOptions {
@@ -30,6 +34,7 @@ impl Default for DocxOptions {
             toc: false,
             modified: "1970-01-01T00:00:00Z".to_string(),
             jobs: 1,
+            crossref: None,
         }
     }
 }

@@ -94,6 +94,8 @@ pub fn write_single_html(
                     .highlight_theme
                     .as_deref()
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+                crossref: options.crossref.as_deref(),
+                crossref_ext: "",
             };
             render_body(out.events, &mut body_bytes, &ctx)?;
             Ok(())

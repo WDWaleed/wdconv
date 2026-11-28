@@ -28,6 +28,8 @@
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
 use std::io::{BufWriter, Write};
+use std::sync::Arc;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::AssetStore;
 use wdconv_core::{Error, RawPolicy, Report, Result};
 use wdconv_ir::*;
@@ -101,6 +103,8 @@ pub struct MarkdownOptions {
     pub pandoc_attrs: bool,
     /// Directory prefix used in `![alt](<prefix><name>)` image references.
     pub asset_prefix: String,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for MarkdownOptions {
@@ -109,6 +113,7 @@ impl Default for MarkdownOptions {
             raw: RawPolicy::Strip,
             pandoc_attrs: true,
             asset_prefix: "images/".into(),
+            crossref: None,
         }
     }
 }

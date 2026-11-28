@@ -366,7 +366,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         raw,
         docx_tracked_changes,
     };
-    let _crossref = build_crossref_index(&index_provider, &plan)?;
+    let crossref = build_crossref_index(&index_provider, &plan)?;
 
     let assets = AssetStore::new();
     let provider = FsProvider {
@@ -414,6 +414,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             raw,
             highlight: cfg.output.highlight.unwrap_or(true),
             highlight_theme: cfg.output.highlight_theme.clone(),
+            crossref: Some(Arc::clone(&crossref)),
         };
 
         let summary = write_docsite(&provider, &plan, &assets, &html_opts, &report, &tmp_dir)?;
@@ -469,6 +470,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 raw,
                 highlight: cfg.output.highlight.unwrap_or(true),
                 highlight_theme: cfg.output.highlight_theme.clone(),
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_single_html(&provider, &plan, &assets, &html_opts, &report, &mut writer)?
         }
@@ -547,6 +549,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 jobs,
                 highlight: cfg.output.highlight.unwrap_or(true),
                 highlight_theme: cfg.output.highlight_theme.clone(),
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
         }
@@ -557,6 +560,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 asset_prefix: "assets/".into(),
                 toc: opts.toc,
                 jobs,
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut writer)?
         }
@@ -570,6 +574,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 raw,
                 pandoc_attrs: true,
                 asset_prefix: "images/".into(),
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_markdown(&provider, &plan, &assets, &md_opts, &report, &mut writer)?
         }
@@ -585,6 +590,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                     .unwrap_or(opts.toc),
                 modified: meta.modified.clone().unwrap_or_default(),
                 jobs,
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_docx(&provider, &plan, &assets, &docx_opts, &report, &mut writer)?
         }
@@ -599,6 +605,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 document_class: doc_class,
                 raw,
                 toc: opts.toc,
+                crossref: Some(Arc::clone(&crossref)),
             };
             write_latex(&provider, &plan, &assets, &latex_opts, &report, &mut writer)?
         }
@@ -611,6 +618,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 asset_prefix: "assets/".into(),
                 toc: opts.toc,
                 jobs,
+                crossref: Some(Arc::clone(&crossref)),
             };
             let mut typst_buf: Vec<u8> = Vec::new();
             write_typst(

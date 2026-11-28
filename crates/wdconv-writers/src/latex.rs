@@ -1,6 +1,8 @@
 //! Streaming LaTeX (`.tex`) writer consuming IR event streams (M14).
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
+use std::sync::Arc;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetStore, strip_scheme};
 use wdconv_core::text::url_is_safe;
 use wdconv_core::{Error, RawPolicy, Report, Result};
@@ -15,6 +17,8 @@ pub struct LatexOptions {
     pub raw: RawPolicy,
     /// Include `\tableofcontents` after `\maketitle`.
     pub toc: bool,
+    /// M20: pre-computed cross-chapter reference index.
+    pub crossref: Option<Arc<CrossRefMap>>,
 }
 
 impl Default for LatexOptions {
@@ -23,6 +27,7 @@ impl Default for LatexOptions {
             document_class: "article".to_string(),
             raw: RawPolicy::Strip,
             toc: false,
+            crossref: None,
         }
     }
 }

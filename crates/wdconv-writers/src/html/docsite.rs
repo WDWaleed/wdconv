@@ -179,6 +179,8 @@ pub fn write_docsite(
                     .highlight_theme
                     .as_deref()
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
+                crossref: options.crossref.as_deref(),
+                crossref_ext: ".html",
             };
             render_body(events, &mut body_bytes, &ctx)?;
             Ok(())

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
+use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::strip_scheme;
 use wdconv_core::text::{escape_attr, escape_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
@@ -25,6 +26,10 @@ pub struct RenderCtx<'r> {
     pub highlight: bool,
     /// M16: `syntect` theme name.
     pub highlight_theme: &'r str,
+    /// M20: cross-chapter reference index.
+    pub crossref: Option<&'r CrossRefMap>,
+    /// M20: chapter file extension for multi-file cross-ref links (e.g. `".xhtml"`, `".html"`, or `""` for single-file).
+    pub crossref_ext: &'r str,
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -229,6 +234,15 @@ struct PendingCode {
     buf: String,
 }
 
+/// State for a cross-reference link buffered until `End(TagKind::Link)` (M20).
+struct PendingCrossRef {
+    open_tag: String,
+    label: String,
+    raw_id: String,
+    unresolved: bool,
+    buf: String,
+}
+
 struct R<'r, 'w> {
     out: &'w mut dyn Write,
     ctx: &'r RenderCtx<'r>,
@@ -240,6 +254,7 @@ struct R<'r, 'w> {
     img: Option<Img>,
     in_code_block: bool,
     pending_code: Option<PendingCode>,
+    pending_crossref: Option<PendingCrossRef>,
     math_noted: bool,
     /// M06: buffered heading for auto-id assignment. `None` when not inside a pending heading.
     pending_heading: Option<PendingHeading>,
@@ -252,9 +267,12 @@ struct R<'r, 'w> {
 }
 
 impl R<'_, '_> {
-    /// Write to the real output (or buffer if inside a pending heading).
+    /// Write to the real output (or buffer if inside a pending crossref or pending heading).
     fn w(&mut self, s: &str) -> Result<()> {
-        if let Some(ph) = self.pending_heading.as_mut() {
+        if let Some(pc) = self.pending_crossref.as_mut() {
+            pc.buf.push_str(s);
+            Ok(())
+        } else if let Some(ph) = self.pending_heading.as_mut() {
             ph.body_buf.push_str(s);
             Ok(())
         } else {
@@ -473,21 +491,74 @@ impl R<'_, '_> {
             Tag::Subscript => self.open(kind, "<sub>", "</sub>".into()),
             Tag::Underline => self.open(kind, "<u>", "</u>".into()),
             Tag::SmallCaps => self.open(kind, "<span class=\"smallcaps\">", "</span>".into()),
-            Tag::Link { url, title, attr } => match self.resolve_link(url) {
-                Some(href) => {
-                    let a = self.attr(attr, "");
-                    let mut h = String::new();
-                    escape_attr(&href, &mut h);
-                    let mut t = String::new();
-                    if !title.is_empty() {
-                        t.push_str(" title=\"");
-                        escape_attr(title, &mut t);
-                        t.push('"');
+            Tag::Link { url, title, attr } => {
+                let u = url.trim();
+                if let Some(frag) = u.strip_prefix('#') {
+                    if CrossRefMap::is_crossref_id(frag) {
+                        if let Some(map) = self.ctx.crossref {
+                            if let Some(entry) = map.get(frag) {
+                                let href = if self.ctx.crossref_ext.is_empty() {
+                                    format!("#{}", safe_id(frag))
+                                } else {
+                                    format!(
+                                        "ch{:04}{}#{}",
+                                        entry.chapter_index + 1,
+                                        self.ctx.crossref_ext,
+                                        safe_id(frag)
+                                    )
+                                };
+                                let a = self.attr(attr, "");
+                                let mut h = String::new();
+                                escape_attr(&href, &mut h);
+                                let mut t = String::new();
+                                if !title.is_empty() {
+                                    t.push_str(" title=\"");
+                                    escape_attr(title, &mut t);
+                                    t.push('"');
+                                }
+                                self.pending_crossref = Some(PendingCrossRef {
+                                    open_tag: format!("<a href=\"{h}\"{t}{a}>"),
+                                    label: entry.formatted_label(),
+                                    raw_id: frag.to_string(),
+                                    unresolved: false,
+                                    buf: String::new(),
+                                });
+                                self.stack.push((kind, String::new()));
+                                return Ok(());
+                            }
+                            self.ctx.report.warn(
+                                "cross-ref-unresolved",
+                                self.ctx.source,
+                                format!("unresolved cross-reference `#{frag}`"),
+                            );
+                            self.pending_crossref = Some(PendingCrossRef {
+                                open_tag: String::new(),
+                                label: String::new(),
+                                raw_id: frag.to_string(),
+                                unresolved: true,
+                                buf: String::new(),
+                            });
+                            self.stack.push((kind, String::new()));
+                            return Ok(());
+                        }
                     }
-                    self.open(kind, &format!("<a href=\"{h}\"{t}{a}>"), "</a>".into())
                 }
-                None => self.open(kind, "", String::new()),
-            },
+                match self.resolve_link(url) {
+                    Some(href) => {
+                        let a = self.attr(attr, "");
+                        let mut h = String::new();
+                        escape_attr(&href, &mut h);
+                        let mut t = String::new();
+                        if !title.is_empty() {
+                            t.push_str(" title=\"");
+                            escape_attr(title, &mut t);
+                            t.push('"');
+                        }
+                        self.open(kind, &format!("<a href=\"{h}\"{t}{a}>"), "</a>".into())
+                    }
+                    None => self.open(kind, "", String::new()),
+                }
+            }
             Tag::Image { url, title, .. } => {
                 self.img = Some(Img {
                     url: url.to_string(),
@@ -570,6 +641,26 @@ impl R<'_, '_> {
                 "unbalanced stream: expected End({k:?}), found End({kind:?})"
             )));
         }
+        if kind == TagKind::Link {
+            if let Some(pc) = self.pending_crossref.take() {
+                if pc.unresolved {
+                    return self.w("<span class=\"crossref-unresolved\">??</span>");
+                }
+                let trimmed = pc.buf.trim();
+                let rendered = if trimmed.is_empty()
+                    || trimmed == pc.raw_id
+                    || trimmed == format!("#{}", pc.raw_id)
+                {
+                    let mut escaped = String::new();
+                    escape_text(&pc.label, &mut escaped);
+                    format!("{}{}</a>", pc.open_tag, escaped)
+                } else {
+                    format!("{}{}</a>", pc.open_tag, pc.buf)
+                };
+                return self.w(&rendered);
+            }
+        }
+
         if kind == TagKind::CodeBlock {
             self.in_code_block = false;
             if let Some(pc) = self.pending_code.take() {
@@ -875,6 +966,7 @@ pub fn render_body(
         img: None,
         in_code_block: false,
         pending_code: None,
+        pending_crossref: None,
         math_noted: false,
         pending_heading: None,
         slug_counts: HashMap::new(),
