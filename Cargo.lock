@@ -3737,6 +3737,7 @@ dependencies = [
  "wdconv-assets",
  "wdconv-core",
  "wdconv-ir",
+ "wdconv-lua",
  "wdconv-pandoc",
  "wdconv-readers",
  "wdconv-testkit",
@@ -3786,6 +3787,10 @@ version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "wdconv-filter-sdk"
+version = "0.1.0"
 
 [[package]]
 name = "wdconv-ir"
