@@ -10,6 +10,7 @@ members = [
     "crates/wdconv-writers",
     "crates/wdconv-pandoc",
     "crates/wdconv-academic",
+    "crates/wdconv-lua",
 ]
 resolver = "2"
 
@@ -38,6 +39,7 @@ wdconv-readers = { path = "crates/wdconv-readers" }
 wdconv-writers = { path = "crates/wdconv-writers" }
 wdconv-pandoc = { path = "crates/wdconv-pandoc" }
 wdconv-academic = { path = "crates/wdconv-academic" }
+wdconv-lua = { path = "crates/wdconv-lua" }
 bumpalo = { version = "3", features = ["collections"] }
 pulldown-cmark = { version = "0.12", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -68,5 +70,6 @@ minijinja = { version = "2.7", features = ["fuel"] }
 syntect = { version = "5.2", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
 hayagriva = "0.8"
 citationberg = "0.5"
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
 
 

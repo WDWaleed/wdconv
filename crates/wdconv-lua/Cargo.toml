@@ -1,0 +1,18 @@
+[package]
+name = "wdconv-lua"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wdconv-core = { workspace = true }
+wdconv-ir = { workspace = true }
+bumpalo = { workspace = true }
+mlua = { workspace = true }
+thiserror = { workspace = true }
