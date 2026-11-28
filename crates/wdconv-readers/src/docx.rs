@@ -7,7 +7,7 @@ use quick_xml::Reader as XmlReader;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 use wdconv_core::{Error, Result};
-use wdconv_ir::{Align, Atom, ChapterMeta, Event, ReadOutput, StreamError, Tag, TagKind};
+use wdconv_ir::{Align, Atom, ChapterMeta, Event, MathNotation, ReadOutput, StreamError, Tag, TagKind};
 
 /// Policy for DOCX tracked changes (`<w:ins>` and `<w:del>`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -617,6 +617,7 @@ enum ParaItem {
     LinkEnd,
     FootnoteRef(String),
     Image(String, String),
+    Math { display: bool, latex: String },
 }
 
 #[derive(Debug)]
@@ -750,6 +751,7 @@ fn parse_document_xml<'a>(
 
     // Per-paragraph state
     let mut in_para = false;
+    let mut in_omath_para = false;
     let mut in_ppr = false;
     let mut in_rpr = false;
     let mut in_run = false;
@@ -860,6 +862,30 @@ fn parse_document_xml<'a>(
                         if !url.is_empty() {
                             para_items.push(ParaItem::LinkStart(url));
                             open_hyperlink = true;
+                        }
+                    }
+                    "oMathPara" => {
+                        in_omath_para = true;
+                    }
+                    "oMath" => {
+                        let latex = parse_omml_element(&mut reader, "oMath");
+                        if tracked_allows(tracked, ins_depth, del_depth) && !latex.trim().is_empty() {
+                            if in_para {
+                                para_items.push(ParaItem::Math {
+                                    display: in_omath_para,
+                                    latex,
+                                });
+                            } else {
+                                close_code_block(&mut in_code_block, &mut events);
+                                close_all_lists(&mut open_lists, &mut events);
+                                events.push(Ok(Event::Start(Tag::Paragraph)));
+                                events.push(Ok(Event::Atom(Atom::Math {
+                                    display: in_omath_para,
+                                    source: arena.alloc_str(&latex),
+                                    notation: MathNotation::Latex,
+                                })));
+                                events.push(Ok(Event::End(TagKind::Paragraph)));
+                            }
                         }
                     }
                     "r" if in_para => {
@@ -1035,6 +1061,9 @@ fn parse_document_xml<'a>(
                             emit_table(arena, &table_rows, ctx, &mut events);
                             table_rows.clear();
                         }
+                    }
+                    "oMathPara" => {
+                        in_omath_para = false;
                     }
                     "p" if in_para => {
                         in_para = false;
@@ -1403,11 +1432,518 @@ fn emit_para_items<'a>(
                     link_open = false;
                 }
             }
+            ParaItem::Math { display, latex } => {
+                out.push(Ok(Event::Atom(Atom::Math {
+                    display: *display,
+                    source: arena.alloc_str(latex),
+                    notation: MathNotation::Latex,
+                })));
+            }
         }
     }
     if link_open {
         out.push(Ok(Event::End(TagKind::Link)));
     }
+}
+
+fn omml_symbol_to_latex(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '∑' => out.push_str("\\sum "),
+            '∏' => out.push_str("\\prod "),
+            '∫' => out.push_str("\\int "),
+            '⋃' => out.push_str("\\bigcup "),
+            '⋂' => out.push_str("\\bigcap "),
+            '∞' => out.push_str("\\infty "),
+            '≤' => out.push_str("\\le "),
+            '≥' => out.push_str("\\ge "),
+            '≠' => out.push_str("\\neq "),
+            '≈' => out.push_str("\\approx "),
+            '×' => out.push_str("\\times "),
+            '÷' => out.push_str("\\div "),
+            '±' => out.push_str("\\pm "),
+            '∓' => out.push_str("\\mp "),
+            '·' => out.push_str("\\cdot "),
+            '→' => out.push_str("\\to "),
+            '←' => out.push_str("\\leftarrow "),
+            '⇒' => out.push_str("\\Rightarrow "),
+            '⇔' => out.push_str("\\Leftrightarrow "),
+            '∈' => out.push_str("\\in "),
+            '∉' => out.push_str("\\notin "),
+            '∀' => out.push_str("\\forall "),
+            '∃' => out.push_str("\\exists "),
+            '∂' => out.push_str("\\partial "),
+            '∇' => out.push_str("\\nabla "),
+            'α' => out.push_str("\\alpha "),
+            'β' => out.push_str("\\beta "),
+            'γ' => out.push_str("\\gamma "),
+            'δ' => out.push_str("\\delta "),
+            'ε' => out.push_str("\\epsilon "),
+            'θ' => out.push_str("\\theta "),
+            'λ' => out.push_str("\\lambda "),
+            'μ' => out.push_str("\\mu "),
+            'π' => out.push_str("\\pi "),
+            'σ' => out.push_str("\\sigma "),
+            'φ' => out.push_str("\\phi "),
+            'ω' => out.push_str("\\omega "),
+            'Δ' => out.push_str("\\Delta "),
+            'Θ' => out.push_str("\\Theta "),
+            'Λ' => out.push_str("\\Lambda "),
+            'Π' => out.push_str("\\Pi "),
+            'Σ' => out.push_str("\\Sigma "),
+            'Φ' => out.push_str("\\Phi "),
+            'Ω' => out.push_str("\\Omega "),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn omml_delim_tex(chr: &str) -> &str {
+    match chr {
+        "" => ".",
+        "{" => "\\{",
+        "}" => "\\}",
+        "‖" => "\\|",
+        _ => chr,
+    }
+}
+
+fn parse_omml_element(reader: &mut XmlReader<&[u8]>, stop_tag: &str) -> String {
+    let mut out = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "r" => out.push_str(&parse_omml_run(reader)),
+                    "f" => out.push_str(&parse_omml_frac(reader)),
+                    "sSup" => {
+                        let (base, exp) = parse_omml_two_slots(reader, "sSup", "e", "sup");
+                        out.push_str(&format!("{{{base}}}^{{{exp}}}"));
+                    }
+                    "sSub" => {
+                        let (base, sub) = parse_omml_two_slots(reader, "sSub", "e", "sub");
+                        out.push_str(&format!("{{{base}}}_{{{sub}}}"));
+                    }
+                    "sSubSup" => out.push_str(&parse_omml_subsup(reader)),
+                    "rad" => out.push_str(&parse_omml_rad(reader)),
+                    "d" => out.push_str(&parse_omml_delim(reader)),
+                    "m" => out.push_str(&parse_omml_matrix(reader)),
+                    "nary" => out.push_str(&parse_omml_nary(reader)),
+                    "acc" => out.push_str(&parse_omml_acc(reader)),
+                    "limLow" => {
+                        let (base, lim) = parse_omml_two_slots(reader, "limLow", "e", "lim");
+                        out.push_str(&format!("\\underset{{{lim}}}{{{base}}}"));
+                    }
+                    "limUpp" => {
+                        let (base, lim) = parse_omml_two_slots(reader, "limUpp", "e", "lim");
+                        out.push_str(&format!("\\overset{{{lim}}}{{{base}}}"));
+                    }
+                    "bar" => {
+                        let base = parse_omml_element(reader, "bar");
+                        out.push_str(&format!("\\overline{{{base}}}"));
+                    }
+                    "func" => {
+                        let (fname, arg) = parse_omml_two_slots(reader, "func", "fName", "e");
+                        out.push_str(&format!("{fname} {arg}"));
+                    }
+                    _ => out.push_str(&parse_omml_element(reader, &local)),
+                }
+            }
+            Ok(XmlEvent::End(e)) if e.local_name().as_ref() == stop_tag.as_bytes() => break,
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn parse_omml_run(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut is_normal_text = false;
+    let mut in_text = false;
+    let mut text = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                if local == "nor" {
+                    is_normal_text = true;
+                } else if local == "t" {
+                    in_text = true;
+                }
+            }
+            Ok(XmlEvent::Empty(e)) => {
+                if e.local_name().as_ref() == b"nor" {
+                    is_normal_text = true;
+                }
+            }
+            Ok(XmlEvent::Text(t)) if in_text => {
+                if let Ok(u) = t.unescape() {
+                    text.push_str(&u);
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"t" {
+                    in_text = false;
+                } else if local.as_ref() == b"r" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    if is_normal_text {
+        format!("\\text{{{text}}}")
+    } else {
+        omml_symbol_to_latex(&text)
+    }
+}
+
+fn parse_omml_two_slots(
+    reader: &mut XmlReader<&[u8]>,
+    stop_tag: &str,
+    slot_a: &str,
+    slot_b: &str,
+) -> (String, String) {
+    let mut a = String::new();
+    let mut b = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                if local == slot_a {
+                    a = parse_omml_element(reader, &local);
+                } else if local == slot_b {
+                    b = parse_omml_element(reader, &local);
+                } else {
+                    let _ = parse_omml_element(reader, &local);
+                }
+            }
+            Ok(XmlEvent::End(e)) if e.local_name().as_ref() == stop_tag.as_bytes() => break,
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    (a, b)
+}
+
+fn parse_omml_frac(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut no_bar = false;
+    let mut num = String::new();
+    let mut den = String::new();
+    let mut in_fpr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "fPr" => in_fpr = true,
+                    "type" if in_fpr => {
+                        if attr_val(&e, "val").as_deref() == Some("noBar") {
+                            no_bar = true;
+                        }
+                    }
+                    "num" => num = parse_omml_element(reader, "num"),
+                    "den" => den = parse_omml_element(reader, "den"),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if in_fpr => {
+                if e.local_name().as_ref() == b"type"
+                    && attr_val(&e, "val").as_deref() == Some("noBar")
+                {
+                    no_bar = true;
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"fPr" {
+                    in_fpr = false;
+                } else if local.as_ref() == b"f" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    if no_bar {
+        format!("\\genfrac{{}}{{}}{{0pt}}{{}}{{{num}}}{{{den}}}")
+    } else {
+        format!("\\frac{{{num}}}{{{den}}}")
+    }
+}
+
+fn parse_omml_subsup(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut base = String::new();
+    let mut sub = String::new();
+    let mut exp = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "e" => base = parse_omml_element(reader, "e"),
+                    "sub" => sub = parse_omml_element(reader, "sub"),
+                    "sup" => exp = parse_omml_element(reader, "sup"),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::End(e)) if e.local_name().as_ref() == b"sSubSup" => break,
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    format!("{{{base}}}_{{{sub}}}^{{{exp}}}")
+}
+
+fn parse_omml_rad(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut deg_hide = false;
+    let mut deg = String::new();
+    let mut radicand = String::new();
+    let mut in_rad_pr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "radPr" => in_rad_pr = true,
+                    "degHide" if in_rad_pr => deg_hide = bool_attr_enabled(&e),
+                    "deg" => deg = parse_omml_element(reader, "deg"),
+                    "e" => radicand = parse_omml_element(reader, "e"),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if in_rad_pr => {
+                if e.local_name().as_ref() == b"degHide" {
+                    deg_hide = bool_attr_enabled(&e);
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"radPr" {
+                    in_rad_pr = false;
+                } else if local.as_ref() == b"rad" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    if deg_hide || deg.trim().is_empty() {
+        format!("\\sqrt{{{radicand}}}")
+    } else {
+        format!("\\sqrt[{deg}]{{{radicand}}}")
+    }
+}
+
+fn parse_omml_delim(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut beg = "(".to_string();
+    let mut end = ")".to_string();
+    let mut parts: Vec<String> = Vec::new();
+    let mut in_dpr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "dPr" => in_dpr = true,
+                    "begChr" if in_dpr => beg = attr_val(&e, "val").unwrap_or_default(),
+                    "endChr" if in_dpr => end = attr_val(&e, "val").unwrap_or_default(),
+                    "e" => parts.push(parse_omml_element(reader, "e")),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if in_dpr => {
+                let local = e.local_name();
+                if local.as_ref() == b"begChr" {
+                    beg = attr_val(&e, "val").unwrap_or_default();
+                } else if local.as_ref() == b"endChr" {
+                    end = attr_val(&e, "val").unwrap_or_default();
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"dPr" {
+                    in_dpr = false;
+                } else if local.as_ref() == b"d" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    format!(
+        "\\left{} {} \\right{}",
+        omml_delim_tex(&beg),
+        parts.join(", "),
+        omml_delim_tex(&end)
+    )
+}
+
+fn parse_omml_matrix(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut cur_row: Vec<String> = Vec::new();
+    let mut in_mr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "mr" => {
+                        in_mr = true;
+                        cur_row.clear();
+                    }
+                    "e" if in_mr => cur_row.push(parse_omml_element(reader, "e")),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"mr" {
+                    in_mr = false;
+                    rows.push(std::mem::take(&mut cur_row));
+                } else if local.as_ref() == b"m" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    let body = rows
+        .into_iter()
+        .map(|r| r.join(" & "))
+        .collect::<Vec<_>>()
+        .join(" \\\\ ");
+    format!("\\begin{{matrix}} {body} \\end{{matrix}}")
+}
+
+fn parse_omml_nary(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut chr = "∑".to_string();
+    let mut sub = String::new();
+    let mut sup = String::new();
+    let mut body = String::new();
+    let mut in_pr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "naryPr" => in_pr = true,
+                    "chr" if in_pr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            chr = v;
+                        }
+                    }
+                    "sub" => sub = parse_omml_element(reader, "sub"),
+                    "sup" => sup = parse_omml_element(reader, "sup"),
+                    "e" => body = parse_omml_element(reader, "e"),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if in_pr => {
+                if e.local_name().as_ref() == b"chr" {
+                    if let Some(v) = attr_val(&e, "val") {
+                        chr = v;
+                    }
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"naryPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"nary" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    let mut out = omml_symbol_to_latex(&chr).trim_end().to_string();
+    if !sub.is_empty() {
+        out.push_str(&format!("_{{{sub}}}"));
+    }
+    if !sup.is_empty() {
+        out.push_str(&format!("^{{{sup}}}"));
+    }
+    if !body.is_empty() {
+        out.push(' ');
+        out.push_str(&body);
+    }
+    out
+}
+
+fn parse_omml_acc(reader: &mut XmlReader<&[u8]>) -> String {
+    let mut chr = "^".to_string();
+    let mut base = String::new();
+    let mut in_pr = false;
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) => {
+                let local = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                match local.as_str() {
+                    "accPr" => in_pr = true,
+                    "chr" if in_pr => {
+                        if let Some(v) = attr_val(&e, "val") {
+                            chr = v;
+                        }
+                    }
+                    "e" => base = parse_omml_element(reader, "e"),
+                    _ => {
+                        let _ = parse_omml_element(reader, &local);
+                    }
+                }
+            }
+            Ok(XmlEvent::Empty(e)) if in_pr => {
+                if e.local_name().as_ref() == b"chr" {
+                    if let Some(v) = attr_val(&e, "val") {
+                        chr = v;
+                    }
+                }
+            }
+            Ok(XmlEvent::End(e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"accPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"acc" {
+                    break;
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    let cmd = match chr.as_str() {
+        "^" => "\\hat",
+        "¯" => "\\bar",
+        "~" => "\\tilde",
+        "→" => "\\vec",
+        "˙" => "\\dot",
+        "¨" => "\\ddot",
+        "‾" => "\\overline",
+        _ => "\\hat",
+    };
+    format!("{cmd}{{{base}}}")
 }
 
 /// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream using default tracked-changes policy (`Accept`).
@@ -1741,5 +2277,57 @@ mod tests {
         assert_eq!(img_count, 2);
         assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("AbsImg")))));
         assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("RelImg")))));
+    }
+
+    #[test]
+    fn parses_omml_inline_and_display_math() {
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = test_ctx(&assets, &report, &limits);
+        let arena = Bump::new();
+
+        let doc_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+          <w:body>
+            <w:p>
+              <w:r><w:t>Inline </w:t></w:r>
+              <m:oMath>
+                <m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>
+                <m:r><w:t>+</w:t></m:r>
+                <m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+              </m:oMath>
+            </w:p>
+            <w:p>
+              <m:oMathPara>
+                <m:oMath>
+                  <m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub><m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e/></m:nary>
+                  <m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e><m:r><m:t>x</m:t></m:r></m:e></m:rad>
+                  <m:r><m:rPr><m:nor/></m:rPr><m:t>done</m:t></m:r>
+                </m:oMath>
+              </m:oMathPara>
+            </w:p>
+          </w:body>
+        </w:document>"#
+            .as_bytes();
+
+        let bytes = make_zip(&[("word/document.xml", doc_xml)]);
+        let evs: Vec<_> = read_docx(&arena, &bytes, &ctx)
+            .unwrap()
+            .events
+            .map(|r| r.unwrap())
+            .collect();
+
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            Event::Atom(Atom::Math { display: false, source, notation: MathNotation::Latex })
+                if source.contains("\\frac{a}{b}") && source.contains("{x}^{2}")
+        )));
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            Event::Atom(Atom::Math { display: true, source, notation: MathNotation::Latex })
+                if source.contains("\\sum_{i=1}^{n}") && source.contains("\\sqrt{x}") && source.contains("\\text{done}")
+        )));
     }
 }
