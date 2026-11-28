@@ -65,19 +65,29 @@ fn emit_node(node: &MathNode, out: &mut String) {
             emit_node(exp, out);
             out.push_str("</m:sup></m:sSubSup>");
         }
-        MathNode::Root { index: None, radicand } => {
+        MathNode::Root {
+            index: None,
+            radicand,
+        } => {
             out.push_str("<m:rad><m:radPr><m:degHide m:val=\"1\" /></m:radPr><m:deg /><m:e>");
             emit_node(radicand, out);
             out.push_str("</m:e></m:rad>");
         }
-        MathNode::Root { index: Some(idx), radicand } => {
+        MathNode::Root {
+            index: Some(idx),
+            radicand,
+        } => {
             out.push_str("<m:rad><m:deg>");
             emit_node(idx, out);
             out.push_str("</m:deg><m:e>");
             emit_node(radicand, out);
             out.push_str("</m:e></m:rad>");
         }
-        MathNode::Delimited { open, close, content } => {
+        MathNode::Delimited {
+            open,
+            close,
+            content,
+        } => {
             out.push_str("<m:d><m:dPr>");
             if !open.is_empty() {
                 out.push_str(&format!("<m:begChr m:val=\"{}\" />", escape_xml(open)));
@@ -132,7 +142,10 @@ fn emit_node(node: &MathNode, out: &mut String) {
                 MathNode::Symbol { unicode, .. } => unicode.as_str(),
                 _ => "∑",
             };
-            out.push_str(&format!("<m:nary><m:naryPr><m:chr m:val=\"{}\" /></m:naryPr><m:sub>", escape_xml(chr)));
+            out.push_str(&format!(
+                "<m:nary><m:naryPr><m:chr m:val=\"{}\" /></m:naryPr><m:sub>",
+                escape_xml(chr)
+            ));
             if let Some(u) = under {
                 emit_node(u, out);
             }
@@ -153,7 +166,10 @@ fn emit_node(node: &MathNode, out: &mut String) {
                 "overline" => "‾",
                 _ => "^",
             };
-            out.push_str(&format!("<m:acc><m:accPr><m:chr m:val=\"{}\" /></m:accPr><m:e>", escape_xml(acc_chr)));
+            out.push_str(&format!(
+                "<m:acc><m:accPr><m:chr m:val=\"{}\" /></m:accPr><m:e>",
+                escape_xml(acc_chr)
+            ));
             emit_node(base, out);
             out.push_str("</m:e></m:acc>");
         }
@@ -162,13 +178,18 @@ fn emit_node(node: &MathNode, out: &mut String) {
             emit_node(content, out);
         }
         MathNode::Text(s) => {
-            out.push_str(&format!("<m:r><m:rPr><m:nor /></m:rPr><m:t>{}</m:t></m:r>", escape_xml(s)));
+            out.push_str(&format!(
+                "<m:r><m:rPr><m:nor /></m:rPr><m:t>{}</m:t></m:r>",
+                escape_xml(s)
+            ));
         }
         MathNode::Space(_) => {
             out.push_str("<m:r><m:t> </m:t></m:r>");
         }
         MathNode::Binom { top, bottom } => {
-            out.push_str("<m:d><m:dPr><m:begChr m:val=\"(\" /><m:endChr m:val=\")\" /></m:dPr><m:e>");
+            out.push_str(
+                "<m:d><m:dPr><m:begChr m:val=\"(\" /><m:endChr m:val=\")\" /></m:dPr><m:e>",
+            );
             out.push_str("<m:f><m:fPr><m:type m:val=\"noBar\" /></m:fPr><m:num>");
             emit_node(top, out);
             out.push_str("</m:num><m:den>");

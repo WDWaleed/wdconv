@@ -1,10 +1,10 @@
-use crate::docx::{write_docx, DocxOptions};
-use crate::epub::{write_epub, EpubOptions};
-use crate::html::{write_single_html, HtmlOptions};
-use crate::latex::{write_latex, LatexOptions};
-use crate::markdown::{write_markdown, MarkdownOptions};
+use crate::docx::{DocxOptions, write_docx};
+use crate::epub::{EpubOptions, write_epub};
+use crate::html::{HtmlOptions, write_single_html};
+use crate::latex::{LatexOptions, write_latex};
+use crate::markdown::{MarkdownOptions, write_markdown};
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use crate::typst::{write_typst, TypstOptions};
+use crate::typst::{TypstOptions, write_typst};
 use std::path::Path;
 use wdconv_assets::AssetStore;
 use wdconv_core::{Error, Report, Result};
@@ -282,7 +282,9 @@ impl Default for WriterRegistry {
 impl WriterRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self { writers: Vec::new() }
+        Self {
+            writers: Vec::new(),
+        }
     }
 
     /// Create a registry pre-populated with default writers (Epub, Typst, SingleHtml, Docsite, Markdown).
@@ -306,10 +308,15 @@ impl WriterRegistry {
     /// Find a writer by explicit format ID or extension alias.
     pub fn get_by_id(&self, id: &str) -> Option<&dyn Writer> {
         let id_clean = id.trim().to_ascii_lowercase();
-        self.writers.iter().find(|w| {
-            w.id().eq_ignore_ascii_case(&id_clean)
-                || w.extensions().iter().any(|ext| ext.eq_ignore_ascii_case(&id_clean))
-        }).map(|b| &**b)
+        self.writers
+            .iter()
+            .find(|w| {
+                w.id().eq_ignore_ascii_case(&id_clean)
+                    || w.extensions()
+                        .iter()
+                        .any(|ext| ext.eq_ignore_ascii_case(&id_clean))
+            })
+            .map(|b| &**b)
     }
 
     /// List supported writer IDs.
@@ -322,7 +329,9 @@ impl WriterRegistry {
         let supported = self.supported_ids().join(", ");
         if let Some(explicit) = explicit {
             return self.get_by_id(explicit).ok_or_else(|| {
-                Error::Config(format!("unknown output format `{explicit}` (supported: {supported})"))
+                Error::Config(format!(
+                    "unknown output format `{explicit}` (supported: {supported})"
+                ))
             });
         }
 
@@ -331,7 +340,11 @@ impl WriterRegistry {
                 let ext_clean = ext.to_ascii_lowercase();
                 self.writers
                     .iter()
-                    .find(|w| w.extensions().iter().any(|e| e.eq_ignore_ascii_case(&ext_clean)))
+                    .find(|w| {
+                        w.extensions()
+                            .iter()
+                            .any(|e| e.eq_ignore_ascii_case(&ext_clean))
+                    })
                     .map(|b| &**b)
                     .ok_or_else(|| {
                         Error::Config(format!(

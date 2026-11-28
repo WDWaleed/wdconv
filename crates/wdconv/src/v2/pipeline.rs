@@ -12,9 +12,9 @@ use wdconv_core::{
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
+    BookPlan, DocxOptions, EpubOptions, HtmlOptions, LatexOptions, MarkdownOptions, TypstOptions,
     write_docsite, write_docx, write_epub, write_latex, write_markdown, write_single_html,
-    write_typst, BookPlan, DocxOptions, EpubOptions, HtmlOptions, LatexOptions, MarkdownOptions,
-    TypstOptions,
+    write_typst,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +92,8 @@ impl Format {
                 }
             }
             None => Err(Error::Config(
-                "output has no extension; pass --to epub|typst|json|html|docsite|single-html".into(),
+                "output has no extension; pass --to epub|typst|json|html|docsite|single-html"
+                    .into(),
             )),
         }
     }
@@ -484,7 +485,12 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             let jobs = opts.jobs.or(cfg.build.jobs).unwrap_or(1);
             let docx_opts = DocxOptions {
                 raw,
-                toc: cfg.output.docx.as_ref().and_then(|d| d.toc).unwrap_or(opts.toc),
+                toc: cfg
+                    .output
+                    .docx
+                    .as_ref()
+                    .and_then(|d| d.toc)
+                    .unwrap_or(opts.toc),
                 modified: meta.modified.clone().unwrap_or_default(),
                 jobs,
             };

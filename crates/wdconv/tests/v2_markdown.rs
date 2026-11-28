@@ -3,14 +3,14 @@ mod v2_common;
 use bumpalo::Bump;
 use std::path::PathBuf;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 use wdconv_assets::AssetStore;
 use wdconv_core::{ChapterEntry, Limits, Metadata, RawPolicy, Report, Result};
 use wdconv_ir::{ChapterMeta, Event, ReadOutput};
-use wdconv_readers::{read_markdown, ReadCtx};
+use wdconv_readers::{ReadCtx, read_markdown};
 use wdconv_writers::{
-    markdown_lossy_node_list, write_markdown, BookPlan, ChapterProvider, MarkdownOptions,
-    MARKDOWN_LOSSY_NODES,
+    BookPlan, ChapterProvider, MARKDOWN_LOSSY_NODES, MarkdownOptions, markdown_lossy_node_list,
+    write_markdown,
 };
 
 fn fixture_book_md(tag: &str) -> PathBuf {
@@ -52,7 +52,10 @@ fn markdown_basic_roundtrip() {
     // YAML front-matter
     assert!(text.starts_with("---\n"), "must have YAML front-matter");
     // ATX headings
-    assert!(text.contains("# Welcome") || text.contains("## Welcome"), "heading survived");
+    assert!(
+        text.contains("# Welcome") || text.contains("## Welcome"),
+        "heading survived"
+    );
     // Link
     assert!(text.contains("[core]"), "link text survived");
     // Bold
@@ -68,7 +71,10 @@ fn markdown_basic_roundtrip() {
     // Code fence
     assert!(text.contains("```"), "code fence survived");
     // Table
-    assert!(text.contains("| x |") || text.contains("| 1 |"), "table row survived");
+    assert!(
+        text.contains("| x |") || text.contains("| 1 |"),
+        "table row survived"
+    );
     // Blockquote
     assert!(text.contains("> "), "blockquote survived");
 }
@@ -110,20 +116,45 @@ fn markdown_determinism() {
 fn markdown_lossy_nodes_inventory_matches_docs() {
     assert!(!MARKDOWN_LOSSY_NODES.is_empty());
     let list = markdown_lossy_node_list();
-    assert!(list.len() >= 7, "must have at least 7 documented lossy nodes");
+    assert!(
+        list.len() >= 7,
+        "must have at least 7 documented lossy nodes"
+    );
 
     let types: Vec<&str> = list.iter().map(|n| n.node_type).collect();
     assert!(types.contains(&"Callout"), "Callout must be documented");
-    assert!(types.contains(&"Ruby / RubyText"), "Ruby must be documented");
-    assert!(types.contains(&"Table Colspan / Rowspan"), "Colspan/rowspan must be documented");
-    assert!(types.contains(&"Figure short-caption"), "Figure short-caption must be documented");
-    assert!(types.contains(&"RawBlock / RawInline"), "RawBlock must be documented");
-    assert!(types.contains(&"Table / Figure Caption"), "Table Caption must be documented");
-    assert!(types.contains(&"Underline / SmallCaps"), "Underline must be documented");
+    assert!(
+        types.contains(&"Ruby / RubyText"),
+        "Ruby must be documented"
+    );
+    assert!(
+        types.contains(&"Table Colspan / Rowspan"),
+        "Colspan/rowspan must be documented"
+    );
+    assert!(
+        types.contains(&"Figure short-caption"),
+        "Figure short-caption must be documented"
+    );
+    assert!(
+        types.contains(&"RawBlock / RawInline"),
+        "RawBlock must be documented"
+    );
+    assert!(
+        types.contains(&"Table / Figure Caption"),
+        "Table Caption must be documented"
+    );
+    assert!(
+        types.contains(&"Underline / SmallCaps"),
+        "Underline must be documented"
+    );
     assert!(types.contains(&"Quoted"), "Quoted must be documented");
 
     for item in &list {
-        assert!(!item.description.is_empty(), "missing description for {}", item.node_type);
+        assert!(
+            !item.description.is_empty(),
+            "missing description for {}",
+            item.node_type
+        );
     }
 }
 
@@ -150,7 +181,10 @@ fn markdown_lossy_nodes() {
 
     assert!(summary.chapters > 0);
     let text = std::fs::read_to_string(&out).expect("read output");
-    assert!(text.contains("| A |") || text.contains("| 1 |"), "table survived");
+    assert!(
+        text.contains("| A |") || text.contains("| 1 |"),
+        "table survived"
+    );
     assert!(text.contains(">"), "blockquote/callout content present");
 }
 
@@ -217,7 +251,10 @@ fn markdown_multi_chapter_separator() {
 
     let text = std::fs::read_to_string(&out).expect("read output");
     let separators = text.matches("\n---\n").count();
-    assert!(separators >= 1, "expect at least one chapter separator (---), got {separators}");
+    assert!(
+        separators >= 1,
+        "expect at least one chapter separator (---), got {separators}"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -248,7 +285,10 @@ fn markdown_images_directory() {
     assert_eq!(entries.len(), 1, "images/ must contain 1 copied image");
 
     let md_text = std::fs::read_to_string(&out_file).unwrap();
-    assert!(md_text.contains("images/"), "markdown image URL must use images/ prefix");
+    assert!(
+        md_text.contains("images/"),
+        "markdown image URL must use images/ prefix"
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -357,8 +397,7 @@ impl<'a> ChapterProvider for MemProvider<'a> {
         _entry: &ChapterEntry,
         f: &mut dyn FnMut(ReadOutput<'_>) -> Result<()>,
     ) -> Result<()> {
-        let events_iter: wdconv_ir::EventStream<'_> =
-            Box::new(self.events.iter().copied().map(Ok));
+        let events_iter: wdconv_ir::EventStream<'_> = Box::new(self.events.iter().copied().map(Ok));
         f(ReadOutput {
             meta: ChapterMeta::default(),
             events: events_iter,
@@ -438,7 +477,9 @@ Paragraph with **bold**, *italic*, and `code`.
     let events2: Vec<Event<'_>> = ro2.events.map(|r| r.unwrap()).collect();
 
     // 4. Write IR2 -> md2
-    let prov2 = MemProvider { events: events2.clone() };
+    let prov2 = MemProvider {
+        events: events2.clone(),
+    };
     let mut md2_buf = Vec::new();
     write_markdown(&prov2, &plan, &assets, &opts, &report, &mut md2_buf).unwrap();
     let md2_str = String::from_utf8(md2_buf).unwrap();
@@ -458,6 +499,12 @@ Paragraph with **bold**, *italic*, and `code`.
     let events3: Vec<Event<'_>> = ro3.events.map(|r| r.unwrap()).collect();
 
     // Assert: md1_str == md2_str AND events2 == events3!
-    assert_eq!(md1_str, md2_str, "Markdown text must be identical between pass 1 and pass 2");
-    assert_eq!(events2, events3, "IR events must be identical between pass 2 and pass 3");
+    assert_eq!(
+        md1_str, md2_str,
+        "Markdown text must be identical between pass 1 and pass 2"
+    );
+    assert_eq!(
+        events2, events3,
+        "IR events must be identical between pass 2 and pass 3"
+    );
 }

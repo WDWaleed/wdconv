@@ -47,10 +47,7 @@ impl<'a> MetaValue<'a> {
     }
 
     /// Converts an owned [`FrontMatter`] into an arena-allocated metadata key-value slice.
-    pub fn from_front_matter(
-        arena: &'a Bump,
-        fm: &FrontMatter,
-    ) -> &'a [(&'a str, MetaValue<'a>)] {
+    pub fn from_front_matter(arena: &'a Bump, fm: &FrontMatter) -> &'a [(&'a str, MetaValue<'a>)] {
         let entries: Vec<(&'a str, MetaValue<'a>)> = fm
             .fields
             .iter()
@@ -78,9 +75,6 @@ pub fn make_meta_map<'a>(
 }
 
 /// Helper to allocate an arena-backed metadata list.
-pub fn make_meta_list<'a>(
-    arena: &'a Bump,
-    items: &[MetaValue<'a>],
-) -> &'a [MetaValue<'a>] {
+pub fn make_meta_list<'a>(arena: &'a Bump, items: &[MetaValue<'a>]) -> &'a [MetaValue<'a>] {
     arena.alloc_slice_copy(items)
 }

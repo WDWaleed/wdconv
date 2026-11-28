@@ -1,7 +1,7 @@
 use crate::event::*;
 use crate::meta::MetaValue;
-use bumpalo::collections::Vec as BVec;
 use bumpalo::Bump;
+use bumpalo::collections::Vec as BVec;
 
 /// A tree node. Children are owned *inside the arena* (`BVec`), so the whole tree is released by
 /// dropping the arena and nodes can be mutated in place through `&mut Document`.
@@ -36,7 +36,8 @@ impl<'a> Document<'a> {
     #[must_use]
     pub fn get_meta(&self, key: &str) -> Option<&MetaValue<'a>> {
         self.meta.and_then(|kvs| {
-            kvs.iter().find_map(|(k, v)| if *k == key { Some(v) } else { None })
+            kvs.iter()
+                .find_map(|(k, v)| if *k == key { Some(v) } else { None })
         })
     }
 }
@@ -47,7 +48,10 @@ pub const DEFAULT_MAX_DEPTH: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildError {
     /// An `End` event did not match the innermost open tag.
-    Mismatched { expected: Option<TagKind>, found: TagKind },
+    Mismatched {
+        expected: Option<TagKind>,
+        found: TagKind,
+    },
     /// The stream ended with tags still open.
     Unclosed(TagKind),
     /// Nesting exceeded the limit.
@@ -59,7 +63,10 @@ pub enum BuildError {
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BuildError::Mismatched { expected, found } => write!(f, "mismatched end tag: found {found:?}, expected {expected:?}"),
+            BuildError::Mismatched { expected, found } => write!(
+                f,
+                "mismatched end tag: found {found:?}, expected {expected:?}"
+            ),
             BuildError::Unclosed(k) => write!(f, "unclosed tag at end of stream: {k:?}"),
             BuildError::TooDeep(n) => write!(f, "nesting deeper than {n}"),
             BuildError::Stream(e) => write!(f, "stream error: {e}"),
@@ -75,7 +82,11 @@ struct Frame<'a> {
 }
 
 /// Build a tree from a *fallible* event stream. Never panics and never recurses.
-pub fn build<'a, I>(arena: &'a Bump, events: I, max_depth: usize) -> Result<Document<'a>, BuildError>
+pub fn build<'a, I>(
+    arena: &'a Bump,
+    events: I,
+    max_depth: usize,
+) -> Result<Document<'a>, BuildError>
 where
     I: IntoIterator<Item = Result<Event<'a>, StreamError>>,
 {
@@ -87,21 +98,36 @@ where
                 if stack.len() >= max_depth {
                     return Err(BuildError::TooDeep(max_depth));
                 }
-                stack.push(Frame { tag, kids: BVec::new_in(arena) });
+                stack.push(Frame {
+                    tag,
+                    kids: BVec::new_in(arena),
+                });
             }
             Event::Atom(atom) => {
-                let node = Node { item: Item::Atom(atom), children: BVec::new_in(arena) };
+                let node = Node {
+                    item: Item::Atom(atom),
+                    children: BVec::new_in(arena),
+                };
                 match stack.last_mut() {
                     Some(f) => f.kids.push(node),
                     None => root.push(node),
                 }
             }
             Event::End(kind) => {
-                let frame = stack.pop().ok_or(BuildError::Mismatched { expected: None, found: kind })?;
+                let frame = stack.pop().ok_or(BuildError::Mismatched {
+                    expected: None,
+                    found: kind,
+                })?;
                 if frame.tag.kind() != kind {
-                    return Err(BuildError::Mismatched { expected: Some(frame.tag.kind()), found: kind });
+                    return Err(BuildError::Mismatched {
+                        expected: Some(frame.tag.kind()),
+                        found: kind,
+                    });
                 }
-                let node = Node { item: Item::Tag(frame.tag), children: frame.kids };
+                let node = Node {
+                    item: Item::Tag(frame.tag),
+                    children: frame.kids,
+                };
                 match stack.last_mut() {
                     Some(f) => f.kids.push(node),
                     None => root.push(node),
@@ -119,7 +145,11 @@ where
 }
 
 /// Convenience for infallible sources (tests, filters that already hold events).
-pub fn build_infallible<'a, I: IntoIterator<Item = Event<'a>>>(arena: &'a Bump, events: I, max_depth: usize) -> Result<Document<'a>, BuildError> {
+pub fn build_infallible<'a, I: IntoIterator<Item = Event<'a>>>(
+    arena: &'a Bump,
+    events: I,
+    max_depth: usize,
+) -> Result<Document<'a>, BuildError> {
     build(arena, events.into_iter().map(Ok), max_depth)
 }
 
@@ -136,7 +166,13 @@ pub struct Events<'d, 'a> {
 
 impl<'a> Document<'a> {
     pub fn events(&self) -> Events<'_, 'a> {
-        Events { stack: vec![Cursor { children: &self.children, idx: 0, close: None }] }
+        Events {
+            stack: vec![Cursor {
+                children: &self.children,
+                idx: 0,
+                close: None,
+            }],
+        }
     }
 }
 
@@ -151,7 +187,11 @@ impl<'d, 'a> Iterator for Events<'d, 'a> {
                 top.idx += 1;
                 match node.item {
                     Item::Tag(tag) => {
-                        self.stack.push(Cursor { children: &node.children, idx: 0, close: Some(tag.kind()) });
+                        self.stack.push(Cursor {
+                            children: &node.children,
+                            idx: 0,
+                            close: Some(tag.kind()),
+                        });
                         return Some(Event::Start(tag));
                     }
                     Item::Atom(atom) => return Some(Event::Atom(atom)),
@@ -171,7 +211,9 @@ impl<'a> Node<'a> {
         let mut stack: Vec<&Node<'a>> = vec![self];
         while let Some(n) = stack.pop() {
             match n.item {
-                Item::Atom(Atom::Text(t)) | Item::Atom(Atom::Code { text: t, .. }) => out.push_str(t),
+                Item::Atom(Atom::Text(t)) | Item::Atom(Atom::Code { text: t, .. }) => {
+                    out.push_str(t)
+                }
                 Item::Atom(Atom::Math { source, .. }) => out.push_str(source),
                 Item::Atom(Atom::SoftBreak) | Item::Atom(Atom::HardBreak) => out.push(' '),
                 _ => {}

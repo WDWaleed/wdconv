@@ -3,7 +3,7 @@
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
-use wdconv_assets::{media_type_for_ext, strip_scheme, AssetData, AssetStore};
+use wdconv_assets::{AssetData, AssetStore, media_type_for_ext, strip_scheme};
 use wdconv_core::text::{humanize, url_has_scheme, url_is_safe, xml_attr, xml_text};
 use wdconv_core::{Error, RawPolicy, Report, Result};
 use wdconv_ir::{Align, Atom, Event, MathNotation, QuoteKind, Tag, TagKind};
@@ -689,10 +689,7 @@ impl<'a> DocxChapterRenderer<'a> {
                     self.open_hyperlinks.push(false);
                 } else if let Some(frag) = u.strip_prefix('#') {
                     self.style.hyperlink += 1;
-                    self.push_xml(&format!(
-                        "<w:hyperlink w:anchor=\"{}\">",
-                        xml_attr(frag)
-                    ));
+                    self.push_xml(&format!("<w:hyperlink w:anchor=\"{}\">", xml_attr(frag)));
                     self.open_hyperlinks.push(true);
                 } else if url_has_scheme(u) {
                     self.style.hyperlink += 1;
@@ -734,7 +731,12 @@ impl<'a> DocxChapterRenderer<'a> {
         if kind == TagKind::Image {
             if let Some(img) = self.img.take() {
                 if let Some(asset_name) = strip_scheme(&img.url) {
-                    if let Some(asset) = self.assets.list().into_iter().find(|a| a.name == asset_name) {
+                    if let Some(asset) = self
+                        .assets
+                        .list()
+                        .into_iter()
+                        .find(|a| a.name == asset_name)
+                    {
                         let rid = if let Some(existing) = self.media_rels.get(asset_name) {
                             existing.clone()
                         } else {
@@ -939,20 +941,18 @@ impl<'a> DocxChapterRenderer<'a> {
                     "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr></w:p>\n",
                 );
             }
-            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
-                match self.raw {
-                    RawPolicy::Strip => {
-                        self.report.warn(
-                            "raw-dropped",
-                            self.source,
-                            format!("raw {format} content dropped"),
-                        );
-                    }
-                    RawPolicy::Escape | RawPolicy::Allow => {
-                        self.emit_run(text, false);
-                    }
+            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => match self.raw {
+                RawPolicy::Strip => {
+                    self.report.warn(
+                        "raw-dropped",
+                        self.source,
+                        format!("raw {format} content dropped"),
+                    );
                 }
-            }
+                RawPolicy::Escape | RawPolicy::Allow => {
+                    self.emit_run(text, false);
+                }
+            },
             Atom::Citation(c) => {
                 self.emit_run(&format!("[{}]", c.key), false);
             }

@@ -4,7 +4,7 @@ mod v2_common;
 use scraper::{Html, Selector};
 use std::path::{Path, PathBuf};
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 fn set_epoch() {
     unsafe {
@@ -20,7 +20,11 @@ fn fixture_book(tag: &str) -> PathBuf {
         "---\ntitle: Welcome\n---\n# Welcome\n\nSee [core](../02_core/01_core.md#c) and ![pic](pic.png).\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nNote[^1].\n\n[^1]: footnote text\n",
     );
     write(&d, "01_intro/pic.png", png(1));
-    write(&d, "02_core/01_core.md", "# Core {#c}\n\nCore chapter text with valuable information.\n");
+    write(
+        &d,
+        "02_core/01_core.md",
+        "# Core {#c}\n\nCore chapter text with valuable information.\n",
+    );
     write(
         &d,
         "02_core/deep/page.html",
@@ -253,7 +257,10 @@ fn docsite_determinism_cmp() {
     files_a.sort();
     files_b.sort();
 
-    assert_eq!(files_a, files_b, "both docsite outputs must have identical file lists");
+    assert_eq!(
+        files_a, files_b,
+        "both docsite outputs must have identical file lists"
+    );
 
     for rel in &files_a {
         let bytes_a = std::fs::read(site_a.join(rel)).unwrap();
@@ -294,7 +301,10 @@ fn single_html_generation_and_determinism() {
 
     let bytes_a = std::fs::read(&out_a).unwrap();
     let bytes_b = std::fs::read(&out_b).unwrap();
-    assert_eq!(bytes_a, bytes_b, "single html builds must be byte-identical");
+    assert_eq!(
+        bytes_a, bytes_b,
+        "single html builds must be byte-identical"
+    );
 
     // Asset copied to out/assets/img_...png
     let asset_files: Vec<_> = std::fs::read_dir(out_d.join("assets"))
@@ -348,7 +358,10 @@ fn single_html_generation_and_determinism() {
             }
         }
     }
-    assert!(found_c_target, "element with id=\"c\" must exist in the document");
+    assert!(
+        found_c_target,
+        "element with id=\"c\" must exist in the document"
+    );
 }
 
 #[test]
@@ -448,13 +461,17 @@ fn search_index_json_and_offline() {
         .and_then(|s| s.strip_suffix(';'))
         .unwrap();
 
-    let docs: serde_json::Value = serde_json::from_str(json_str).expect("search index must be valid JSON");
+    let docs: serde_json::Value =
+        serde_json::from_str(json_str).expect("search index must be valid JSON");
     assert!(docs.is_array());
     let arr = docs.as_array().unwrap();
     assert_eq!(arr.len(), 3);
 
     // Verify searchable text extracted
-    let core_doc = arr.iter().find(|d| d["title"] == "Core").expect("Core chapter in search index");
+    let core_doc = arr
+        .iter()
+        .find(|d| d["title"] == "Core")
+        .expect("Core chapter in search index");
     assert!(
         core_doc["body"]
             .as_str()

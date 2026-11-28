@@ -1,14 +1,16 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use wdconv_core::text::{natural_cmp, slug};
-use wdconv_core::{split_front_matter, ChapterEntry, Error, Limits, Report, Result};
+use wdconv_core::{ChapterEntry, Error, Limits, Report, Result, split_front_matter};
 
 pub const SOURCE_EXTS: &[&str] = &[
     "md", "markdown", "html", "htm", "xhtml", "json", "pandoc", "docx",
 ];
 
 fn is_source(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| SOURCE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SOURCE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn cmp_components(a: &[String], b: &[String]) -> Ordering {
@@ -26,14 +28,28 @@ fn cmp_components(a: &[String], b: &[String]) -> Ordering {
 pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Vec<ChapterEntry>> {
     let meta = std::fs::metadata(root).map_err(|e| Error::io(root, e))?;
     if meta.is_file() {
-        let stem = root.file_stem().and_then(|s| s.to_str()).unwrap_or("chapter").to_string();
-        return Ok(vec![ChapterEntry { index: 0, source: root.to_path_buf(), dirs: Vec::new(), stem, byte_range: None }]);
+        let stem = root
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("chapter")
+            .to_string();
+        return Ok(vec![ChapterEntry {
+            index: 0,
+            source: root.to_path_buf(),
+            dirs: Vec::new(),
+            stem,
+            byte_range: None,
+        }]);
     }
     let mut found: Vec<(Vec<String>, PathBuf)> = Vec::new();
     let mut stack: Vec<(PathBuf, Vec<String>)> = vec![(root.to_path_buf(), Vec::new())];
     while let Some((dir, rel)) = stack.pop() {
         if rel.len() > limits.max_depth {
-            return Err(Error::Limit(format!("directory nesting deeper than {} at {}", limits.max_depth, dir.display())));
+            return Err(Error::Limit(format!(
+                "directory nesting deeper than {} at {}",
+                limits.max_depth,
+                dir.display()
+            )));
         }
         let rd = std::fs::read_dir(&dir).map_err(|e| Error::io(&dir, e))?;
         for entry in rd {
@@ -45,7 +61,11 @@ pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Ve
             let path = entry.path();
             let ft = entry.file_type().map_err(|e| Error::io(&path, e))?;
             if ft.is_symlink() {
-                report.warn("symlink-skipped", &path.display().to_string(), "symbolic links are not followed");
+                report.warn(
+                    "symlink-skipped",
+                    &path.display().to_string(),
+                    "symbolic links are not followed",
+                );
                 continue;
             }
             if ft.is_dir() {
@@ -57,7 +77,10 @@ pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Ve
                 r.push(name);
                 found.push((r, path));
                 if found.len() > limits.max_files {
-                    return Err(Error::Limit(format!("more than {} source files", limits.max_files)));
+                    return Err(Error::Limit(format!(
+                        "more than {} source files",
+                        limits.max_files
+                    )));
                 }
             }
         }
@@ -72,8 +95,18 @@ pub fn plan_chapters(root: &Path, limits: &Limits, report: &Report) -> Result<Ve
         .map(|(index, (rel, source))| {
             let mut dirs = rel;
             let file = dirs.pop().unwrap_or_default();
-            let stem = Path::new(&file).file_stem().and_then(|s| s.to_str()).unwrap_or("chapter").to_string();
-            ChapterEntry { index, source, dirs, stem, byte_range: None }
+            let stem = Path::new(&file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("chapter")
+                .to_string();
+            ChapterEntry {
+                index,
+                source,
+                dirs,
+                stem,
+                byte_range: None,
+            }
         })
         .collect())
 }
@@ -135,7 +168,11 @@ pub fn plan_split_file(
 ) -> Result<Vec<ChapterEntry>> {
     if split_level == 0 || split_level > 6 {
         // No splitting: return single entry without byte_range.
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chapter").to_string();
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("chapter")
+            .to_string();
         return Ok(vec![ChapterEntry {
             index: 0,
             source: path.to_path_buf(),
@@ -187,7 +224,11 @@ pub fn plan_split_file(
         if in_fence {
             // Check for closing fence: same char, same or greater indent, at least 3 chars.
             let closing = trimmed.starts_with(fence_char)
-                && trimmed.bytes().take_while(|&b| b == fence_char as u8).count() >= 3
+                && trimmed
+                    .bytes()
+                    .take_while(|&b| b == fence_char as u8)
+                    .count()
+                    >= 3
                 && indent <= fence_indent;
             if closing {
                 in_fence = false;
@@ -208,7 +249,11 @@ pub fn plan_split_file(
                 let level = atx_heading_level(line);
                 if level > 0 && level <= split_level {
                     let title = atx_heading_title(line).to_string();
-                    split_points.push(SplitPoint { byte_offset, level, title });
+                    split_points.push(SplitPoint {
+                        byte_offset,
+                        level,
+                        title,
+                    });
                 }
             }
         }
@@ -231,7 +276,11 @@ pub fn plan_split_file(
 
     // No split points → single chapter (whole file).
     if split_points.is_empty() {
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("chapter").to_string();
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("chapter")
+            .to_string();
         return Ok(vec![ChapterEntry {
             index: 0,
             source: path.to_path_buf(),
@@ -279,7 +328,10 @@ pub fn plan_split_file(
 
         let stem = slug(&sp.title);
         let start = sp.byte_offset;
-        let end = split_points.get(i + 1).map(|next| next.byte_offset).unwrap_or(total_len);
+        let end = split_points
+            .get(i + 1)
+            .map(|next| next.byte_offset)
+            .unwrap_or(total_len);
 
         entries.push(ChapterEntry {
             index: entries.len(), // updated after preface
@@ -306,17 +358,31 @@ mod tests {
     fn natural_nested_order_and_filters() {
         let d = std::env::temp_dir().join(format!("wdconv-plan-v2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for f in ["10_b.md", "2_a.md", "sec/1_x.html", "sec/deep/z.md", ".hidden/x.md", "notes.txt", "img.png"] {
+        for f in [
+            "10_b.md",
+            "2_a.md",
+            "sec/1_x.html",
+            "sec/deep/z.md",
+            ".hidden/x.md",
+            "notes.txt",
+            "img.png",
+        ] {
             let p = d.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
         let r = Report::new();
         let v = plan_chapters(&d, &Limits::default(), &r).unwrap();
-        let names: Vec<String> = v.iter().map(|c| format!("{}/{}", c.dirs.join("/"), c.stem)).collect();
+        let names: Vec<String> = v
+            .iter()
+            .map(|c| format!("{}/{}", c.dirs.join("/"), c.stem))
+            .collect();
         assert_eq!(names, ["/2_a", "/10_b", "sec/1_x", "sec/deep/z"]);
         assert!(v.iter().enumerate().all(|(i, c)| c.index == i));
-        let lim = Limits { max_depth: 0, ..Limits::default() };
+        let lim = Limits {
+            max_depth: 0,
+            ..Limits::default()
+        };
         assert!(plan_chapters(&d, &lim, &r).is_err());
         let empty = d.join("empty");
         std::fs::create_dir_all(&empty).unwrap();
@@ -375,7 +441,12 @@ mod tests {
         // With split_level=2: # and ## both split
         // "Part 1" (h1), "Chapter A" (h2, dir=[part-1]), "Chapter B" (h2, dir=[part-1]),
         // "Part 2" (h1), "Chapter C" (h2, dir=[part-2]) = 5 entries, no preface
-        assert_eq!(entries.len(), 5, "expected 5 entries: {:?}", entries.iter().map(|e| &e.stem).collect::<Vec<_>>());
+        assert_eq!(
+            entries.len(),
+            5,
+            "expected 5 entries: {:?}",
+            entries.iter().map(|e| &e.stem).collect::<Vec<_>>()
+        );
         assert_eq!(entries[0].stem, "part-1");
         assert_eq!(entries[0].dirs, Vec::<String>::new());
         assert_eq!(entries[1].stem, "chapter-a");
@@ -396,7 +467,12 @@ mod tests {
         let r = Report::new();
         let entries = plan_split_file(tmp.path(), 1, &Limits::default(), &r).unwrap();
         // Should have exactly 2 chapters (Real Chapter, Another Chapter); code-fence heading ignored
-        assert_eq!(entries.len(), 2, "entries: {:?}", entries.iter().map(|e| &e.stem).collect::<Vec<_>>());
+        assert_eq!(
+            entries.len(),
+            2,
+            "entries: {:?}",
+            entries.iter().map(|e| &e.stem).collect::<Vec<_>>()
+        );
         assert_eq!(entries[0].stem, "real-chapter");
         assert_eq!(entries[1].stem, "another-chapter");
     }

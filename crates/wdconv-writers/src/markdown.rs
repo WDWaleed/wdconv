@@ -125,7 +125,10 @@ impl Default for MarkdownOptions {
 pub fn md_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     for c in s.chars() {
-        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '^' | '|' | '#' | '!') {
+        if matches!(
+            c,
+            '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '^' | '|' | '#' | '!'
+        ) {
             out.push('\\');
         }
         out.push(c);
@@ -156,28 +159,42 @@ fn title_escape(s: &str) -> String {
 enum FrameKind {
     Paragraph,
     Plain,
-    Heading { hashes: String },
+    Heading {
+        hashes: String,
+    },
     BlockQuote,
     Callout,
     CodeBlock,
     ListBullet,
-    ListOrdered { start: u32 },
-    ListItem { prefix: String },
+    ListOrdered {
+        start: u32,
+    },
+    ListItem {
+        prefix: String,
+    },
     DefinitionList,
     DefinitionTerm,
     DefinitionDef,
     LineBlock,
     Line,
-    Table { col_count: usize },
+    Table {
+        col_count: usize,
+    },
     TableHead,
     TableBody,
     TableFoot,
-    TableRow { is_head: bool },
-    TableCell { is_head: bool },
+    TableRow {
+        is_head: bool,
+    },
+    TableCell {
+        is_head: bool,
+    },
     Caption,
     Div,
     Figure,
-    FootnoteDefinition { label: String },
+    FootnoteDefinition {
+        label: String,
+    },
     // inlines
     Emphasis,
     Strong,
@@ -186,10 +203,18 @@ enum FrameKind {
     Subscript,
     Underline,
     SmallCaps,
-    Link { url: String, title: String },
+    Link {
+        url: String,
+        title: String,
+    },
     Image,
-    Span { attr_close: Option<String> },
-    Quoted { open: &'static str, close: &'static str },
+    Span {
+        attr_close: Option<String>,
+    },
+    Quoted {
+        open: &'static str,
+        close: &'static str,
+    },
     Ruby,
     RubyText,
     CiteCluster,
@@ -239,7 +264,12 @@ fn werr(e: std::io::Error) -> Error {
 }
 
 impl<'r, 'w> MdWriter<'r, 'w> {
-    fn new(out: &'w mut dyn Write, report: &'r Report, source: &'r str, opts: &'r MarkdownOptions) -> Self {
+    fn new(
+        out: &'w mut dyn Write,
+        report: &'r Report,
+        source: &'r str,
+        opts: &'r MarkdownOptions,
+    ) -> Self {
         Self {
             out,
             report,
@@ -315,7 +345,10 @@ impl<'r, 'w> MdWriter<'r, 'w> {
 
     /// Current list item indent string.
     fn list_item_prefix(&self) -> String {
-        self.list_indent.iter().map(|&n| " ".repeat(n)).collect::<String>()
+        self.list_indent
+            .iter()
+            .map(|&n| " ".repeat(n))
+            .collect::<String>()
     }
 
     // ── start ──────────────────────────────────────────────────────────────
@@ -458,7 +491,9 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 self.ensure_blank_line()?;
                 self.table_col_count = aligns.len().max(1);
                 self.table_cells.clear();
-                self.stack.push(FrameKind::Table { col_count: self.table_col_count });
+                self.stack.push(FrameKind::Table {
+                    col_count: self.table_col_count,
+                });
             }
             Tag::TableHead => {
                 self.stack.push(FrameKind::TableHead);
@@ -474,8 +509,8 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 self.stack.push(FrameKind::TableRow { is_head });
             }
             Tag::TableCell { header, .. } => {
-                let is_head = header
-                    || self.stack.iter().any(|f| matches!(f, FrameKind::TableHead));
+                let is_head =
+                    header || self.stack.iter().any(|f| matches!(f, FrameKind::TableHead));
                 self.in_table_cell = true;
                 self.buf.clear();
                 self.stack.push(FrameKind::TableCell { is_head });
@@ -498,13 +533,30 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 // Buffer the footnote definition content, emit at chapter end.
                 self.in_table_cell = true; // reuse buf mechanism
                 self.buf.clear();
-                self.stack.push(FrameKind::FootnoteDefinition { label: label.to_string() });
+                self.stack.push(FrameKind::FootnoteDefinition {
+                    label: label.to_string(),
+                });
             }
-            Tag::Emphasis => { self.emit("*")?; self.stack.push(FrameKind::Emphasis); }
-            Tag::Strong => { self.emit("**")?; self.stack.push(FrameKind::Strong); }
-            Tag::Strikethrough => { self.emit("~~")?; self.stack.push(FrameKind::Strikethrough); }
-            Tag::Superscript => { self.emit("^")?; self.stack.push(FrameKind::Superscript); }
-            Tag::Subscript => { self.emit("~")?; self.stack.push(FrameKind::Subscript); }
+            Tag::Emphasis => {
+                self.emit("*")?;
+                self.stack.push(FrameKind::Emphasis);
+            }
+            Tag::Strong => {
+                self.emit("**")?;
+                self.stack.push(FrameKind::Strong);
+            }
+            Tag::Strikethrough => {
+                self.emit("~~")?;
+                self.stack.push(FrameKind::Strikethrough);
+            }
+            Tag::Superscript => {
+                self.emit("^")?;
+                self.stack.push(FrameKind::Superscript);
+            }
+            Tag::Subscript => {
+                self.emit("~")?;
+                self.stack.push(FrameKind::Subscript);
+            }
             Tag::Underline => {
                 if self.opts.pandoc_attrs {
                     self.emit("[")?;
@@ -515,12 +567,19 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 if self.opts.pandoc_attrs {
                     self.emit("[")?;
                 }
-                self.report.info("smallcaps-lossy", self.source, "SmallCaps emitted as Pandoc span; round-trips as Span");
+                self.report.info(
+                    "smallcaps-lossy",
+                    self.source,
+                    "SmallCaps emitted as Pandoc span; round-trips as Span",
+                );
                 self.stack.push(FrameKind::SmallCaps);
             }
             Tag::Link { url, title, .. } => {
                 self.emit("[")?;
-                self.stack.push(FrameKind::Link { url: url.to_string(), title: title.to_string() });
+                self.stack.push(FrameKind::Link {
+                    url: url.to_string(),
+                    title: title.to_string(),
+                });
             }
             Tag::Image { url, title, .. } => {
                 // Collect alt text into buf
@@ -532,16 +591,25 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 // Actually: push Image frame with metadata encoded
                 // Replace last frame with richer version
                 self.stack.pop();
-                self.stack.push(FrameKind::Link { url: url.to_string(), title: title.to_string() });
+                self.stack.push(FrameKind::Link {
+                    url: url.to_string(),
+                    title: title.to_string(),
+                });
                 // We'll detect Image vs Link by in_image flag
             }
             Tag::Span { attr } => {
                 let attr_close = if self.opts.pandoc_attrs {
                     if let Some(a) = attr {
                         let mut parts = Vec::new();
-                        if !a.id.is_empty() { parts.push(format!("#{}", a.id)); }
-                        for cls in a.classes { parts.push(format!(".{cls}")); }
-                        for (k, v) in a.kvs { parts.push(format!("{k}=\"{v}\"")); }
+                        if !a.id.is_empty() {
+                            parts.push(format!("#{}", a.id));
+                        }
+                        for cls in a.classes {
+                            parts.push(format!(".{cls}"));
+                        }
+                        for (k, v) in a.kvs {
+                            parts.push(format!("{k}=\"{v}\""));
+                        }
                         if !parts.is_empty() {
                             self.emit("[")?;
                             Some(format!("]{{{}}}", parts.join(" ")))
@@ -558,14 +626,24 @@ impl<'r, 'w> MdWriter<'r, 'w> {
             }
             Tag::Quoted(QuoteKind::Double) => {
                 self.emit("\"")?;
-                self.stack.push(FrameKind::Quoted { open: "\"", close: "\"" });
+                self.stack.push(FrameKind::Quoted {
+                    open: "\"",
+                    close: "\"",
+                });
             }
             Tag::Quoted(QuoteKind::Single) => {
                 self.emit("'")?;
-                self.stack.push(FrameKind::Quoted { open: "'", close: "'" });
+                self.stack.push(FrameKind::Quoted {
+                    open: "'",
+                    close: "'",
+                });
             }
             Tag::Ruby => {
-                self.report.info("ruby-lossy", self.source, "Ruby annotation dropped; only base text is preserved");
+                self.report.info(
+                    "ruby-lossy",
+                    self.source,
+                    "Ruby annotation dropped; only base text is preserved",
+                );
                 self.stack.push(FrameKind::Ruby);
             }
             Tag::RubyText => {
@@ -586,7 +664,10 @@ impl<'r, 'w> MdWriter<'r, 'w> {
     // ── end ────────────────────────────────────────────────────────────────
 
     fn end(&mut self, kind: TagKind) -> Result<()> {
-        let frame = self.stack.pop().ok_or_else(|| Error::Write("unbalanced End without Start".into()))?;
+        let frame = self
+            .stack
+            .pop()
+            .ok_or_else(|| Error::Write("unbalanced End without Start".into()))?;
 
         match (&frame, kind) {
             (FrameKind::Paragraph, TagKind::Paragraph) => {
@@ -636,7 +717,8 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 }
                 self.raw(&format!("{pfx}```\n\n"))?;
             }
-            (FrameKind::ListBullet, TagKind::List) | (FrameKind::ListOrdered { .. }, TagKind::List) => {
+            (FrameKind::ListBullet, TagKind::List)
+            | (FrameKind::ListOrdered { .. }, TagKind::List) => {
                 self.list_indent.pop();
                 self.ensure_blank_line()?;
             }
@@ -675,7 +757,8 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 let row_text = if cells.is_empty() {
                     format!("| {} |\n", " | ".repeat(col_count.max(1) - 1))
                 } else {
-                    let padded: Vec<String> = cells.into_iter()
+                    let padded: Vec<String> = cells
+                        .into_iter()
                         .chain(std::iter::repeat(String::new()))
                         .take(col_count)
                         .collect();
@@ -711,11 +794,21 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 let lbl = label.clone();
                 self.footnote_defs.push((lbl, body));
             }
-            (FrameKind::Emphasis, TagKind::Emphasis) => { self.emit("*")?; }
-            (FrameKind::Strong, TagKind::Strong) => { self.emit("**")?; }
-            (FrameKind::Strikethrough, TagKind::Strikethrough) => { self.emit("~~")?; }
-            (FrameKind::Superscript, TagKind::Superscript) => { self.emit("^")?; }
-            (FrameKind::Subscript, TagKind::Subscript) => { self.emit("~")?; }
+            (FrameKind::Emphasis, TagKind::Emphasis) => {
+                self.emit("*")?;
+            }
+            (FrameKind::Strong, TagKind::Strong) => {
+                self.emit("**")?;
+            }
+            (FrameKind::Strikethrough, TagKind::Strikethrough) => {
+                self.emit("~~")?;
+            }
+            (FrameKind::Superscript, TagKind::Superscript) => {
+                self.emit("^")?;
+            }
+            (FrameKind::Subscript, TagKind::Subscript) => {
+                self.emit("~")?;
+            }
             (FrameKind::Underline, TagKind::Underline) => {
                 if self.opts.pandoc_attrs {
                     self.emit("]{.underline}")?;
@@ -795,9 +888,15 @@ impl<'r, 'w> MdWriter<'r, 'w> {
         // If collecting image alt text
         if self.in_image {
             match a {
-                Atom::Text(t) => { self.buf.push_str(t); }
-                Atom::Code { text, .. } => { self.buf.push_str(text); }
-                Atom::SoftBreak | Atom::HardBreak => { self.buf.push(' '); }
+                Atom::Text(t) => {
+                    self.buf.push_str(t);
+                }
+                Atom::Code { text, .. } => {
+                    self.buf.push_str(text);
+                }
+                Atom::SoftBreak | Atom::HardBreak => {
+                    self.buf.push(' ');
+                }
                 _ => {}
             }
             return Ok(());
@@ -814,10 +913,20 @@ impl<'r, 'w> MdWriter<'r, 'w> {
         // If collecting table cell text or footnote def
         if self.in_table_cell {
             match a {
-                Atom::Text(t) => { self.buf.push_str(&md_escape(t)); }
-                Atom::Code { text, .. } => { self.buf.push('`'); self.buf.push_str(text); self.buf.push('`'); }
-                Atom::SoftBreak | Atom::HardBreak => { self.buf.push(' '); }
-                Atom::FootnoteReference(l) => { self.buf.push_str(&format!("[^{l}]")); }
+                Atom::Text(t) => {
+                    self.buf.push_str(&md_escape(t));
+                }
+                Atom::Code { text, .. } => {
+                    self.buf.push('`');
+                    self.buf.push_str(text);
+                    self.buf.push('`');
+                }
+                Atom::SoftBreak | Atom::HardBreak => {
+                    self.buf.push(' ');
+                }
+                Atom::FootnoteReference(l) => {
+                    self.buf.push_str(&format!("[^{l}]"));
+                }
                 _ => {}
             }
             return Ok(());
@@ -862,7 +971,11 @@ impl<'r, 'w> MdWriter<'r, 'w> {
             }
             Atom::Code { text, .. } => {
                 // Use double backticks if the text contains backticks
-                let (open, close) = if text.contains('`') { ("`` ", " ``") } else { ("`", "`") };
+                let (open, close) = if text.contains('`') {
+                    ("`` ", " ``")
+                } else {
+                    ("`", "`")
+                };
                 self.emit(&format!("{open}{text}{close}"))?;
             }
             Atom::SoftBreak => {
@@ -884,7 +997,11 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 self.ensure_blank_line()?;
                 self.raw("---\n\n")?;
             }
-            Atom::Math { notation, display, source } => {
+            Atom::Math {
+                notation,
+                display,
+                source,
+            } => {
                 match notation {
                     MathNotation::Latex => {
                         let src = source.trim();
@@ -896,7 +1013,11 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                     }
                     _ => {
                         // Non-LaTeX math: emit as code block / span
-                        self.report.info("math-notation", self.source, "Non-LaTeX math emitted as fenced code block");
+                        self.report.info(
+                            "math-notation",
+                            self.source,
+                            "Non-LaTeX math emitted as fenced code block",
+                        );
                         if display {
                             self.ensure_blank_line()?;
                             self.raw(&format!("```math\n{source}\n```\n\n"))?;
@@ -909,7 +1030,9 @@ impl<'r, 'w> MdWriter<'r, 'w> {
             Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
                 let is_block = matches!(a, Atom::RawBlock { .. });
                 match self.opts.raw {
-                    RawPolicy::Allow if format == "markdown" || format == "md" || format == "commonmark" => {
+                    RawPolicy::Allow
+                        if format == "markdown" || format == "md" || format == "commonmark" =>
+                    {
                         if is_block {
                             self.ensure_blank_line()?;
                             self.raw(text)?;
@@ -988,7 +1111,10 @@ pub fn write_markdown(
     let title_escaped = plan.meta.title.replace('\\', "\\\\").replace('"', "\\\"");
     write!(w, "---\ntitle: \"{title_escaped}\"\n").map_err(werr)?;
     if !plan.meta.authors.is_empty() {
-        let authors_yaml: Vec<String> = plan.meta.authors.iter()
+        let authors_yaml: Vec<String> = plan
+            .meta
+            .authors
+            .iter()
             .map(|a| format!("  - \"{}\"", a.replace('"', "\\\"")))
             .collect();
         write!(w, "author:\n{}\n", authors_yaml.join("\n")).map_err(werr)?;
@@ -1005,7 +1131,10 @@ pub fn write_markdown(
         provider.with_chapter(entry, &mut |ro| {
             let mut mw = MdWriter::new(&mut w, report, &source, opts);
             for ev in ro.events {
-                match ev.map_err(|e| Error::Read { source_name: source.clone(), message: e.message })? {
+                match ev.map_err(|e| Error::Read {
+                    source_name: source.clone(),
+                    message: e.message,
+                })? {
                     Event::Start(tag) => mw.start(tag)?,
                     Event::End(k) => mw.end(k)?,
                     Event::Atom(a) => mw.atom(a)?,

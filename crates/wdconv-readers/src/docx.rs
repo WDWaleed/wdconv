@@ -1,13 +1,15 @@
 //! Streaming ECMA-376 (`.docx`) reader producing IR event streams (M15).
 
-use crate::common::{resolve_link, ReadCtx};
+use crate::common::{ReadCtx, resolve_link};
 use bumpalo::Bump;
-use quick_xml::events::Event as XmlEvent;
 use quick_xml::Reader as XmlReader;
+use quick_xml::events::Event as XmlEvent;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 use wdconv_core::{Error, Result};
-use wdconv_ir::{Align, Atom, ChapterMeta, Event, MathNotation, ReadOutput, StreamError, Tag, TagKind};
+use wdconv_ir::{
+    Align, Atom, ChapterMeta, Event, MathNotation, ReadOutput, StreamError, Tag, TagKind,
+};
 
 /// Policy for DOCX tracked changes (`<w:ins>` and `<w:del>`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -344,7 +346,8 @@ fn parse_styles_xml(xml: &[u8]) -> StyleMap {
                     }
                     "outlineLvl" => {
                         if let Some(st) = cur_style.as_mut() {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok()) {
+                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                            {
                                 st.outline_lvl = Some(v.saturating_add(1).clamp(1, 6));
                             }
                         }
@@ -367,10 +370,12 @@ fn parse_styles_xml(xml: &[u8]) -> StyleMap {
     let mut map = StyleMap::default();
     for (id, st) in &raw {
         if st.is_char {
-            let is_code = st
-                .name
-                .as_deref()
-                .is_some_and(|n| matches!(n.to_ascii_lowercase().as_str(), "codechar" | "verbatim char" | "source text" | "code"));
+            let is_code = st.name.as_deref().is_some_and(|n| {
+                matches!(
+                    n.to_ascii_lowercase().as_str(),
+                    "codechar" | "verbatim char" | "source text" | "code"
+                )
+            });
             if is_code || id.eq_ignore_ascii_case("CodeChar") {
                 map.char_code.insert(id.clone());
             }
@@ -475,9 +480,10 @@ fn parse_numbering_xml(xml: &[u8]) -> NumberingMap {
                         cur_num = attr_val(&e, "numId").and_then(|s| s.parse().ok());
                     }
                     "abstractNumId" => {
-                        if let (Some(nid), Some(aid)) =
-                            (cur_num, attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()))
-                        {
+                        if let (Some(nid), Some(aid)) = (
+                            cur_num,
+                            attr_val(&e, "val").and_then(|s| s.parse::<u32>().ok()),
+                        ) {
                             map.num_to_abstract.insert(nid, aid);
                         }
                     }
@@ -704,7 +710,10 @@ fn parse_document_xml<'a>(
     media: &HashMap<String, Vec<u8>>,
     tracked: DocxTrackedChanges,
     ctx: &ReadCtx<'_>,
-) -> Result<(ChapterMeta, Vec<std::result::Result<Event<'a>, StreamError>>)> {
+) -> Result<(
+    ChapterMeta,
+    Vec<std::result::Result<Event<'a>, StreamError>>,
+)> {
     check_xml_depth(xml, ctx.limits.max_nesting, ctx.source)?;
 
     let mut events: Vec<std::result::Result<Event<'a>, StreamError>> = Vec::new();
@@ -717,21 +726,21 @@ fn parse_document_xml<'a>(
     let mut open_lists: Vec<(u32, u32)> = Vec::new();
     let mut in_code_block = false;
 
-    let close_all_lists = |lists: &mut Vec<(u32, u32)>,
-                           ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
-        while lists.pop().is_some() {
-            ev.push(Ok(Event::End(TagKind::ListItem)));
-            ev.push(Ok(Event::End(TagKind::List)));
-        }
-    };
+    let close_all_lists =
+        |lists: &mut Vec<(u32, u32)>, ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
+            while lists.pop().is_some() {
+                ev.push(Ok(Event::End(TagKind::ListItem)));
+                ev.push(Ok(Event::End(TagKind::List)));
+            }
+        };
 
-    let close_code_block = |in_cb: &mut bool,
-                            ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
-        if *in_cb {
-            ev.push(Ok(Event::End(TagKind::CodeBlock)));
-            *in_cb = false;
-        }
-    };
+    let close_code_block =
+        |in_cb: &mut bool, ev: &mut Vec<std::result::Result<Event<'a>, StreamError>>| {
+            if *in_cb {
+                ev.push(Ok(Event::End(TagKind::CodeBlock)));
+                *in_cb = false;
+            }
+        };
 
     // Tracked changes state
     let mut ins_depth: usize = 0;
@@ -838,8 +847,10 @@ fn parse_document_xml<'a>(
                     }
                     "outlineLvl" if in_ppr => {
                         if para_style == ParaStyleKind::Normal {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok()) {
-                                para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
+                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                            {
+                                para_style =
+                                    ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
                             }
                         }
                     }
@@ -869,7 +880,8 @@ fn parse_document_xml<'a>(
                     }
                     "oMath" => {
                         let latex = parse_omml_element(&mut reader, "oMath");
-                        if tracked_allows(tracked, ins_depth, del_depth) && !latex.trim().is_empty() {
+                        if tracked_allows(tracked, ins_depth, del_depth) && !latex.trim().is_empty()
+                        {
                             if in_para {
                                 para_items.push(ParaItem::Math {
                                     display: in_omath_para,
@@ -941,7 +953,9 @@ fn parse_document_xml<'a>(
                             };
                         }
                     }
-                    "footnoteReference" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
+                    "footnoteReference"
+                        if in_run && tracked_allows(tracked, ins_depth, del_depth) =>
+                    {
                         if let Some(id) = attr_val(&e, "id") {
                             para_items.push(ParaItem::FootnoteRef(id));
                         }
@@ -976,8 +990,10 @@ fn parse_document_xml<'a>(
                     }
                     "outlineLvl" if in_ppr => {
                         if para_style == ParaStyleKind::Normal {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok()) {
-                                para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
+                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                            {
+                                para_style =
+                                    ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
                             }
                         }
                     }
@@ -1107,7 +1123,9 @@ fn parse_document_xml<'a>(
                                 if top_ilvl == para_ilvl {
                                     if top_id == num_id {
                                         events.push(Ok(Event::End(TagKind::ListItem)));
-                                        events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                        events.push(Ok(Event::Start(Tag::ListItem {
+                                            checked: None,
+                                        })));
                                     } else {
                                         open_lists.pop();
                                         events.push(Ok(Event::End(TagKind::ListItem)));
@@ -1116,7 +1134,9 @@ fn parse_document_xml<'a>(
                                         events.push(Ok(Event::Start(Tag::List {
                                             start: if ordered { Some(start) } else { None },
                                         })));
-                                        events.push(Ok(Event::Start(Tag::ListItem { checked: None })));
+                                        events.push(Ok(Event::Start(Tag::ListItem {
+                                            checked: None,
+                                        })));
                                         open_lists.push((num_id, para_ilvl));
                                     }
                                 } else {
@@ -1236,10 +1256,7 @@ fn emit_table<'a>(
     let aligns = arena.alloc_slice_copy(&first_aligns);
     out.push(Ok(Event::Start(Tag::Table { aligns, attr: None })));
 
-    let head_end = rows
-        .iter()
-        .position(|r| !r.is_header)
-        .unwrap_or(rows.len());
+    let head_end = rows.iter().position(|r| !r.is_header).unwrap_or(rows.len());
 
     if head_end > 0 {
         out.push(Ok(Event::Start(Tag::TableHead)));
@@ -1402,7 +1419,9 @@ fn emit_para_items<'a>(
             ParaItem::Text(style, text) => push_styled_run(arena, out, *style, text),
             ParaItem::HardBreak => out.push(Ok(Event::Atom(Atom::HardBreak))),
             ParaItem::FootnoteRef(id) => {
-                out.push(Ok(Event::Atom(Atom::FootnoteReference(arena.alloc_str(id)))));
+                out.push(Ok(Event::Atom(Atom::FootnoteReference(
+                    arena.alloc_str(id),
+                ))));
             }
             ParaItem::Image(url, alt) => {
                 out.push(Ok(Event::Start(Tag::Image {
@@ -1947,11 +1966,7 @@ fn parse_omml_acc(reader: &mut XmlReader<&[u8]>) -> String {
 }
 
 /// Read an ECMA-376 `.docx` package from raw bytes into an IR event stream using default tracked-changes policy (`Accept`).
-pub fn read_docx<'a>(
-    arena: &'a Bump,
-    bytes: &[u8],
-    ctx: &ReadCtx<'_>,
-) -> Result<ReadOutput<'a>> {
+pub fn read_docx<'a>(arena: &'a Bump, bytes: &[u8], ctx: &ReadCtx<'_>) -> Result<ReadOutput<'a>> {
     read_docx_with_options(arena, bytes, ctx, DocxTrackedChanges::Accept)
 }
 
@@ -2038,9 +2053,16 @@ mod tests {
         let ctx = test_ctx(&assets, &report, &limits);
         let arena = Bump::new();
 
-        for bad_path in ["../evil.xml", "/abs/path.xml", "word/../../etc/passwd", "C:\\evil.xml"] {
+        for bad_path in [
+            "../evil.xml",
+            "/abs/path.xml",
+            "word/../../etc/passwd",
+            "C:\\evil.xml",
+        ] {
             let bytes = make_zip(&[(bad_path, b"<x/>")]);
-            let err = read_docx(&arena, &bytes, &ctx).err().expect("expected error");
+            let err = read_docx(&arena, &bytes, &ctx)
+                .err()
+                .expect("expected error");
             assert!(
                 err.to_string().contains("unsafe archive entry path"),
                 "expected path traversal rejection for {bad_path}, got: {err}"
@@ -2061,7 +2083,9 @@ mod tests {
 
         let big = vec![b'A'; 5000];
         let bytes = make_zip(&[("word/document.xml", &big)]);
-        let err = read_docx(&arena, &bytes, &ctx).err().expect("expected error");
+        let err = read_docx(&arena, &bytes, &ctx)
+            .err()
+            .expect("expected error");
         assert!(
             matches!(err, Error::Limit(_)),
             "expected Limit error, got: {err}"
@@ -2077,7 +2101,9 @@ mod tests {
         let arena = Bump::new();
 
         let bytes = make_zip(&[("[Content_Types].xml", b"<Types/>")]);
-        let err = read_docx(&arena, &bytes, &ctx).err().expect("expected error");
+        let err = read_docx(&arena, &bytes, &ctx)
+            .err()
+            .expect("expected error");
         assert!(err.to_string().contains("missing word/document.xml"));
     }
 
@@ -2126,7 +2152,9 @@ mod tests {
 
         let deep_xml = b"<a><b><c><d><e/></d></c></b></a>";
         let bytes = make_zip(&[("word/document.xml", deep_xml)]);
-        let err = read_docx(&arena, &bytes, &ctx).err().expect("expected error");
+        let err = read_docx(&arena, &bytes, &ctx)
+            .err()
+            .expect("expected error");
         assert!(matches!(err, Error::Limit(_)));
     }
 
@@ -2164,8 +2192,17 @@ mod tests {
         let evs: Vec<_> = out.events.map(|r| r.unwrap()).collect();
 
         // Adjacent bold runs merged into a single Atom::Text("Hello World")
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Hello World")))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::Link { url: "https://example.com", .. }))));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("Hello World"))))
+        );
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            Event::Start(Tag::Link {
+                url: "https://example.com",
+                ..
+            })
+        )));
     }
 
     #[test]
@@ -2213,22 +2250,60 @@ mod tests {
             .events
             .map(|r| r.unwrap())
             .collect();
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Base Added")))));
-        assert!(!evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Removed"))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::FootnoteReference("1")))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::FootnoteDefinition { label: "1" }))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Note body")))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::TableCell { colspan: 2, header: true, .. }))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Start(Tag::TableCell { align: Align::Center, header: false, .. }))));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("Base Added"))))
+        );
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Removed")))
+        );
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::FootnoteReference("1"))))
+        );
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Start(Tag::FootnoteDefinition { label: "1" })))
+        );
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("Note body"))))
+        );
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            Event::Start(Tag::TableCell {
+                colspan: 2,
+                header: true,
+                ..
+            })
+        )));
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            Event::Start(Tag::TableCell {
+                align: Align::Center,
+                header: false,
+                ..
+            })
+        )));
 
         // Reject: del included, ins skipped
-        let evs_rej: Vec<_> = read_docx_with_options(&arena, &bytes, &ctx, DocxTrackedChanges::Reject)
-            .unwrap()
-            .events
-            .map(|r| r.unwrap())
-            .collect();
-        assert!(evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Base Removed")))));
-        assert!(!evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Added"))));
+        let evs_rej: Vec<_> =
+            read_docx_with_options(&arena, &bytes, &ctx, DocxTrackedChanges::Reject)
+                .unwrap()
+                .events
+                .map(|r| r.unwrap())
+                .collect();
+        assert!(
+            evs_rej
+                .iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("Base Removed"))))
+        );
+        assert!(
+            !evs_rej
+                .iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Added")))
+        );
     }
 
     #[test]
@@ -2275,8 +2350,14 @@ mod tests {
             .filter(|e| matches!(e, Event::Start(Tag::Image { .. })))
             .count();
         assert_eq!(img_count, 2);
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("AbsImg")))));
-        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("RelImg")))));
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("AbsImg"))))
+        );
+        assert!(
+            evs.iter()
+                .any(|e| matches!(e, Event::Atom(Atom::Text("RelImg"))))
+        );
     }
 
     #[test]

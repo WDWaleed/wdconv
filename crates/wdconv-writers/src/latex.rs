@@ -1,7 +1,7 @@
 //! Streaming LaTeX (`.tex`) writer consuming IR event streams (M14).
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use wdconv_assets::{strip_scheme, AssetStore};
+use wdconv_assets::{AssetStore, strip_scheme};
 use wdconv_core::text::url_is_safe;
 use wdconv_core::{Error, RawPolicy, Report, Result};
 use wdconv_ir::{Align, Atom, CitationMode, Event, MathNotation, QuoteKind, Tag, TagKind};
@@ -454,25 +454,23 @@ impl LatexRenderer<'_> {
                     self.w(&format!("\\texttt{{{}}}", latex_escape(source)));
                 }
             }
-            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => {
-                match self.raw {
-                    RawPolicy::Strip => {
-                        self.report.warn(
-                            "raw-dropped",
-                            self.source,
-                            format!("raw {format} content dropped"),
-                        );
-                    }
-                    RawPolicy::Escape => self.w(&latex_escape(text)),
-                    RawPolicy::Allow => {
-                        if matches!(format, "latex" | "tex") {
-                            self.w(text);
-                        } else {
-                            self.w(&latex_escape(text));
-                        }
+            Atom::RawInline { format, text } | Atom::RawBlock { format, text } => match self.raw {
+                RawPolicy::Strip => {
+                    self.report.warn(
+                        "raw-dropped",
+                        self.source,
+                        format!("raw {format} content dropped"),
+                    );
+                }
+                RawPolicy::Escape => self.w(&latex_escape(text)),
+                RawPolicy::Allow => {
+                    if matches!(format, "latex" | "tex") {
+                        self.w(text);
+                    } else {
+                        self.w(&latex_escape(text));
                     }
                 }
-            }
+            },
             Atom::FootnoteReference(label) => {
                 self.footnote_marks_emitted += 1;
                 self.footnote_counter_rel += 1;
@@ -658,7 +656,10 @@ mod tests {
             ) -> Result<()> {
                 let aligns = [Align::Left, Align::Center, Align::Right];
                 let events = [
-                    Ok(Event::Start(Tag::Heading { level: 1, attr: None })),
+                    Ok(Event::Start(Tag::Heading {
+                        level: 1,
+                        attr: None,
+                    })),
                     Ok(Event::Atom(Atom::Text("Intro"))),
                     Ok(Event::End(TagKind::Heading)),
                     Ok(Event::Start(Tag::Paragraph)),
@@ -669,22 +670,43 @@ mod tests {
                     })),
                     Ok(Event::Atom(Atom::FootnoteReference("1"))),
                     Ok(Event::End(TagKind::Paragraph)),
-                    Ok(Event::Start(Tag::Table { aligns: &aligns, attr: None })),
+                    Ok(Event::Start(Tag::Table {
+                        aligns: &aligns,
+                        attr: None,
+                    })),
                     Ok(Event::Start(Tag::TableHead)),
                     Ok(Event::Start(Tag::TableRow)),
-                    Ok(Event::Start(Tag::TableCell { align: Align::Default, colspan: 1, rowspan: 1, header: true })),
+                    Ok(Event::Start(Tag::TableCell {
+                        align: Align::Default,
+                        colspan: 1,
+                        rowspan: 1,
+                        header: true,
+                    })),
                     Ok(Event::Atom(Atom::Text("A"))),
                     Ok(Event::End(TagKind::TableCell)),
-                    Ok(Event::Start(Tag::TableCell { align: Align::Default, colspan: 1, rowspan: 1, header: true })),
+                    Ok(Event::Start(Tag::TableCell {
+                        align: Align::Default,
+                        colspan: 1,
+                        rowspan: 1,
+                        header: true,
+                    })),
                     Ok(Event::Atom(Atom::Text("B"))),
                     Ok(Event::End(TagKind::TableCell)),
-                    Ok(Event::Start(Tag::TableCell { align: Align::Default, colspan: 1, rowspan: 1, header: true })),
+                    Ok(Event::Start(Tag::TableCell {
+                        align: Align::Default,
+                        colspan: 1,
+                        rowspan: 1,
+                        header: true,
+                    })),
                     Ok(Event::Atom(Atom::Text("C"))),
                     Ok(Event::End(TagKind::TableCell)),
                     Ok(Event::End(TagKind::TableRow)),
                     Ok(Event::End(TagKind::TableHead)),
                     Ok(Event::End(TagKind::Table)),
-                    Ok(Event::Start(Tag::CodeBlock { lang: "tex", attr: None })),
+                    Ok(Event::Start(Tag::CodeBlock {
+                        lang: "tex",
+                        attr: None,
+                    })),
                     Ok(Event::Atom(Atom::Text("code \\end{verbatim} end"))),
                     Ok(Event::End(TagKind::CodeBlock)),
                     Ok(Event::Start(Tag::FootnoteDefinition { label: "1" })),

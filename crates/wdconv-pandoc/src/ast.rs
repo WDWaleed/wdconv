@@ -60,7 +60,14 @@ pub enum Block {
     DefinitionList(Vec<(Vec<Inline>, Vec<Vec<Block>>)>),
     Header(u8, PandocAttr, Vec<Inline>),
     HorizontalRule,
-    Table(PandocAttr, Caption, Vec<ColSpec>, TableHead, Vec<TableBody>, Box<TableFoot>),
+    Table(
+        PandocAttr,
+        Caption,
+        Vec<ColSpec>,
+        TableHead,
+        Vec<TableBody>,
+        Box<TableFoot>,
+    ),
     Figure(PandocAttr, Caption, Vec<Block>),
     Div(PandocAttr, Vec<Block>),
 }

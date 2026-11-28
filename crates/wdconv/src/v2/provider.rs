@@ -8,7 +8,7 @@ use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
 use wdconv_ir::ReadOutput;
 use wdconv_pandoc::PandocReader;
 use wdconv_readers::{
-    read_docx_with_options, DocxTrackedChanges, MarkdownReader, ReadCtx, ReaderRegistry,
+    DocxTrackedChanges, MarkdownReader, ReadCtx, ReaderRegistry, read_docx_with_options,
 };
 use wdconv_writers::ChapterProvider;
 
@@ -34,25 +34,44 @@ fn decode(bytes: Vec<u8>, source: &str, report: &Report) -> String {
             let mut det = chardetng::EncodingDetector::new();
             det.feed(&bytes, true);
             let enc = det.guess(None, true);
-            report.warn("encoding-detected", source, format!("not valid UTF-8; decoded as {}", enc.name()));
+            report.warn(
+                "encoding-detected",
+                source,
+                format!("not valid UTF-8; decoded as {}", enc.name()),
+            );
             enc.decode_without_bom_handling(&bytes).0.into_owned()
         }
     }
 }
 
 impl ChapterProvider for FsProvider<'_> {
-    fn with_chapter(&self, entry: &ChapterEntry, f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>) -> Result<()> {
+    fn with_chapter(
+        &self,
+        entry: &ChapterEntry,
+        f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>,
+    ) -> Result<()> {
         let source = entry.source.display().to_string();
         let file = File::open(&entry.source).map_err(|e| Error::io(&entry.source, e))?;
-        let len = file.metadata().map_err(|e| Error::io(&entry.source, e))?.len();
+        let len = file
+            .metadata()
+            .map_err(|e| Error::io(&entry.source, e))?
+            .len();
         if len > self.limits.max_file_bytes {
-            return Err(Error::Limit(format!("{source} is {len} bytes (limit {})", self.limits.max_file_bytes)));
+            return Err(Error::Limit(format!(
+                "{source} is {len} bytes (limit {})",
+                self.limits.max_file_bytes
+            )));
         }
         // read at most limit+1 bytes: the file could grow between stat and read
         let mut bytes = Vec::with_capacity(len as usize);
-        file.take(self.limits.max_file_bytes + 1).read_to_end(&mut bytes).map_err(|e| Error::io(&entry.source, e))?;
+        file.take(self.limits.max_file_bytes + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| Error::io(&entry.source, e))?;
         if bytes.len() as u64 > self.limits.max_file_bytes {
-            return Err(Error::Limit(format!("{source} exceeds {} bytes", self.limits.max_file_bytes)));
+            return Err(Error::Limit(format!(
+                "{source} exceeds {} bytes",
+                self.limits.max_file_bytes
+            )));
         }
 
         let base_dir = entry.source.parent().unwrap_or(self.root);
@@ -105,9 +124,18 @@ impl ChapterProvider for FsProvider<'_> {
 
         let mut registry = ReaderRegistry::with_defaults();
         registry.register(Box::new(PandocReader));
-        let reader = registry.resolve(None, &entry.source, &sample).unwrap_or(&MarkdownReader);
+        let reader = registry
+            .resolve(None, &entry.source, &sample)
+            .unwrap_or(&MarkdownReader);
         let mut out = reader.read(&arena, text_slice, &ctx);
-        if out.meta.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).is_none() {
+        if out
+            .meta
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .is_none()
+        {
             out.meta.title = Some(humanize(&entry.stem));
         }
         f(out)

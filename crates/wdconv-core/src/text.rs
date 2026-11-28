@@ -66,9 +66,13 @@ pub fn slug(text: &str) -> String {
 
 /// `vol_1` -> `Vol 1`, `02-the-journey` -> `The journey`. Used only as a fallback title.
 pub fn humanize(stem: &str) -> String {
-    let trimmed = stem.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | ' '));
+    let trimmed =
+        stem.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '_' | '-' | '.' | ' '));
     let base = if trimmed.is_empty() { stem } else { trimmed };
-    let spaced: String = base.chars().map(|c| if matches!(c, '_' | '-') { ' ' } else { c }).collect();
+    let spaced: String = base
+        .chars()
+        .map(|c| if matches!(c, '_' | '-') { ' ' } else { c })
+        .collect();
     let mut chars = spaced.trim().chars();
     match chars.next() {
         Some(f) => f.to_uppercase().collect::<String>() + chars.as_str(),
@@ -124,7 +128,11 @@ pub fn xml_attr(s: &str) -> String {
 pub fn ncname(prefix: &str, raw: &str) -> String {
     let mut s = String::from(prefix);
     for c in raw.chars() {
-        s.push(if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') { c } else { '_' });
+        s.push(if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') {
+            c
+        } else {
+            '_'
+        });
     }
     s
 }
@@ -144,7 +152,12 @@ pub fn iso8601_utc(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, (rem % 3600) / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
 }
 
 #[cfg(test)]
@@ -153,9 +166,26 @@ mod tests {
 
     #[test]
     fn natural_order() {
-        let mut v = vec!["10_ten", "2_two", "1_one", "02_b", "Chapter 10", "chapter 9"];
+        let mut v = vec![
+            "10_ten",
+            "2_two",
+            "1_one",
+            "02_b",
+            "Chapter 10",
+            "chapter 9",
+        ];
         v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, ["1_one", "02_b", "2_two", "10_ten", "chapter 9", "Chapter 10"]);
+        assert_eq!(
+            v,
+            [
+                "1_one",
+                "02_b",
+                "2_two",
+                "10_ten",
+                "chapter 9",
+                "Chapter 10"
+            ]
+        );
     }
 
     #[test]
@@ -194,7 +224,10 @@ pub fn url_is_safe(url: &str) -> bool {
     }
     match u.find([':', '/', '?', '#']) {
         Some(i) if u.as_bytes()[i] == b':' => {
-            matches!(u[..i].to_ascii_lowercase().as_str(), "http" | "https" | "mailto" | "tel")
+            matches!(
+                u[..i].to_ascii_lowercase().as_str(),
+                "http" | "https" | "mailto" | "tel"
+            )
         }
         _ => true, // relative reference or fragment
     }
@@ -215,7 +248,10 @@ pub fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = ((b[i + 1] as char).to_digit(16), (b[i + 2] as char).to_digit(16)) {
+            if let (Some(h), Some(l)) = (
+                (b[i + 1] as char).to_digit(16),
+                (b[i + 2] as char).to_digit(16),
+            ) {
                 out.push((h * 16 + l) as u8);
                 i += 3;
                 continue;
@@ -232,11 +268,29 @@ mod url_tests {
     use super::*;
     #[test]
     fn url_policy() {
-        for ok in ["http://a.b/c", "HTTPS://x", "mailto:a@b.c", "#frag", "ch2.xhtml#x", "../a/b.md", "/abs/path", "?q=1"] {
+        for ok in [
+            "http://a.b/c",
+            "HTTPS://x",
+            "mailto:a@b.c",
+            "#frag",
+            "ch2.xhtml#x",
+            "../a/b.md",
+            "/abs/path",
+            "?q=1",
+        ] {
             assert!(url_is_safe(ok), "{ok}");
         }
-        for bad in ["javascript:alert(1)", "JaVaScRiPt:x", "data:text/html,x", "file:///etc/passwd", "vbscript:x", "java\tscript:x", "", "  ", "\u{1}http://x"]
-        {
+        for bad in [
+            "javascript:alert(1)",
+            "JaVaScRiPt:x",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "vbscript:x",
+            "java\tscript:x",
+            "",
+            "  ",
+            "\u{1}http://x",
+        ] {
             assert!(!url_is_safe(bad), "{bad:?}");
         }
         assert_eq!(percent_decode("a%20b%2Fc%zz%4"), "a b/c%zz%4");

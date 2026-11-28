@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 use std::io::Write;
 use tempfile::NamedTempFile;
-use wdconv::v2::config::{expand_env, Config};
+use wdconv::v2::config::{Config, expand_env};
 
 fn write_file(content: &str) -> NamedTempFile {
     let mut f = NamedTempFile::new().unwrap();
@@ -74,7 +74,10 @@ path = "filters/cite.lua"
     assert_eq!(cfg.book.subtitle.as_deref(), Some("Comprehensive Test"));
     assert_eq!(cfg.book.authors, ["Alice Smith", "Bob Jones"]);
     assert_eq!(cfg.book.language.as_deref(), Some("en-US"));
-    assert_eq!(cfg.book.publisher.as_deref(), Some("Independent Publishing"));
+    assert_eq!(
+        cfg.book.publisher.as_deref(),
+        Some("Independent Publishing")
+    );
     assert_eq!(cfg.book.publication_date.as_deref(), Some("2024-06-15"));
     assert_eq!(cfg.build.jobs, Some(8));
     assert_eq!(cfg.build.section_pages, Some(true));
@@ -93,7 +96,10 @@ path = "filters/cite.lua"
     assert_eq!(cfg.output.pdf.font.as_deref(), Some("Charis SIL"));
     assert_eq!(cfg.output.html.theme.as_deref(), Some("solarized"));
     assert_eq!(cfg.output.html.search, Some(true));
-    assert_eq!(cfg.academic.bibliography.unwrap().to_str(), Some("refs/papers.bib"));
+    assert_eq!(
+        cfg.academic.bibliography.unwrap().to_str(),
+        Some("refs/papers.bib")
+    );
     assert_eq!(cfg.academic.csl.unwrap().to_str(), Some("csl/chicago.csl"));
     assert_eq!(cfg.filters.len(), 2);
     assert_eq!(cfg.filters[0].filter_type, "wasm");
@@ -113,13 +119,17 @@ fn config_unknown_key_rejections() {
     assert!(toml::from_str::<Config>("[output.epub]\nunknown_epub_key = 1\n").is_err());
     assert!(toml::from_str::<Config>("[output.pdf]\npaper_size = \"A4\"\n").is_err());
     assert!(toml::from_str::<Config>("[academic]\ncitation_style = \"apa\"\n").is_err());
-    assert!(toml::from_str::<Config>("[[filters]]\ntype = \"lua\"\npath = \"f.lua\"\nextra = 1\n").is_err());
+    assert!(
+        toml::from_str::<Config>("[[filters]]\ntype = \"lua\"\npath = \"f.lua\"\nextra = 1\n")
+            .is_err()
+    );
 }
 
 #[test]
 fn config_multi_level_extends_and_rebasing() {
     // Grandparent config
-    let gp_file = write_file(r#"
+    let gp_file = write_file(
+        r#"
 [book]
 title = "Grandparent Title"
 authors = ["Grandparent Author"]
@@ -131,11 +141,13 @@ jobs = 2
 
 [output]
 css = "gp.css"
-"#);
+"#,
+    );
 
     // Parent config extends grandparent, overrides title
     let gp_path_str = gp_file.path().to_string_lossy().replace('\\', "/");
-    let p_content = format!(r#"
+    let p_content = format!(
+        r#"
 extends = "{gp_path_str}"
 
 [book]
@@ -143,17 +155,20 @@ title = "Parent Title"
 
 [build]
 section_pages = true
-"#);
+"#
+    );
     let p_file = write_file(&p_content);
 
     // Child config extends parent, overrides authors
     let p_path_str = p_file.path().to_string_lossy().replace('\\', "/");
-    let c_content = format!(r#"
+    let c_content = format!(
+        r#"
 extends = "{p_path_str}"
 
 [book]
 authors = ["Child Author"]
-"#);
+"#
+    );
     let c_file = write_file(&c_content);
 
     let loaded = Config::load(c_file.path()).expect("load 3-level config hierarchy");

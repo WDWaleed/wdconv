@@ -173,12 +173,10 @@ pub fn convert_dir_streaming<W: Write + Seek>(
     let asset_store_arc = std::sync::Arc::new(std::sync::Mutex::new(assets::AssetStore::new()));
     let input_root_buf = input.as_ref().to_path_buf();
 
-    let modified_time = options
-        .modified
-        .unwrap_or_else(std::time::SystemTime::now);
+    let modified_time = options.modified.unwrap_or_else(std::time::SystemTime::now);
     let zip_time = epub::system_time_to_zip_datetime(modified_time);
-    let mut deflated_options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut deflated_options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     if let Some(zt) = zip_time {
         deflated_options = deflated_options.last_modified_time(zt);
     }
@@ -219,10 +217,12 @@ pub fn convert_dir_streaming<W: Write + Seek>(
                 );
                 writer
                     .start_file(&zip_path, deflated_options)
-                    .map_err(|e| Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}")))?;
-                writer
-                    .write_all(xhtml.as_bytes())
-                    .map_err(|e| Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}")))?;
+                    .map_err(|e| {
+                        Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}"))
+                    })?;
+                writer.write_all(xhtml.as_bytes()).map_err(|e| {
+                    Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}"))
+                })?;
 
                 chapter_skeletons.push(Chapter {
                     id: entry.id,
@@ -285,10 +285,12 @@ pub fn convert_dir_streaming<W: Write + Seek>(
 
                 writer
                     .start_file(&zip_path, deflated_options)
-                    .map_err(|e| Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}")))?;
-                writer
-                    .write_all(sanitized.xhtml.as_bytes())
-                    .map_err(|e| Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}")))?;
+                    .map_err(|e| {
+                        Error::Packaging(format!("failed to write chapter entry '{zip_path}': {e}"))
+                    })?;
+                writer.write_all(sanitized.xhtml.as_bytes()).map_err(|e| {
+                    Error::Packaging(format!("failed to write chapter content '{zip_path}': {e}"))
+                })?;
 
                 chapter_skeletons.push(Chapter {
                     id: entry.id,
@@ -383,10 +385,12 @@ pub fn convert_dir_streaming<W: Write + Seek>(
         let zip_path = format!("OEBPS/{}", asset.path);
         writer
             .start_file(&zip_path, deflated_options)
-            .map_err(|e| Error::Packaging(format!("failed to write asset entry '{zip_path}': {e}")))?;
-        writer
-            .write_all(&asset.bytes)
-            .map_err(|e| Error::Packaging(format!("failed to write asset content '{zip_path}': {e}")))?;
+            .map_err(|e| {
+                Error::Packaging(format!("failed to write asset entry '{zip_path}': {e}"))
+            })?;
+        writer.write_all(&asset.bytes).map_err(|e| {
+            Error::Packaging(format!("failed to write asset content '{zip_path}': {e}"))
+        })?;
         // Free payload immediately to keep peak memory minimal
         asset.bytes = Vec::new();
     }

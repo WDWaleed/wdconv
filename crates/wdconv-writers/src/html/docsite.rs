@@ -1,7 +1,7 @@
-use super::templates::{create_env, DEFAULT_CSS, SEARCH_JS};
 use super::HtmlOptions;
+use super::templates::{DEFAULT_CSS, SEARCH_JS, create_env};
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
-use crate::xhtml::{render_body, HrefMap, RenderCtx};
+use crate::xhtml::{HrefMap, RenderCtx, render_body};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::File;
@@ -105,7 +105,9 @@ pub fn write_docsite(
 
     // Default alias for the landing page
     if num_chapters > 0 {
-        href_map.by_key.insert("index".to_string(), "index.html".to_string());
+        href_map
+            .by_key
+            .insert("index".to_string(), "index.html".to_string());
     }
 
     // Build the TOC list
@@ -220,7 +222,8 @@ pub fn write_docsite(
         // If this is chapter 0, also write index.html as the primary landing page
         if i == 0 {
             let index_path = dest_dir.join("index.html");
-            std::fs::write(&index_path, rendered.as_bytes()).map_err(|e| Error::io(&index_path, e))?;
+            std::fs::write(&index_path, rendered.as_bytes())
+                .map_err(|e| Error::io(&index_path, e))?;
             total_bytes += rendered.len() as u64;
         }
 

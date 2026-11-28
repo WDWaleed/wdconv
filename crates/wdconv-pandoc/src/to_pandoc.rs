@@ -9,7 +9,10 @@ pub fn from_ir_attr(attr: wdconv_ir::Attr<'_>) -> PandocAttr {
         Some(a) => (
             a.id.to_string(),
             a.classes.iter().map(|s| s.to_string()).collect(),
-            a.kvs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            a.kvs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
         ),
     }
 }
@@ -62,20 +65,56 @@ enum TableSection {
 }
 
 enum Frame {
-    Top { blocks: Vec<Block> },
-    Header { level: u8, attr: PandocAttr, inlines: Vec<Inline> },
-    Para { inlines: Vec<Inline> },
-    Plain { inlines: Vec<Inline> },
-    BlockQuote { blocks: Vec<Block> },
-    Callout { kind: CalloutKind, blocks: Vec<Block> },
-    CodeBlock { lang: String, attr: PandocAttr, text: String },
-    List { start: Option<u32>, items: Vec<Vec<Block>> },
-    ListItem { blocks: Vec<Block> },
-    DefinitionList { items: Vec<(Vec<Inline>, Vec<Vec<Block>>)>, current_term: Vec<Inline>, current_defs: Vec<Vec<Block>> },
-    DefinitionTerm { inlines: Vec<Inline> },
-    DefinitionDef { blocks: Vec<Block> },
-    LineBlock { lines: Vec<Vec<Inline>> },
-    Line { inlines: Vec<Inline> },
+    Top {
+        blocks: Vec<Block>,
+    },
+    Header {
+        level: u8,
+        attr: PandocAttr,
+        inlines: Vec<Inline>,
+    },
+    Para {
+        inlines: Vec<Inline>,
+    },
+    Plain {
+        inlines: Vec<Inline>,
+    },
+    BlockQuote {
+        blocks: Vec<Block>,
+    },
+    Callout {
+        kind: CalloutKind,
+        blocks: Vec<Block>,
+    },
+    CodeBlock {
+        lang: String,
+        attr: PandocAttr,
+        text: String,
+    },
+    List {
+        start: Option<u32>,
+        items: Vec<Vec<Block>>,
+    },
+    ListItem {
+        blocks: Vec<Block>,
+    },
+    DefinitionList {
+        items: Vec<(Vec<Inline>, Vec<Vec<Block>>)>,
+        current_term: Vec<Inline>,
+        current_defs: Vec<Vec<Block>>,
+    },
+    DefinitionTerm {
+        inlines: Vec<Inline>,
+    },
+    DefinitionDef {
+        blocks: Vec<Block>,
+    },
+    LineBlock {
+        lines: Vec<Vec<Inline>>,
+    },
+    Line {
+        inlines: Vec<Inline>,
+    },
     Table {
         attr: PandocAttr,
         aligns: Vec<Align>,
@@ -85,27 +124,85 @@ enum Frame {
         foot: Vec<Row>,
         current_section: TableSection,
     },
-    TableRow { cells: Vec<Cell> },
-    TableCell { align: Align, colspan: u32, rowspan: u32, _header: bool, blocks: Vec<Block> },
-    Caption { inlines: Vec<Inline>, blocks: Vec<Block> },
-    Figure { attr: PandocAttr, caption: (Option<Vec<Inline>>, Vec<Block>), blocks: Vec<Block> },
-    Div { attr: PandocAttr, blocks: Vec<Block> },
-    FootnoteDefinition { label: String, blocks: Vec<Block> },
+    TableRow {
+        cells: Vec<Cell>,
+    },
+    TableCell {
+        align: Align,
+        colspan: u32,
+        rowspan: u32,
+        _header: bool,
+        blocks: Vec<Block>,
+    },
+    Caption {
+        inlines: Vec<Inline>,
+        blocks: Vec<Block>,
+    },
+    Figure {
+        attr: PandocAttr,
+        caption: (Option<Vec<Inline>>, Vec<Block>),
+        blocks: Vec<Block>,
+    },
+    Div {
+        attr: PandocAttr,
+        blocks: Vec<Block>,
+    },
+    FootnoteDefinition {
+        label: String,
+        blocks: Vec<Block>,
+    },
     // inlines
-    Emphasis { inlines: Vec<Inline> },
-    Strong { inlines: Vec<Inline> },
-    Underline { inlines: Vec<Inline> },
-    Strikethrough { inlines: Vec<Inline> },
-    Superscript { inlines: Vec<Inline> },
-    Subscript { inlines: Vec<Inline> },
-    SmallCaps { inlines: Vec<Inline> },
-    Quoted { kind: QuoteKind, inlines: Vec<Inline> },
-    Link { url: String, title: String, attr: PandocAttr, inlines: Vec<Inline> },
-    Image { url: String, title: String, attr: PandocAttr, inlines: Vec<Inline> },
-    Span { attr: PandocAttr, inlines: Vec<Inline> },
-    Ruby { inlines: Vec<Inline> },
-    RubyText { inlines: Vec<Inline> },
-    CiteCluster { citations: Vec<Citation>, fallback: Vec<Inline> },
+    Emphasis {
+        inlines: Vec<Inline>,
+    },
+    Strong {
+        inlines: Vec<Inline>,
+    },
+    Underline {
+        inlines: Vec<Inline>,
+    },
+    Strikethrough {
+        inlines: Vec<Inline>,
+    },
+    Superscript {
+        inlines: Vec<Inline>,
+    },
+    Subscript {
+        inlines: Vec<Inline>,
+    },
+    SmallCaps {
+        inlines: Vec<Inline>,
+    },
+    Quoted {
+        kind: QuoteKind,
+        inlines: Vec<Inline>,
+    },
+    Link {
+        url: String,
+        title: String,
+        attr: PandocAttr,
+        inlines: Vec<Inline>,
+    },
+    Image {
+        url: String,
+        title: String,
+        attr: PandocAttr,
+        inlines: Vec<Inline>,
+    },
+    Span {
+        attr: PandocAttr,
+        inlines: Vec<Inline>,
+    },
+    Ruby {
+        inlines: Vec<Inline>,
+    },
+    RubyText {
+        inlines: Vec<Inline>,
+    },
+    CiteCluster {
+        citations: Vec<Citation>,
+        fallback: Vec<Inline>,
+    },
 }
 
 impl Frame {
@@ -201,7 +298,13 @@ impl<'r> IrToPandoc<'r> {
                 }
                 _ if capturing_fn.is_some() => {
                     // process inside footnote definition
-                    Self::process_event(&mut fn_stack, ev, &footnote_defs, self.report, self.source);
+                    Self::process_event(
+                        &mut fn_stack,
+                        ev,
+                        &footnote_defs,
+                        self.report,
+                        self.source,
+                    );
                 }
                 _ => {}
             }
@@ -235,10 +338,16 @@ impl<'r> IrToPandoc<'r> {
 
         let mut meta = BTreeMap::new();
         if let Some(t) = title {
-            meta.insert("title".to_string(), PandocMetaValue::MetaString(t.to_string()));
+            meta.insert(
+                "title".to_string(),
+                PandocMetaValue::MetaString(t.to_string()),
+            );
         }
         if let Some(l) = lang {
-            meta.insert("lang".to_string(), PandocMetaValue::MetaString(l.to_string()));
+            meta.insert(
+                "lang".to_string(),
+                PandocMetaValue::MetaString(l.to_string()),
+            );
         }
 
         Ok(Pandoc {
@@ -257,8 +366,12 @@ impl<'r> IrToPandoc<'r> {
     ) {
         match ev {
             Event::Start(tag) => match tag {
-                Tag::Paragraph => stack.push(Frame::Para { inlines: Vec::new() }),
-                Tag::Plain => stack.push(Frame::Plain { inlines: Vec::new() }),
+                Tag::Paragraph => stack.push(Frame::Para {
+                    inlines: Vec::new(),
+                }),
+                Tag::Plain => stack.push(Frame::Plain {
+                    inlines: Vec::new(),
+                }),
                 Tag::Heading { level, attr } => stack.push(Frame::Header {
                     level: *level,
                     attr: from_ir_attr(*attr),
@@ -266,25 +379,39 @@ impl<'r> IrToPandoc<'r> {
                 }),
                 Tag::BlockQuote => stack.push(Frame::BlockQuote { blocks: Vec::new() }),
                 Tag::Callout(kind) => {
-                    report.info("lossy-ast", source, "mapping Tag::Callout to Pandoc Div with callout class");
-                    stack.push(Frame::Callout { kind: *kind, blocks: Vec::new() });
+                    report.info(
+                        "lossy-ast",
+                        source,
+                        "mapping Tag::Callout to Pandoc Div with callout class",
+                    );
+                    stack.push(Frame::Callout {
+                        kind: *kind,
+                        blocks: Vec::new(),
+                    });
                 }
                 Tag::CodeBlock { lang, attr } => stack.push(Frame::CodeBlock {
                     lang: lang.to_string(),
                     attr: from_ir_attr(*attr),
                     text: String::new(),
                 }),
-                Tag::List { start } => stack.push(Frame::List { start: *start, items: Vec::new() }),
+                Tag::List { start } => stack.push(Frame::List {
+                    start: *start,
+                    items: Vec::new(),
+                }),
                 Tag::ListItem { .. } => stack.push(Frame::ListItem { blocks: Vec::new() }),
                 Tag::DefinitionList => stack.push(Frame::DefinitionList {
                     items: Vec::new(),
                     current_term: Vec::new(),
                     current_defs: Vec::new(),
                 }),
-                Tag::DefinitionTerm => stack.push(Frame::DefinitionTerm { inlines: Vec::new() }),
+                Tag::DefinitionTerm => stack.push(Frame::DefinitionTerm {
+                    inlines: Vec::new(),
+                }),
                 Tag::DefinitionDef => stack.push(Frame::DefinitionDef { blocks: Vec::new() }),
                 Tag::LineBlock => stack.push(Frame::LineBlock { lines: Vec::new() }),
-                Tag::Line => stack.push(Frame::Line { inlines: Vec::new() }),
+                Tag::Line => stack.push(Frame::Line {
+                    inlines: Vec::new(),
+                }),
                 Tag::Table { aligns, attr } => stack.push(Frame::Table {
                     attr: from_ir_attr(*attr),
                     aligns: aligns.to_vec(),
@@ -295,29 +422,46 @@ impl<'r> IrToPandoc<'r> {
                     current_section: TableSection::Body,
                 }),
                 Tag::TableHead => {
-                    if let Some(Frame::Table { current_section, .. }) = stack.last_mut() {
+                    if let Some(Frame::Table {
+                        current_section, ..
+                    }) = stack.last_mut()
+                    {
                         *current_section = TableSection::Head;
                     }
                 }
                 Tag::TableBody => {
-                    if let Some(Frame::Table { current_section, .. }) = stack.last_mut() {
+                    if let Some(Frame::Table {
+                        current_section, ..
+                    }) = stack.last_mut()
+                    {
                         *current_section = TableSection::Body;
                     }
                 }
                 Tag::TableFoot => {
-                    if let Some(Frame::Table { current_section, .. }) = stack.last_mut() {
+                    if let Some(Frame::Table {
+                        current_section, ..
+                    }) = stack.last_mut()
+                    {
                         *current_section = TableSection::Foot;
                     }
                 }
                 Tag::TableRow => stack.push(Frame::TableRow { cells: Vec::new() }),
-                Tag::TableCell { align, colspan, rowspan, header } => stack.push(Frame::TableCell {
+                Tag::TableCell {
+                    align,
+                    colspan,
+                    rowspan,
+                    header,
+                } => stack.push(Frame::TableCell {
                     align: *align,
                     colspan: *colspan,
                     rowspan: *rowspan,
                     _header: *header,
                     blocks: Vec::new(),
                 }),
-                Tag::Caption => stack.push(Frame::Caption { inlines: Vec::new(), blocks: Vec::new() }),
+                Tag::Caption => stack.push(Frame::Caption {
+                    inlines: Vec::new(),
+                    blocks: Vec::new(),
+                }),
                 Tag::Figure { attr } => stack.push(Frame::Figure {
                     attr: from_ir_attr(*attr),
                     caption: (None, Vec::new()),
@@ -331,14 +475,31 @@ impl<'r> IrToPandoc<'r> {
                     label: label.to_string(),
                     blocks: Vec::new(),
                 }),
-                Tag::Emphasis => stack.push(Frame::Emphasis { inlines: Vec::new() }),
-                Tag::Strong => stack.push(Frame::Strong { inlines: Vec::new() }),
-                Tag::Underline => stack.push(Frame::Underline { inlines: Vec::new() }),
-                Tag::Strikethrough => stack.push(Frame::Strikethrough { inlines: Vec::new() }),
-                Tag::Superscript => stack.push(Frame::Superscript { inlines: Vec::new() }),
-                Tag::Subscript => stack.push(Frame::Subscript { inlines: Vec::new() }),
-                Tag::SmallCaps => stack.push(Frame::SmallCaps { inlines: Vec::new() }),
-                Tag::Quoted(kind) => stack.push(Frame::Quoted { kind: *kind, inlines: Vec::new() }),
+                Tag::Emphasis => stack.push(Frame::Emphasis {
+                    inlines: Vec::new(),
+                }),
+                Tag::Strong => stack.push(Frame::Strong {
+                    inlines: Vec::new(),
+                }),
+                Tag::Underline => stack.push(Frame::Underline {
+                    inlines: Vec::new(),
+                }),
+                Tag::Strikethrough => stack.push(Frame::Strikethrough {
+                    inlines: Vec::new(),
+                }),
+                Tag::Superscript => stack.push(Frame::Superscript {
+                    inlines: Vec::new(),
+                }),
+                Tag::Subscript => stack.push(Frame::Subscript {
+                    inlines: Vec::new(),
+                }),
+                Tag::SmallCaps => stack.push(Frame::SmallCaps {
+                    inlines: Vec::new(),
+                }),
+                Tag::Quoted(kind) => stack.push(Frame::Quoted {
+                    kind: *kind,
+                    inlines: Vec::new(),
+                }),
                 Tag::Link { url, title, attr } => stack.push(Frame::Link {
                     url: url.to_string(),
                     title: title.to_string(),
@@ -355,8 +516,12 @@ impl<'r> IrToPandoc<'r> {
                     attr: from_ir_attr(*attr),
                     inlines: Vec::new(),
                 }),
-                Tag::Ruby => stack.push(Frame::Ruby { inlines: Vec::new() }),
-                Tag::RubyText => stack.push(Frame::RubyText { inlines: Vec::new() }),
+                Tag::Ruby => stack.push(Frame::Ruby {
+                    inlines: Vec::new(),
+                }),
+                Tag::RubyText => stack.push(Frame::RubyText {
+                    inlines: Vec::new(),
+                }),
                 Tag::CiteCluster => stack.push(Frame::CiteCluster {
                     citations: Vec::new(),
                     fallback: Vec::new(),
@@ -395,9 +560,15 @@ impl<'r> IrToPandoc<'r> {
                         top.push_block(Block::HorizontalRule);
                     }
                 }
-                Atom::Math { display, source, .. } => {
+                Atom::Math {
+                    display, source, ..
+                } => {
                     let inline = Inline::Math(
-                        if *display { MathType::DisplayMath } else { MathType::InlineMath },
+                        if *display {
+                            MathType::DisplayMath
+                        } else {
+                            MathType::InlineMath
+                        },
                         source.to_string(),
                     );
                     if let Some(top) = stack.last_mut() {
@@ -429,7 +600,9 @@ impl<'r> IrToPandoc<'r> {
                 Atom::Citation(c) => {
                     let mode = match c.mode {
                         wdconv_ir::CitationMode::Normal => PandocCitationMode::NormalCitation,
-                        wdconv_ir::CitationMode::SuppressAuthor => PandocCitationMode::SuppressAuthor,
+                        wdconv_ir::CitationMode::SuppressAuthor => {
+                            PandocCitationMode::SuppressAuthor
+                        }
                         wdconv_ir::CitationMode::AuthorOnly => PandocCitationMode::AuthorInText,
                     };
                     let citation = Citation {
@@ -440,11 +613,18 @@ impl<'r> IrToPandoc<'r> {
                         note_num: 1,
                         hash: 0,
                     };
-                    if let Some(Frame::CiteCluster { citations, fallback }) = stack.last_mut() {
+                    if let Some(Frame::CiteCluster {
+                        citations,
+                        fallback,
+                    }) = stack.last_mut()
+                    {
                         citations.push(citation);
                         fallback.push(Inline::Str(format!("@{}", c.key)));
                     } else if let Some(top) = stack.last_mut() {
-                        top.push_inline(Inline::Cite(vec![citation], vec![Inline::Str(format!("@{}", c.key))]));
+                        top.push_inline(Inline::Cite(
+                            vec![citation],
+                            vec![Inline::Str(format!("@{}", c.key))],
+                        ));
                     }
                 }
             },
@@ -454,7 +634,11 @@ impl<'r> IrToPandoc<'r> {
                     None => return,
                 };
                 match frame {
-                    Frame::Header { level, attr, inlines } => {
+                    Frame::Header {
+                        level,
+                        attr,
+                        inlines,
+                    } => {
                         let block = Block::Header(level, attr, inlines);
                         if let Some(parent) = stack.last_mut() {
                             parent.push_block(block);
@@ -492,7 +676,11 @@ impl<'r> IrToPandoc<'r> {
                             parent.push_block(block);
                         }
                     }
-                    Frame::CodeBlock { lang, mut attr, text } => {
+                    Frame::CodeBlock {
+                        lang,
+                        mut attr,
+                        text,
+                    } => {
                         if !lang.is_empty() && !attr.1.iter().any(|c| c == &lang) {
                             attr.1.insert(0, lang);
                         }
@@ -518,7 +706,11 @@ impl<'r> IrToPandoc<'r> {
                             items.push(blocks);
                         }
                     }
-                    Frame::DefinitionList { mut items, current_term, current_defs } => {
+                    Frame::DefinitionList {
+                        mut items,
+                        current_term,
+                        current_defs,
+                    } => {
                         if !current_term.is_empty() {
                             items.push((current_term, current_defs));
                         }
@@ -528,9 +720,17 @@ impl<'r> IrToPandoc<'r> {
                         }
                     }
                     Frame::DefinitionTerm { inlines } => {
-                        if let Some(Frame::DefinitionList { items, current_term, current_defs }) = stack.last_mut() {
+                        if let Some(Frame::DefinitionList {
+                            items,
+                            current_term,
+                            current_defs,
+                        }) = stack.last_mut()
+                        {
                             if !current_term.is_empty() {
-                                items.push((std::mem::take(current_term), std::mem::take(current_defs)));
+                                items.push((
+                                    std::mem::take(current_term),
+                                    std::mem::take(current_defs),
+                                ));
                             }
                             *current_term = inlines;
                         }
@@ -575,17 +775,35 @@ impl<'r> IrToPandoc<'r> {
 
                         let head_table: TableHead = ((String::new(), Vec::new(), Vec::new()), head);
                         let foot_table: TableFoot = ((String::new(), Vec::new(), Vec::new()), foot);
-                        let bodies: Vec<TableBody> =
-                            vec![((String::new(), Vec::new(), Vec::new()), 0, Vec::new(), body_rows)];
+                        let bodies: Vec<TableBody> = vec![(
+                            (String::new(), Vec::new(), Vec::new()),
+                            0,
+                            Vec::new(),
+                            body_rows,
+                        )];
 
-                        let block = Block::Table(attr, caption, colspecs, head_table, bodies, Box::new(foot_table));
+                        let block = Block::Table(
+                            attr,
+                            caption,
+                            colspecs,
+                            head_table,
+                            bodies,
+                            Box::new(foot_table),
+                        );
                         if let Some(parent) = stack.last_mut() {
                             parent.push_block(block);
                         }
                     }
                     Frame::TableRow { cells } => {
                         let row: Row = ((String::new(), Vec::new(), Vec::new()), cells);
-                        if let Some(Frame::Table { head, body_rows, foot, current_section, .. }) = stack.last_mut() {
+                        if let Some(Frame::Table {
+                            head,
+                            body_rows,
+                            foot,
+                            current_section,
+                            ..
+                        }) = stack.last_mut()
+                        {
                             match current_section {
                                 TableSection::Head => head.push(row),
                                 TableSection::Body => body_rows.push(row),
@@ -593,7 +811,13 @@ impl<'r> IrToPandoc<'r> {
                             }
                         }
                     }
-                    Frame::TableCell { align, colspan, rowspan, blocks, .. } => {
+                    Frame::TableCell {
+                        align,
+                        colspan,
+                        rowspan,
+                        blocks,
+                        ..
+                    } => {
                         let cell_align = match align {
                             Align::Left => Alignment::AlignLeft,
                             Align::Right => Alignment::AlignRight,
@@ -612,14 +836,25 @@ impl<'r> IrToPandoc<'r> {
                         }
                     }
                     Frame::Caption { inlines, blocks } => {
-                        let cap = (if inlines.is_empty() { None } else { Some(inlines) }, blocks);
+                        let cap = (
+                            if inlines.is_empty() {
+                                None
+                            } else {
+                                Some(inlines)
+                            },
+                            blocks,
+                        );
                         if let Some(Frame::Table { caption, .. }) = stack.last_mut() {
                             *caption = cap;
                         } else if let Some(Frame::Figure { caption, .. }) = stack.last_mut() {
                             *caption = cap;
                         }
                     }
-                    Frame::Figure { attr, caption, blocks } => {
+                    Frame::Figure {
+                        attr,
+                        caption,
+                        blocks,
+                    } => {
                         let block = Block::Figure(attr, caption, blocks);
                         if let Some(parent) = stack.last_mut() {
                             parent.push_block(block);
@@ -684,13 +919,23 @@ impl<'r> IrToPandoc<'r> {
                             parent.push_inline(inline);
                         }
                     }
-                    Frame::Link { url, title, attr, inlines } => {
+                    Frame::Link {
+                        url,
+                        title,
+                        attr,
+                        inlines,
+                    } => {
                         let inline = Inline::Link(attr, inlines, (url, title));
                         if let Some(parent) = stack.last_mut() {
                             parent.push_inline(inline);
                         }
                     }
-                    Frame::Image { url, title, attr, inlines } => {
+                    Frame::Image {
+                        url,
+                        title,
+                        attr,
+                        inlines,
+                    } => {
                         let inline = Inline::Image(attr, inlines, (url, title));
                         if let Some(parent) = stack.last_mut() {
                             parent.push_inline(inline);
@@ -703,14 +948,21 @@ impl<'r> IrToPandoc<'r> {
                         }
                     }
                     Frame::Ruby { inlines } | Frame::RubyText { inlines } => {
-                        report.info("lossy-ast", source, "mapping Tag::Ruby to Pandoc Span with ruby class");
+                        report.info(
+                            "lossy-ast",
+                            source,
+                            "mapping Tag::Ruby to Pandoc Span with ruby class",
+                        );
                         let attr = (String::new(), vec!["ruby".to_string()], Vec::new());
                         let inline = Inline::Span(attr, inlines);
                         if let Some(parent) = stack.last_mut() {
                             parent.push_inline(inline);
                         }
                     }
-                    Frame::CiteCluster { citations, fallback } => {
+                    Frame::CiteCluster {
+                        citations,
+                        fallback,
+                    } => {
                         let inline = Inline::Cite(citations, fallback);
                         if let Some(parent) = stack.last_mut() {
                             parent.push_inline(inline);

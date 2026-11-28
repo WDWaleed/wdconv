@@ -105,10 +105,7 @@ pub enum MathNode {
         over: Option<Box<MathNode>>,
     },
     /// Accent: \hat{x}, \vec{v}, \bar{x}, \dot{x}
-    Accent {
-        accent: String,
-        base: Box<MathNode>,
-    },
+    Accent { accent: String, base: Box<MathNode> },
     /// Styled text: \mathbf{x}, \mathbb{R}, etc.
     Styled {
         style: MathStyle,

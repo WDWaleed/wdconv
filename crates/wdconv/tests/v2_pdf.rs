@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::PathBuf;
 use tempfile::tempdir;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -23,7 +23,14 @@ pub struct Metadata {
 
 impl Default for Metadata {
     fn default() -> Self {
-        Metadata { title: "Untitled".into(), authors: Vec::new(), language: "en".into(), identifier: None, direction: Direction::Ltr, modified: None }
+        Metadata {
+            title: "Untitled".into(),
+            authors: Vec::new(),
+            language: "en".into(),
+            identifier: None,
+            direction: Direction::Ltr,
+            modified: None,
+        }
     }
 }
 
@@ -51,7 +58,13 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_depth: 16, max_files: 20_000, max_file_bytes: 64 * 1024 * 1024, max_image_bytes: 32 * 1024 * 1024, max_nesting: 256 }
+        Limits {
+            max_depth: 16,
+            max_files: 20_000,
+            max_file_bytes: 64 * 1024 * 1024,
+            max_image_bytes: 32 * 1024 * 1024,
+            max_nesting: 256,
+        }
     }
 }
 

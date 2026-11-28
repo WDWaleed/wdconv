@@ -101,13 +101,18 @@ pub fn split_front_matter(
     src: &str,
 ) -> Result<Option<(FrontMatterKind, &str, &str, usize)>, FrontMatterError> {
     let clean_src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    let (kind, fence) = if clean_src.starts_with("---\n") || clean_src.starts_with("---\r\n") || clean_src == "---" {
-        (FrontMatterKind::Yaml, "---")
-    } else if clean_src.starts_with("+++\n") || clean_src.starts_with("+++\r\n") || clean_src == "+++" {
-        (FrontMatterKind::Toml, "+++")
-    } else {
-        return Ok(None);
-    };
+    let (kind, fence) =
+        if clean_src.starts_with("---\n") || clean_src.starts_with("---\r\n") || clean_src == "---"
+        {
+            (FrontMatterKind::Yaml, "---")
+        } else if clean_src.starts_with("+++\n")
+            || clean_src.starts_with("+++\r\n")
+            || clean_src == "+++"
+        {
+            (FrontMatterKind::Toml, "+++")
+        } else {
+            return Ok(None);
+        };
 
     let fence_len = if clean_src.starts_with(&format!("{fence}\r\n")) {
         5
@@ -123,7 +128,10 @@ pub fn split_front_matter(
         if trimmed == fence || (kind == FrontMatterKind::Yaml && trimmed == "...") {
             let content = &rest[..current_offset];
             // Remove trailing newline before the fence
-            let content_trimmed = content.strip_suffix("\r\n").or_else(|| content.strip_suffix('\n')).unwrap_or(content);
+            let content_trimmed = content
+                .strip_suffix("\r\n")
+                .or_else(|| content.strip_suffix('\n'))
+                .unwrap_or(content);
             let body_start = fence_len + current_offset + line.len();
             let body = &clean_src[body_start..];
             return Ok(Some((kind, content_trimmed, body, 2)));
@@ -175,7 +183,10 @@ impl<'a> YamlParser<'a> {
         self.start_line + self.idx
     }
 
-    fn parse_map(&mut self, base_indent: usize) -> Result<BTreeMap<String, FrontMatterValue>, FrontMatterError> {
+    fn parse_map(
+        &mut self,
+        base_indent: usize,
+    ) -> Result<BTreeMap<String, FrontMatterValue>, FrontMatterError> {
         let mut map = BTreeMap::new();
 
         while self.idx < self.lines.len() {
@@ -195,7 +206,9 @@ impl<'a> YamlParser<'a> {
                 return Err(FrontMatterError {
                     line: self.current_line_num(),
                     col: indent + 1,
-                    message: format!("unexpected indentation: expected {base_indent}, found {indent}"),
+                    message: format!(
+                        "unexpected indentation: expected {base_indent}, found {indent}"
+                    ),
                 });
             }
 
@@ -250,7 +263,10 @@ impl<'a> YamlParser<'a> {
         Ok(map)
     }
 
-    fn parse_list(&mut self, base_indent: usize) -> Result<Vec<FrontMatterValue>, FrontMatterError> {
+    fn parse_list(
+        &mut self,
+        base_indent: usize,
+    ) -> Result<Vec<FrontMatterValue>, FrontMatterError> {
         let mut list = Vec::new();
 
         while self.idx < self.lines.len() {
@@ -270,7 +286,9 @@ impl<'a> YamlParser<'a> {
                 return Err(FrontMatterError {
                     line: self.current_line_num(),
                     col: indent + 1,
-                    message: format!("unexpected list indentation: expected {base_indent}, found {indent}"),
+                    message: format!(
+                        "unexpected list indentation: expected {base_indent}, found {indent}"
+                    ),
                 });
             }
 
@@ -515,7 +533,10 @@ fn parse_yaml_front_matter(raw: &str, start_line: usize) -> Result<FrontMatter, 
     let mut parser = YamlParser::new(raw, start_line);
     let map = parser.parse_map(0)?;
 
-    let title = map.get("title").and_then(|v| v.as_str()).map(ToString::to_string);
+    let title = map
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
     let language = map
         .get("lang")
         .or_else(|| map.get("language"))
@@ -600,7 +621,10 @@ fn parse_toml_front_matter(raw: &str, start_line: usize) -> Result<FrontMatter, 
         }
     }
 
-    let title = root_map.get("title").and_then(|v| v.as_str()).map(ToString::to_string);
+    let title = root_map
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
     let language = root_map
         .get("lang")
         .or_else(|| root_map.get("language"))

@@ -3,7 +3,7 @@
 
 use std::sync::OnceLock;
 use syntect::highlighting::ThemeSet;
-use syntect::html::{css_for_theme_with_class_style, ClassStyle, ClassedHTMLGenerator};
+use syntect::html::{ClassStyle, ClassedHTMLGenerator, css_for_theme_with_class_style};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 use wdconv_core::text::escape_text;
@@ -87,7 +87,10 @@ mod tests {
     fn highlights_rust_and_escapes_html() {
         let code = "fn main() { let x = 1 < 2 && true; }\n";
         let html = highlight_code(code, "rust", DEFAULT_HIGHLIGHT_THEME).unwrap();
-        assert!(html.contains("class=\"syn-"), "expected classed spans: {html}");
+        assert!(
+            html.contains("class=\"syn-"),
+            "expected classed spans: {html}"
+        );
         assert!(html.contains("&lt;"), "expected escaped '<': {html}");
         assert!(html.contains("&amp;"), "expected escaped '&': {html}");
         assert!(!html.contains(" < "), "raw '<' must be escaped: {html}");

@@ -3,7 +3,7 @@
 mod v2_common;
 use std::io::Read;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 fn extract_toc_labels(epub_path: &std::path::Path) -> Vec<(usize, String)> {
     let mut z = zip::ZipArchive::new(std::fs::File::open(epub_path).unwrap()).unwrap();
@@ -115,10 +115,26 @@ Content of chapter C.
 
     // 2. Hand-split multi-file directory
     let hand_dir = d.join("hand_split");
-    write(&hand_dir, "01_introduction.md", "# Introduction\n\nWelcome to this book.\n");
-    write(&hand_dir, "02_part_1/01_chapter_a.md", "# Chapter A\n\nContent of chapter A.\n");
-    write(&hand_dir, "02_part_1/02_chapter_b.md", "# Chapter B\n\nContent of chapter B.\n");
-    write(&hand_dir, "03_part_2/01_chapter_c.md", "# Chapter C\n\nContent of chapter C.\n");
+    write(
+        &hand_dir,
+        "01_introduction.md",
+        "# Introduction\n\nWelcome to this book.\n",
+    );
+    write(
+        &hand_dir,
+        "02_part_1/01_chapter_a.md",
+        "# Chapter A\n\nContent of chapter A.\n",
+    );
+    write(
+        &hand_dir,
+        "02_part_1/02_chapter_b.md",
+        "# Chapter B\n\nContent of chapter B.\n",
+    );
+    write(
+        &hand_dir,
+        "03_part_2/01_chapter_c.md",
+        "# Chapter C\n\nContent of chapter C.\n",
+    );
 
     let hand_epub_path = d.join("out_hand.epub");
     let hand_opts = ConvertOptions {
@@ -156,8 +172,7 @@ Content of chapter C.
     );
 
     assert_eq!(
-        hand_toc,
-        split_toc,
+        hand_toc, split_toc,
         "split corpus TOC must be identical to hand-split TOC"
     );
 }

@@ -3,7 +3,7 @@
 mod v2_common;
 use std::io::Read;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 fn set_epoch() {
     unsafe {
@@ -63,7 +63,10 @@ fn docx_01_headings_and_02_inline_formatting() {
     let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
     let doc = read_zip_str(&mut z, "word/document.xml");
     for lvl in 1..=6 {
-        assert!(doc.contains(&format!("w:val=\"Heading{lvl}\"")), "missing Heading{lvl}");
+        assert!(
+            doc.contains(&format!("w:val=\"Heading{lvl}\"")),
+            "missing Heading{lvl}"
+        );
     }
     assert!(doc.contains("<w:b/>"));
     assert!(doc.contains("<w:i/>"));
@@ -193,7 +196,11 @@ fn docx_08_embedded_images_and_media_rels() {
     set_epoch();
     let d = tmpdir("docx_images");
     write(&d, "pic.png", png(1));
-    write(&d, "01.md", "Look at ![Sample Alt](pic.png \"Pic Title\").\n");
+    write(
+        &d,
+        "01.md",
+        "Look at ![Sample Alt](pic.png \"Pic Title\").\n",
+    );
     let out = d.join("out/book.docx");
     let summary = convert(&opts(&d, &out)).unwrap();
     assert_eq!(summary.assets, 1);
@@ -208,8 +215,8 @@ fn docx_08_embedded_images_and_media_rels() {
     assert!(rels.contains("media/img_"));
     assert!(ct.contains("Extension=\"png\""));
 
-    let has_media = (0..z.len())
-        .any(|i| z.by_index(i).unwrap().name().starts_with("word/media/img_"));
+    let has_media =
+        (0..z.len()).any(|i| z.by_index(i).unwrap().name().starts_with("word/media/img_"));
     assert!(has_media, "expected word/media/img_* entry");
 }
 
@@ -265,7 +272,7 @@ fn docx_10b_writer_strips_unsafe_ir_urls() {
     use wdconv_assets::AssetStore;
     use wdconv_core::{ChapterEntry, Metadata, Report};
     use wdconv_ir::{Atom, ChapterMeta, Event, ReadOutput, Tag, TagKind};
-    use wdconv_writers::{write_docx, BookPlan, ChapterProvider, DocxOptions};
+    use wdconv_writers::{BookPlan, ChapterProvider, DocxOptions, write_docx};
 
     struct HostileIrProvider;
     impl ChapterProvider for HostileIrProvider {
@@ -388,8 +395,8 @@ fn docx_12_reader_roundtrip_semantic_equivalence() {
 #[test]
 fn docx_13_reader_hostile_archives_via_pipeline() {
     use std::io::Write;
-    use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
 
     set_epoch();
     let d = tmpdir("docx_hostile_reader");

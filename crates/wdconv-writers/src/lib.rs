@@ -14,27 +14,27 @@ pub mod highlight;
 pub mod html;
 pub mod latex;
 pub mod markdown;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 mod provider;
 mod registry;
 mod typst;
 mod xhtml;
-#[cfg(feature = "pdf")]
-pub mod pdf;
 
-pub use docx::{write_docx, DocxOptions};
-pub use epub::{write_epub, EpubOptions};
-pub use highlight::{highlight_code, highlight_css, DEFAULT_HIGHLIGHT_THEME, MAX_HIGHLIGHT_BYTES};
-pub use html::{write_docsite, write_single_html, HtmlOptions};
-pub use latex::{latex_escape, write_latex, LatexOptions};
+pub use docx::{DocxOptions, write_docx};
+pub use epub::{EpubOptions, write_epub};
+pub use highlight::{DEFAULT_HIGHLIGHT_THEME, MAX_HIGHLIGHT_BYTES, highlight_code, highlight_css};
+pub use html::{HtmlOptions, write_docsite, write_single_html};
+pub use latex::{LatexOptions, latex_escape, write_latex};
 pub use markdown::{
-    markdown_lossy_node_list, write_markdown, MarkdownLossyNode, MarkdownOptions,
-    MARKDOWN_LOSSY_NODES,
+    MARKDOWN_LOSSY_NODES, MarkdownLossyNode, MarkdownOptions, markdown_lossy_node_list,
+    write_markdown,
 };
 pub use provider::{
-    inject_delay, set_delay_seed, BookPlan, ChapterProvider, WriteSeek, WriteSummary,
+    BookPlan, ChapterProvider, WriteSeek, WriteSummary, inject_delay, set_delay_seed,
 };
 pub use registry::{
     DocsiteWriter, DocxWriter, EpubWriter, LatexWriter, MarkdownWriter, SingleHtmlWriter,
     TypstWriter, Writer, WriterRegistry,
 };
-pub use typst::{typst_escape, typst_string, write_typst, TypstOptions};
+pub use typst::{TypstOptions, typst_escape, typst_string, write_typst};

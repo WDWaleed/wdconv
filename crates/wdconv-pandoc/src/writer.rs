@@ -1,4 +1,4 @@
-use crate::ast::{Block, Pandoc, PandocMetaValue, DEFAULT_API_VERSION};
+use crate::ast::{Block, DEFAULT_API_VERSION, Pandoc, PandocMetaValue};
 use crate::to_pandoc::IrToPandoc;
 use std::collections::BTreeMap;
 use wdconv_assets::AssetStore;
@@ -31,10 +31,16 @@ impl Writer for PandocWriter {
         let mut meta = BTreeMap::new();
 
         if !plan.meta.title.is_empty() {
-            meta.insert("title".to_string(), PandocMetaValue::MetaString(plan.meta.title.clone()));
+            meta.insert(
+                "title".to_string(),
+                PandocMetaValue::MetaString(plan.meta.title.clone()),
+            );
         }
         if !plan.meta.language.is_empty() {
-            meta.insert("lang".to_string(), PandocMetaValue::MetaString(plan.meta.language.clone()));
+            meta.insert(
+                "lang".to_string(),
+                PandocMetaValue::MetaString(plan.meta.language.clone()),
+            );
         }
         if !plan.meta.authors.is_empty() {
             let authors: Vec<PandocMetaValue> = plan

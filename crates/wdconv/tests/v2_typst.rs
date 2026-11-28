@@ -2,7 +2,7 @@
 mod v2_common;
 use std::path::Path;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 /// Remove every `"..."` string literal (honouring backslash escapes) so only markup remains.
 fn strip_strings(s: &str) -> String {

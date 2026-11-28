@@ -45,9 +45,17 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .map(|ext| {
             matches!(
                 ext.to_ascii_lowercase().as_str(),
-                "typ" | "typst" | "json" | "pandoc"
-                    | "docx" | "tex" | "latex"
-                    | "html" | "htm" | "md" | "markdown"
+                "typ"
+                    | "typst"
+                    | "json"
+                    | "pandoc"
+                    | "docx"
+                    | "tex"
+                    | "latex"
+                    | "html"
+                    | "htm"
+                    | "md"
+                    | "markdown"
             )
         })
         .unwrap_or(false);

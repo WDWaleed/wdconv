@@ -8,9 +8,13 @@ fn test_writer_registry_resolution() {
     // 1. Explicit ID
     let w1 = reg.resolve(Some("epub"), Path::new("out.unknown")).unwrap();
     assert_eq!(w1.id(), "epub");
-    let w2 = reg.resolve(Some("typst"), Path::new("out.unknown")).unwrap();
+    let w2 = reg
+        .resolve(Some("typst"), Path::new("out.unknown"))
+        .unwrap();
     assert_eq!(w2.id(), "typst");
-    let w3 = reg.resolve(Some("epub3"), Path::new("out.unknown")).unwrap();
+    let w3 = reg
+        .resolve(Some("epub3"), Path::new("out.unknown"))
+        .unwrap();
     assert_eq!(w3.id(), "epub");
     let w4 = reg.resolve(Some("typ"), Path::new("out.unknown")).unwrap();
     assert_eq!(w4.id(), "typst");

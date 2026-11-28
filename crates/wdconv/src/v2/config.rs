@@ -239,19 +239,13 @@ impl Config {
     /// Load a config from `path`, perform environment variable expansion on the raw TOML
     /// text, and recursively resolve any `extends` chain (cycle-safe, depth-limited).
     pub fn load(path: &Path) -> Result<Config> {
-        let canonical = path
-            .canonicalize()
-            .map_err(|e| Error::io(path, e))?;
+        let canonical = path.canonicalize().map_err(|e| Error::io(path, e))?;
         let mut visited = HashSet::new();
         load_recursive(&canonical, &mut visited, 0)
     }
 }
 
-fn load_recursive(
-    path: &Path,
-    visited: &mut HashSet<PathBuf>,
-    depth: usize,
-) -> Result<Config> {
+fn load_recursive(path: &Path, visited: &mut HashSet<PathBuf>, depth: usize) -> Result<Config> {
     if depth > MAX_EXTENDS_DEPTH {
         return Err(Error::Config(format!(
             "config `extends` chain exceeds the maximum depth of {MAX_EXTENDS_DEPTH} at `{}`",
@@ -268,8 +262,8 @@ fn load_recursive(
     let raw = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
     let expanded =
         expand_env(&raw).map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
-    let mut child: Config = toml::from_str(&expanded)
-        .map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
+    let mut child: Config =
+        toml::from_str(&expanded).map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
 
     let cfg_dir = path.parent().unwrap_or(Path::new("."));
 
@@ -311,22 +305,18 @@ fn merge_with_base(child: Config, base: Config, cfg_dir: &Path, base_dir: &Path)
 /// We resolve to an absolute path (joining with `base_dir`). This is safe because
 /// `cfg_dir` is the child config's directory and the child knows how to find the absolute path.
 fn rebase_path(p: PathBuf, _cfg_dir: &Path, base_dir: &Path) -> PathBuf {
-    if p.is_absolute() {
-        p
-    } else {
-        base_dir.join(p)
-    }
+    if p.is_absolute() { p } else { base_dir.join(p) }
 }
 
-fn rebase_opt_path(
-    opt: Option<PathBuf>,
-    cfg_dir: &Path,
-    base_dir: &Path,
-) -> Option<PathBuf> {
+fn rebase_opt_path(opt: Option<PathBuf>, cfg_dir: &Path, base_dir: &Path) -> Option<PathBuf> {
     opt.map(|p| rebase_path(p, cfg_dir, base_dir))
 }
 
-fn rebase_filters(filters: Vec<FilterConfig>, cfg_dir: &Path, base_dir: &Path) -> Vec<FilterConfig> {
+fn rebase_filters(
+    filters: Vec<FilterConfig>,
+    cfg_dir: &Path,
+    base_dir: &Path,
+) -> Vec<FilterConfig> {
     filters
         .into_iter()
         .map(|f| FilterConfig {
@@ -340,11 +330,17 @@ fn merge_book(child: BookConfig, base: BookConfig, cfg_dir: &Path, base_dir: &Pa
     BookConfig {
         title: child.title.or(base.title),
         subtitle: child.subtitle.or(base.subtitle),
-        authors: if child.authors.is_empty() { base.authors } else { child.authors },
+        authors: if child.authors.is_empty() {
+            base.authors
+        } else {
+            child.authors
+        },
         language: child.language.or(base.language),
         identifier: child.identifier.or(base.identifier),
         direction: child.direction.or(base.direction),
-        cover: child.cover.or_else(|| rebase_opt_path(base.cover, cfg_dir, base_dir)),
+        cover: child
+            .cover
+            .or_else(|| rebase_opt_path(base.cover, cfg_dir, base_dir)),
         publisher: child.publisher.or(base.publisher),
         description: child.description.or(base.description),
         publication_date: child.publication_date.or(base.publication_date),
@@ -368,16 +364,31 @@ fn merge_input(child: InputConfig, base: InputConfig) -> InputConfig {
         max_depth: child.max_depth.or(base.max_depth),
         max_files: child.max_files.or(base.max_files),
         max_file_mib: child.max_file_mib.or(base.max_file_mib),
-        include: if child.include.is_empty() { base.include } else { child.include },
-        exclude: if child.exclude.is_empty() { base.exclude } else { child.exclude },
+        include: if child.include.is_empty() {
+            base.include
+        } else {
+            child.include
+        },
+        exclude: if child.exclude.is_empty() {
+            base.exclude
+        } else {
+            child.exclude
+        },
         split_level: child.split_level.or(base.split_level),
         docx_tracked_changes: child.docx_tracked_changes.or(base.docx_tracked_changes),
     }
 }
 
-fn merge_output(child: OutputConfig, base: OutputConfig, cfg_dir: &Path, base_dir: &Path) -> OutputConfig {
+fn merge_output(
+    child: OutputConfig,
+    base: OutputConfig,
+    cfg_dir: &Path,
+    base_dir: &Path,
+) -> OutputConfig {
     OutputConfig {
-        css: child.css.or_else(|| rebase_opt_path(base.css, cfg_dir, base_dir)),
+        css: child
+            .css
+            .or_else(|| rebase_opt_path(base.css, cfg_dir, base_dir)),
         highlight: child.highlight.or(base.highlight),
         highlight_theme: child.highlight_theme.or(base.highlight_theme),
         epub: merge_epub(child.epub, base.epub, cfg_dir, base_dir),
@@ -404,8 +415,12 @@ fn merge_output(child: OutputConfig, base: OutputConfig, cfg_dir: &Path, base_di
 
 fn merge_epub(child: EpubConfig, base: EpubConfig, cfg_dir: &Path, base_dir: &Path) -> EpubConfig {
     EpubConfig {
-        cover: child.cover.or_else(|| rebase_opt_path(base.cover, cfg_dir, base_dir)),
-        css: child.css.or_else(|| rebase_opt_path(base.css, cfg_dir, base_dir)),
+        cover: child
+            .cover
+            .or_else(|| rebase_opt_path(base.cover, cfg_dir, base_dir)),
+        css: child
+            .css
+            .or_else(|| rebase_opt_path(base.css, cfg_dir, base_dir)),
         toc_depth: child.toc_depth.or(base.toc_depth),
     }
 }
@@ -531,7 +546,10 @@ path = "filters/my.lua"
         assert_eq!(c.output.epub.toc_depth, Some(3));
         assert_eq!(c.output.pdf.paper.as_deref(), Some("a4"));
         assert_eq!(c.output.html.search, Some(true));
-        assert_eq!(c.academic.bibliography.as_deref(), Some(Path::new("refs.bib")));
+        assert_eq!(
+            c.academic.bibliography.as_deref(),
+            Some(Path::new("refs.bib"))
+        );
         assert_eq!(c.filters.len(), 1);
         assert_eq!(c.filters[0].filter_type, "lua");
     }
@@ -611,7 +629,10 @@ title = "Child Title"
 "#;
 
         let base_file = write_tmp(base_content);
-        let child_content = child_content_template.replace("BASE_PATH", &base_file.path().to_string_lossy().replace('\\', "/"));
+        let child_content = child_content_template.replace(
+            "BASE_PATH",
+            &base_file.path().to_string_lossy().replace('\\', "/"),
+        );
         let child_file = write_tmp(&child_content);
 
         let cfg = Config::load(child_file.path()).unwrap();

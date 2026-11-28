@@ -141,7 +141,13 @@ impl<'a> Parser<'a> {
     fn parse_number(&mut self) -> MathNode {
         let start = self.pos;
         while let Some(c) = self.peek() {
-            if c.is_ascii_digit() || (c == '.' && self.input[self.pos + 1..].chars().next().is_some_and(|n| n.is_ascii_digit())) {
+            if c.is_ascii_digit()
+                || (c == '.'
+                    && self.input[self.pos + 1..]
+                        .chars()
+                        .next()
+                        .is_some_and(|n| n.is_ascii_digit()))
+            {
                 self.next();
             } else {
                 break;
@@ -168,11 +174,26 @@ impl<'a> Parser<'a> {
                     self.next();
                     return Ok(MathNode::Ident(c.to_string()));
                 }
-                ',' => { self.next(); return Ok(MathNode::Space(MathSpace::Thin)); }
-                ':' => { self.next(); return Ok(MathNode::Space(MathSpace::Medium)); }
-                ';' => { self.next(); return Ok(MathNode::Space(MathSpace::Thick)); }
-                '!' => { self.next(); return Ok(MathNode::Space(MathSpace::Negative)); }
-                ' ' => { self.next(); return Ok(MathNode::Space(MathSpace::Medium)); }
+                ',' => {
+                    self.next();
+                    return Ok(MathNode::Space(MathSpace::Thin));
+                }
+                ':' => {
+                    self.next();
+                    return Ok(MathNode::Space(MathSpace::Medium));
+                }
+                ';' => {
+                    self.next();
+                    return Ok(MathNode::Space(MathSpace::Thick));
+                }
+                '!' => {
+                    self.next();
+                    return Ok(MathNode::Space(MathSpace::Negative));
+                }
+                ' ' => {
+                    self.next();
+                    return Ok(MathNode::Space(MathSpace::Medium));
+                }
                 '\\' => {
                     self.next();
                     return Ok(MathNode::Op("\\\\".to_string()));
@@ -394,7 +415,11 @@ impl<'a> Parser<'a> {
                 }
                 MatrixKind::Array
             }
-            other => return Err(MathParseError::UnsupportedCommand(format!("begin{{{other}}}"))),
+            other => {
+                return Err(MathParseError::UnsupportedCommand(format!(
+                    "begin{{{other}}}"
+                )));
+            }
         };
 
         let mut rows = Vec::new();
@@ -462,14 +487,26 @@ impl<'a> Parser<'a> {
                         sub,
                         exp: Box::new(exp),
                     },
-                    MathNode::Symbol { latex, unicode, typst, is_op } if is_bigop(&latex) => {
-                        MathNode::UnderOver {
-                            op: Box::new(MathNode::Symbol { latex, unicode, typst, is_op }),
-                            under: None,
-                            over: Some(Box::new(exp)),
-                        }
-                    }
-                    MathNode::UnderOver { op, under, over: None } => MathNode::UnderOver {
+                    MathNode::Symbol {
+                        latex,
+                        unicode,
+                        typst,
+                        is_op,
+                    } if is_bigop(&latex) => MathNode::UnderOver {
+                        op: Box::new(MathNode::Symbol {
+                            latex,
+                            unicode,
+                            typst,
+                            is_op,
+                        }),
+                        under: None,
+                        over: Some(Box::new(exp)),
+                    },
+                    MathNode::UnderOver {
+                        op,
+                        under,
+                        over: None,
+                    } => MathNode::UnderOver {
                         op,
                         under,
                         over: Some(Box::new(exp)),
@@ -492,14 +529,26 @@ impl<'a> Parser<'a> {
                         sub: Box::new(sub),
                         exp,
                     },
-                    MathNode::Symbol { latex, unicode, typst, is_op } if is_bigop(&latex) => {
-                        MathNode::UnderOver {
-                            op: Box::new(MathNode::Symbol { latex, unicode, typst, is_op }),
-                            under: Some(Box::new(sub)),
-                            over: None,
-                        }
-                    }
-                    MathNode::UnderOver { op, under: None, over } => MathNode::UnderOver {
+                    MathNode::Symbol {
+                        latex,
+                        unicode,
+                        typst,
+                        is_op,
+                    } if is_bigop(&latex) => MathNode::UnderOver {
+                        op: Box::new(MathNode::Symbol {
+                            latex,
+                            unicode,
+                            typst,
+                            is_op,
+                        }),
+                        under: Some(Box::new(sub)),
+                        over: None,
+                    },
+                    MathNode::UnderOver {
+                        op,
+                        under: None,
+                        over,
+                    } => MathNode::UnderOver {
                         op,
                         under: Some(Box::new(sub)),
                         over,
@@ -522,7 +571,21 @@ impl<'a> Parser<'a> {
 fn is_bigop(latex: &str) -> bool {
     matches!(
         latex,
-        "sum" | "prod" | "coprod" | "int" | "iint" | "iiint" | "oint" | "bigcup" | "bigcap"
-            | "lim" | "liminf" | "limsup" | "max" | "min" | "sup" | "inf"
+        "sum"
+            | "prod"
+            | "coprod"
+            | "int"
+            | "iint"
+            | "iiint"
+            | "oint"
+            | "bigcup"
+            | "bigcap"
+            | "lim"
+            | "liminf"
+            | "limsup"
+            | "max"
+            | "min"
+            | "sup"
+            | "inf"
     )
 }

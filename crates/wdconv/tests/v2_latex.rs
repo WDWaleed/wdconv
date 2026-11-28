@@ -2,7 +2,7 @@
 #[path = "v2_common/mod.rs"]
 mod v2_common;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 fn set_epoch() {
     unsafe {

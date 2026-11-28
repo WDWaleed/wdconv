@@ -16,7 +16,7 @@ pub mod typst;
 pub use ast::*;
 pub use mathml::emit_mathml;
 pub use omml::emit_omml;
-pub use parser::{parse_latex, MathParseError};
+pub use parser::{MathParseError, parse_latex};
 pub use typst::emit_typst_math;
 
 /// Convert LaTeX math source to valid MathML Core markup.

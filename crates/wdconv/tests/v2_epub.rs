@@ -3,7 +3,7 @@
 mod v2_common;
 use std::io::Read;
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 
 fn set_epoch() {
     unsafe {
@@ -433,7 +433,10 @@ fn highlight_multi_language_and_determinism() {
 
     let bytes1 = std::fs::read(&out1).unwrap();
     let bytes2 = std::fs::read(&out2).unwrap();
-    assert_eq!(bytes1, bytes2, "highlighted EPUB output must be deterministic");
+    assert_eq!(
+        bytes1, bytes2,
+        "highlighted EPUB output must be deterministic"
+    );
 
     let mut z = zip::ZipArchive::new(std::fs::File::open(&out1).unwrap()).unwrap();
     let mut ch = String::new();
@@ -509,11 +512,7 @@ fn highlight_size_cap_diagnostic_and_config_disable() {
     assert!(ch.contains("class=\"syn-"));
 
     // Now test disabling highlight via wdconv.toml
-    write(
-        &d,
-        "wdconv.toml",
-        "[output]\nhighlight = false\n",
-    );
+    write(&d, "wdconv.toml", "[output]\nhighlight = false\n");
     write(&d, "01_big.md", "# Small\n\n```rust\nfn small() {}\n```\n");
     let out_off = d.join("out/off.epub");
     convert(&opts(&d, &out_off)).unwrap();

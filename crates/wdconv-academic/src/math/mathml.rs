@@ -6,7 +6,9 @@ use super::ast::*;
 pub fn emit_mathml(node: &MathNode, display: bool) -> String {
     let mut out = String::with_capacity(128);
     let disp = if display { "block" } else { "inline" };
-    out.push_str(&format!("<math display=\"{disp}\" xmlns=\"http://www.w3.org/1998/Math/MathML\">"));
+    out.push_str(&format!(
+        "<math display=\"{disp}\" xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+    ));
     emit_node(node, &mut out);
     out.push_str("</math>");
     out
@@ -66,18 +68,28 @@ fn emit_node(node: &MathNode, out: &mut String) {
             emit_node(exp, out);
             out.push_str("</msubsup>");
         }
-        MathNode::Root { index: None, radicand } => {
+        MathNode::Root {
+            index: None,
+            radicand,
+        } => {
             out.push_str("<msqrt>");
             emit_node(radicand, out);
             out.push_str("</msqrt>");
         }
-        MathNode::Root { index: Some(idx), radicand } => {
+        MathNode::Root {
+            index: Some(idx),
+            radicand,
+        } => {
             out.push_str("<mroot>");
             emit_node(radicand, out);
             emit_node(idx, out);
             out.push_str("</mroot>");
         }
-        MathNode::Delimited { open, close, content } => {
+        MathNode::Delimited {
+            open,
+            close,
+            content,
+        } => {
             out.push_str("<mrow>");
             if !open.is_empty() {
                 out.push_str(&format!("<mo>{}</mo>", escape_xml(open)));
@@ -124,30 +136,28 @@ fn emit_node(node: &MathNode, out: &mut String) {
                 out.push_str("</mrow>");
             }
         }
-        MathNode::UnderOver { op, under, over } => {
-            match (under, over) {
-                (Some(u), Some(o)) => {
-                    out.push_str("<munderover>");
-                    emit_node(op, out);
-                    emit_node(u, out);
-                    emit_node(o, out);
-                    out.push_str("</munderover>");
-                }
-                (Some(u), None) => {
-                    out.push_str("<munder>");
-                    emit_node(op, out);
-                    emit_node(u, out);
-                    out.push_str("</munder>");
-                }
-                (None, Some(o)) => {
-                    out.push_str("<mover>");
-                    emit_node(op, out);
-                    emit_node(o, out);
-                    out.push_str("</mover>");
-                }
-                (None, None) => emit_node(op, out),
+        MathNode::UnderOver { op, under, over } => match (under, over) {
+            (Some(u), Some(o)) => {
+                out.push_str("<munderover>");
+                emit_node(op, out);
+                emit_node(u, out);
+                emit_node(o, out);
+                out.push_str("</munderover>");
             }
-        }
+            (Some(u), None) => {
+                out.push_str("<munder>");
+                emit_node(op, out);
+                emit_node(u, out);
+                out.push_str("</munder>");
+            }
+            (None, Some(o)) => {
+                out.push_str("<mover>");
+                emit_node(op, out);
+                emit_node(o, out);
+                out.push_str("</mover>");
+            }
+            (None, None) => emit_node(op, out),
+        },
         MathNode::Accent { accent, base } => {
             let acc_sym = match accent.as_str() {
                 "hat" => "^",

@@ -1,7 +1,7 @@
-use super::templates::{create_env, DEFAULT_CSS};
 use super::HtmlOptions;
+use super::templates::{DEFAULT_CSS, create_env};
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
-use crate::xhtml::{render_body, HrefMap, RenderCtx};
+use crate::xhtml::{HrefMap, RenderCtx, render_body};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Write;

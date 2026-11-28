@@ -12,13 +12,13 @@
 //!   that require those scripts will compile but glyphs may not render. Extend
 //!   with system fonts in a future milestone if needed.
 
+use typst::Library;
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Smart};
 use typst::layout::PagedDocument;
 use typst::syntax::{FileId, Source, VirtualPath};
 use typst::text::{Font, FontBook};
 use typst::utils::LazyHash;
-use typst::Library;
 use typst_pdf::{PdfOptions, Timestamp};
 use wdconv_core::{Error, Result};
 

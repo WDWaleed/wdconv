@@ -1,7 +1,7 @@
 //! Streaming EPUB 3.3 packager — M06 hardening.
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use crate::xhtml::{render_body, safe_id, ChapterFlags, HrefMap, RenderCtx};
+use crate::xhtml::{ChapterFlags, HrefMap, RenderCtx, render_body, safe_id};
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
 use uuid::Uuid;
@@ -87,9 +87,7 @@ fn build_toc(plan: &BookPlan, titles: &[String]) -> Vec<TocNode> {
         let mut level = &mut roots;
         for d in &ch.dirs {
             let label = humanize(d);
-            let reuse = level
-                .last()
-                .is_some_and(|n| n.label == label);
+            let reuse = level.last().is_some_and(|n| n.label == label);
             if !reuse {
                 level.push(TocNode {
                     label,
@@ -218,7 +216,8 @@ pub fn write_epub(
                 .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
         );
         if !syn_css.is_empty() {
-            zip.write_all(b"\n/* Syntax highlighting */\n").map_err(wio)?;
+            zip.write_all(b"\n/* Syntax highlighting */\n")
+                .map_err(wio)?;
             zip.write_all(syn_css.as_bytes()).map_err(wio)?;
         }
     }

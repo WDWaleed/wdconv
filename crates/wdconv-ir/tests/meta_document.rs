@@ -40,10 +40,16 @@ Content
     );
 
     if let Some(MetaValue::Map(settings)) = doc.get_meta("settings") {
-        let nested = settings.iter().find(|(k, _)| *k == "nested").map(|(_, v)| v);
+        let nested = settings
+            .iter()
+            .find(|(k, _)| *k == "nested")
+            .map(|(_, v)| v);
         assert_eq!(nested, Some(&MetaValue::Bool(true)));
 
-        let iters = settings.iter().find(|(k, _)| *k == "iterations").map(|(_, v)| v);
+        let iters = settings
+            .iter()
+            .find(|(k, _)| *k == "iterations")
+            .map(|(_, v)| v);
         assert_eq!(iters, Some(&MetaValue::Number("100")));
     } else {
         panic!("expected settings map");

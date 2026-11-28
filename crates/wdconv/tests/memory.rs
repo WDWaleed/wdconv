@@ -12,7 +12,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use wdconv::{convert_dir, ConvertOptions};
+use wdconv::{ConvertOptions, convert_dir};
 
 struct CountingAlloc {
     live: AtomicIsize,
@@ -71,7 +71,9 @@ fn generate_test_corpus(dir: &Path, chapter_count: usize) -> u64 {
     let sample_para = "<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>\n";
 
     for i in 1..=chapter_count {
-        let mut html = String::from("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Chapter</title></head><body>\n");
+        let mut html = String::from(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Chapter</title></head><body>\n",
+        );
         html.push_str(&format!("<h1>Chapter {i}</h1>\n"));
         while html.len() < CHAPTER_WORDS * 6 {
             html.push_str(sample_para);

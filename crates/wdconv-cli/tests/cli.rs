@@ -495,8 +495,10 @@ fn test_cli_identifier_flags() {
     let mut opf_file = zip.by_name("OEBPS/content.opf").unwrap();
     let mut opf_content = String::new();
     std::io::Read::read_to_string(&mut opf_file, &mut opf_content).unwrap();
-    assert!(opf_content
-        .contains("<dc:identifier id=\"book-id\">urn:isbn:978-0-123456-47-2</dc:identifier>"));
+    assert!(
+        opf_content
+            .contains("<dc:identifier id=\"book-id\">urn:isbn:978-0-123456-47-2</dc:identifier>")
+    );
 }
 
 #[test]

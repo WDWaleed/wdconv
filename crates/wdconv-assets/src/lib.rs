@@ -61,13 +61,22 @@ impl AssetStore {
 
     /// Register an image file. Returns the `asset:<name>` URL to put into the IR.
     pub fn register_file(&self, path: &Path, max_bytes: u64) -> Result<String> {
-        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-        let media_type = media_type_for_ext(&ext)
-            .ok_or_else(|| Error::Read { source_name: path.display().to_string(), message: format!("unsupported image type `.{ext}`") })?;
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let media_type = media_type_for_ext(&ext).ok_or_else(|| Error::Read {
+            source_name: path.display().to_string(),
+            message: format!("unsupported image type `.{ext}`"),
+        })?;
         let mut f = File::open(path).map_err(|e| Error::io(path, e))?;
         let size = f.metadata().map_err(|e| Error::io(path, e))?.len();
         if size > max_bytes {
-            return Err(Error::Limit(format!("image {} is {size} bytes (limit {max_bytes})", path.display())));
+            return Err(Error::Limit(format!(
+                "image {} is {size} bytes (limit {max_bytes})",
+                path.display()
+            )));
         }
         let mut hasher = Sha256::new();
         let mut buf = [0u8; 64 * 1024];
@@ -78,34 +87,66 @@ impl AssetStore {
             }
             hasher.update(&buf[..n]);
         }
-        let name = format!("img_{}.{}", hex16(&hasher.finalize()), if ext == "jpeg" { "jpg" } else { &ext });
+        let name = format!(
+            "img_{}.{}",
+            hex16(&hasher.finalize()),
+            if ext == "jpeg" { "jpg" } else { &ext }
+        );
         let mut map = self.inner.lock().expect("asset mutex poisoned");
-        map.entry(name.clone()).or_insert_with(|| Asset { name: name.clone(), media_type, size, data: AssetData::File(path.to_path_buf()) });
+        map.entry(name.clone()).or_insert_with(|| Asset {
+            name: name.clone(),
+            media_type,
+            size,
+            data: AssetData::File(path.to_path_buf()),
+        });
         Ok(format!("{ASSET_SCHEME}{name}"))
     }
 
     /// Register in-memory bytes (embedded media).
     pub fn register_bytes(&self, bytes: Vec<u8>, ext: &str, max_bytes: u64) -> Result<String> {
         let ext = ext.to_ascii_lowercase();
-        let media_type =
-            media_type_for_ext(&ext).ok_or_else(|| Error::Read { source_name: "embedded".into(), message: format!("unsupported image type `.{ext}`") })?;
+        let media_type = media_type_for_ext(&ext).ok_or_else(|| Error::Read {
+            source_name: "embedded".into(),
+            message: format!("unsupported image type `.{ext}`"),
+        })?;
         if bytes.len() as u64 > max_bytes {
-            return Err(Error::Limit(format!("embedded image is {} bytes (limit {max_bytes})", bytes.len())));
+            return Err(Error::Limit(format!(
+                "embedded image is {} bytes (limit {max_bytes})",
+                bytes.len()
+            )));
         }
-        let name = format!("img_{}.{}", hex16(&Sha256::digest(&bytes)), if ext == "jpeg" { "jpg" } else { &ext });
+        let name = format!(
+            "img_{}.{}",
+            hex16(&Sha256::digest(&bytes)),
+            if ext == "jpeg" { "jpg" } else { &ext }
+        );
         let size = bytes.len() as u64;
         let mut map = self.inner.lock().expect("asset mutex poisoned");
-        map.entry(name.clone()).or_insert_with(|| Asset { name: name.clone(), media_type, size, data: AssetData::Bytes(bytes.into()) });
+        map.entry(name.clone()).or_insert_with(|| Asset {
+            name: name.clone(),
+            media_type,
+            size,
+            data: AssetData::Bytes(bytes.into()),
+        });
         Ok(format!("{ASSET_SCHEME}{name}"))
     }
 
     pub fn get(&self, name: &str) -> Option<Asset> {
-        self.inner.lock().expect("asset mutex poisoned").get(name).cloned()
+        self.inner
+            .lock()
+            .expect("asset mutex poisoned")
+            .get(name)
+            .cloned()
     }
 
     /// All assets, sorted by name (deterministic manifest order).
     pub fn list(&self) -> Vec<Asset> {
-        self.inner.lock().expect("asset mutex poisoned").values().cloned().collect()
+        self.inner
+            .lock()
+            .expect("asset mutex poisoned")
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn open(asset: &Asset) -> Result<Box<dyn Read>> {
@@ -150,16 +191,26 @@ mod tests {
         let v3 = s2.register_file(&c, 1 << 20).unwrap();
         let v1 = s2.register_file(&a, 1 << 20).unwrap();
         assert_eq!((v1, v3), (u1, u3));
-        assert_eq!(s1.list().iter().map(|a| a.name.clone()).collect::<Vec<_>>(), s2.list().iter().map(|a| a.name.clone()).collect::<Vec<_>>());
+        assert_eq!(
+            s1.list().iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
+            s2.list().iter().map(|a| a.name.clone()).collect::<Vec<_>>()
+        );
     }
 
     #[test]
     fn limits_and_types_are_enforced() {
         let big = tmp("big.png", &[0u8; 2048]);
-        assert!(matches!(AssetStore::new().register_file(&big, 1024), Err(Error::Limit(_))));
+        assert!(matches!(
+            AssetStore::new().register_file(&big, 1024),
+            Err(Error::Limit(_))
+        ));
         let txt = tmp("x.txt", b"x");
         assert!(AssetStore::new().register_file(&txt, 1024).is_err());
-        assert!(AssetStore::new().register_file(Path::new("/definitely/missing.png"), 1024).is_err());
+        assert!(
+            AssetStore::new()
+                .register_file(Path::new("/definitely/missing.png"), 1024)
+                .is_err()
+        );
     }
 
     #[test]
@@ -169,7 +220,10 @@ mod tests {
         s.register_file(&p, 1 << 20).unwrap();
         assert!(matches!(s.list()[0].data, AssetData::File(_)));
         let mut buf = Vec::new();
-        AssetStore::open(&s.list()[0]).unwrap().read_to_end(&mut buf).unwrap();
+        AssetStore::open(&s.list()[0])
+            .unwrap()
+            .read_to_end(&mut buf)
+            .unwrap();
         assert_eq!(buf.len(), 100_000);
     }
 }

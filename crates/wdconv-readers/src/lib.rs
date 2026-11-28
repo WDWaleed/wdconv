@@ -15,7 +15,7 @@ mod registry;
 mod sub_super;
 
 pub use common::ReadCtx;
-pub use docx::{read_docx, read_docx_with_options, DocxTrackedChanges};
+pub use docx::{DocxTrackedChanges, read_docx, read_docx_with_options};
 pub use html::read_html;
 pub use markdown::{read_markdown, split_front_matter};
 pub use registry::{HtmlReader, MarkdownReader, Reader, ReaderRegistry};

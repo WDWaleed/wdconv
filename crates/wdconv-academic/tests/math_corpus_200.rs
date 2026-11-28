@@ -35,7 +35,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "a \\le b \\le c",
     "x \\ge y > z",
     "a \\approx b",
-
     // Group 2: Polynomials, Exponents & Logarithms (20)
     "e^x = \\sum_{n=0}^\\infty \\frac{x^n}{n!}",
     "\\ln(xy) = \\ln x + \\ln y",
@@ -57,7 +56,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "x^{a^b}",
     "f(x) = (x - 1)(x - 2)(x - 3)",
     "\\ln(1 + x) = x - \\frac{x^2}{2} + \\frac{x^3}{3} - \\cdots",
-
     // Group 3: Trigonometry & Hyperbolic Functions (20)
     "\\sin^2 x + \\cos^2 x = 1",
     "\\tan x = \\frac{\\sin x}{\\cos x}",
@@ -79,7 +77,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "e^{ix} = \\cos x + i\\sin x",
     "\\cos x = \\frac{e^{ix} + e^{-ix}}{2}",
     "\\sin x = \\frac{e^{ix} - e^{-ix}}{2i}",
-
     // Group 4: Calculus - Derivatives & Limits (20)
     "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1",
     "\\lim_{x \\to \\infty} \\left(1 + \\frac{1}{x}\\right)^x = e",
@@ -101,7 +98,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "\\Delta f = \\nabla^2 f",
     "\\lim_{n \\to \\infty} a_n = L",
     "\\limsup_{n \\to \\infty} x_n \\ge \\liminf_{n \\to \\infty} x_n",
-
     // Group 5: Calculus - Integrals & Series (20)
     "\\int x^n dx = \\frac{x^{n+1}}{n+1} + C",
     "\\int \\frac{1}{x} dx = \\ln|x| + C",
@@ -123,7 +119,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "n! = \\prod_{k=1}^n k",
     "\\Gamma(z) = \\int_0^\\infty t^{z-1} e^{-t} dt",
     "\\zeta(s) = \\sum_{n=1}^\\infty \\frac{1}{n^s}",
-
     // Group 6: Linear Algebra & Matrices (25)
     "\\begin{matrix} a & b \\\\ c & d \\end{matrix}",
     "\\begin{pmatrix} 1 & 0 \\\\ 0 & 1 \\end{pmatrix}",
@@ -150,7 +145,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "\\begin{pmatrix} a_{11} & a_{12} & a_{13} \\\\ a_{21} & a_{22} & a_{23} \\end{pmatrix}",
     "I_n = \\text{diag}(1, 1, \\dots, 1)",
     "A \\otimes B",
-
     // Group 7: Set Theory, Logic & Number Theory (20)
     "A \\cup B",
     "A \\cap B",
@@ -172,7 +166,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "p \\in \\mathbb{P}",
     "\\binom{n}{k} = \\frac{n!}{k!(n - k)!}",
     "\\binom{n}{0} = \\binom{n}{n} = 1",
-
     // Group 8: Physics & Engineering Equations (20)
     "E = mc^2",
     "F = ma",
@@ -194,7 +187,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "T = 2\\pi \\sqrt{\\frac{L}{g}}",
     "\\omega = \\sqrt{\\frac{k}{m}}",
     "H = -\\sum_{i=1}^n p_i \\log_2 p_i",
-
     // Group 9: Statistics & Probability (15)
     "P(A \\cup B) = P(A) + P(B) - P(A \\cap B)",
     "P(A | B) = \\frac{P(B | A) P(A)}{P(B)}",
@@ -211,7 +203,6 @@ pub const FORMULA_CORPUS_200: &[&str] = &[
     "\\chi^2 = \\sum_{i=1}^k \\frac{(O_i - E_i)^2}{E_i}",
     "t = \\frac{\\bar{x} - \\mu_0}{s / \\sqrt{n}}",
     "\\hat{\\theta} = \\arg\\max_\\theta L(\\theta)",
-
     // Group 10: Advanced Multiline, Aligned & Cases (15)
     "\\begin{aligned} x &= a + b \\\\ y &= c + d \\end{aligned}",
     "\\begin{aligned} f(x) &= x^2 + 2x + 1 \\\\ &= (x + 1)^2 \\end{aligned}",

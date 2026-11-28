@@ -8,7 +8,7 @@ use wdconv_ir::ReadOutput;
 use wdconv_pandoc::ast::*;
 use wdconv_pandoc::from_pandoc::pandoc_to_events;
 use wdconv_pandoc::to_pandoc::IrToPandoc;
-use wdconv_pandoc::unsupported::{unsupported_node_list, UNSUPPORTED_NODES};
+use wdconv_pandoc::unsupported::{UNSUPPORTED_NODES, unsupported_node_list};
 use wdconv_pandoc::{PandocReader, PandocWriter};
 use wdconv_readers::{ReadCtx, Reader, ReaderRegistry};
 use wdconv_writers::{BookPlan, ChapterProvider, Writer, WriterRegistry};
@@ -27,7 +27,11 @@ fn test_unsupported_nodes_list_is_explicit() {
     assert!(types.contains(&"Citation noteNum and hash"));
 
     for item in &list {
-        assert!(!item.description.is_empty(), "missing description for {}", item.node_type);
+        assert!(
+            !item.description.is_empty(),
+            "missing description for {}",
+            item.node_type
+        );
     }
 }
 
@@ -134,7 +138,11 @@ fn test_pandoc_json_roundtrip_ast() {
     // 2. Convert wdconv-ir events -> Pandoc AST
     let mut conv = IrToPandoc::new(&report, "test.json");
     let roundtripped = conv
-        .convert_events(events.into_iter().map(Ok), meta.title.as_deref(), meta.language.as_deref())
+        .convert_events(
+            events.into_iter().map(Ok),
+            meta.title.as_deref(),
+            meta.language.as_deref(),
+        )
         .expect("convert back to Pandoc");
 
     // 3. Verify key structure preserved
@@ -218,7 +226,11 @@ fn test_pandoc_reader_and_writer_trait() {
         json: String,
     }
     impl ChapterProvider for MockProvider {
-        fn with_chapter(&self, _entry: &ChapterEntry, f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>) -> Result<()> {
+        fn with_chapter(
+            &self,
+            _entry: &ChapterEntry,
+            f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>,
+        ) -> Result<()> {
             let arena = Bump::new();
             let report = Report::new();
             let root = PathBuf::from(".");
@@ -251,7 +263,9 @@ fn test_pandoc_reader_and_writer_trait() {
         }],
     };
 
-    let provider = MockProvider { json: sample_json.to_string() };
+    let provider = MockProvider {
+        json: sample_json.to_string(),
+    };
     let mut sink = Cursor::new(Vec::new());
     let summary = writer
         .write(&provider, &plan, &AssetStore::new(), &report, &mut sink)
@@ -261,8 +275,12 @@ fn test_pandoc_reader_and_writer_trait() {
     assert!(summary.bytes > 0);
 
     let written_json = String::from_utf8(sink.into_inner()).expect("utf8 json");
-    let deserialized: Pandoc = serde_json::from_str(&written_json).expect("deserialized written json");
-    assert_eq!(deserialized.meta.get("title"), Some(&PandocMetaValue::MetaString("Test Book".into())));
+    let deserialized: Pandoc =
+        serde_json::from_str(&written_json).expect("deserialized written json");
+    assert_eq!(
+        deserialized.meta.get("title"),
+        Some(&PandocMetaValue::MetaString("Test Book".into()))
+    );
     assert_eq!(deserialized.blocks.len(), 1);
 }
 
@@ -275,19 +293,29 @@ fn test_registries_with_pandoc() {
     writer_reg.register(Box::new(PandocWriter));
 
     // Reader registry resolution
-    let r1 = reader_reg.resolve(Some("pandoc-json"), Path::new("dummy"), b"").unwrap();
+    let r1 = reader_reg
+        .resolve(Some("pandoc-json"), Path::new("dummy"), b"")
+        .unwrap();
     assert_eq!(r1.id(), "pandoc-json");
 
-    let r2 = reader_reg.resolve(None, Path::new("doc.json"), b"").unwrap();
+    let r2 = reader_reg
+        .resolve(None, Path::new("doc.json"), b"")
+        .unwrap();
     assert_eq!(r2.id(), "pandoc-json");
 
     let r3 = reader_reg
-        .resolve(None, Path::new("doc"), b"{\"pandoc-api-version\": [1, 23, 1]}")
+        .resolve(
+            None,
+            Path::new("doc"),
+            b"{\"pandoc-api-version\": [1, 23, 1]}",
+        )
         .unwrap();
     assert_eq!(r3.id(), "pandoc-json");
 
     // Writer registry resolution
-    let w1 = writer_reg.resolve(Some("pandoc-json"), Path::new("dummy")).unwrap();
+    let w1 = writer_reg
+        .resolve(Some("pandoc-json"), Path::new("dummy"))
+        .unwrap();
     assert_eq!(w1.id(), "pandoc-json");
 
     let w2 = writer_reg.resolve(None, Path::new("out.json")).unwrap();
@@ -336,7 +364,11 @@ fn test_live_pandoc_cli_compatibility() {
     // 4. Convert back to Pandoc JSON
     let mut conv = IrToPandoc::new(&report, "live.json");
     let roundtripped = conv
-        .convert_events(events.into_iter().map(Ok), meta.title.as_deref(), meta.language.as_deref())
+        .convert_events(
+            events.into_iter().map(Ok),
+            meta.title.as_deref(),
+            meta.language.as_deref(),
+        )
         .expect("convert back");
 
     let emitted_json = serde_json::to_string(&roundtripped).expect("serialize roundtripped");
@@ -356,7 +388,11 @@ fn test_live_pandoc_cli_compatibility() {
         .write_all(emitted_json.as_bytes())
         .unwrap();
     let output2 = child2.wait_with_output().expect("wait for pandoc 2");
-    assert!(output2.status.success(), "Pandoc failed to parse wdconv emitted JSON: {}", String::from_utf8_lossy(&output2.stderr));
+    assert!(
+        output2.status.success(),
+        "Pandoc failed to parse wdconv emitted JSON: {}",
+        String::from_utf8_lossy(&output2.stderr)
+    );
 
     let markdown_out = String::from_utf8(output2.stdout).expect("valid utf8 markdown");
     assert!(markdown_out.contains("Sample Chapter"));

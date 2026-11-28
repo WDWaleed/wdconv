@@ -73,7 +73,8 @@ impl<'a, 'p> Converter<'a, 'p> {
     fn convert_inline(&mut self, inline: &Inline) {
         match inline {
             Inline::Str(s) => {
-                self.events.push(Event::Atom(Atom::Text(self.arena.alloc_str(s))));
+                self.events
+                    .push(Event::Atom(Atom::Text(self.arena.alloc_str(s))));
             }
             Inline::Emph(kids) => {
                 self.events.push(Event::Start(Tag::Emphasis));
@@ -125,14 +126,16 @@ impl<'a, 'p> Converter<'a, 'p> {
                 self.events.push(Event::End(TagKind::SmallCaps));
             }
             Inline::Quoted(QuoteType::DoubleQuote, kids) => {
-                self.events.push(Event::Start(Tag::Quoted(QuoteKind::Double)));
+                self.events
+                    .push(Event::Start(Tag::Quoted(QuoteKind::Double)));
                 for k in kids {
                     self.convert_inline(k);
                 }
                 self.events.push(Event::End(TagKind::Quoted));
             }
             Inline::Quoted(QuoteType::SingleQuote, kids) => {
-                self.events.push(Event::Start(Tag::Quoted(QuoteKind::Single)));
+                self.events
+                    .push(Event::Start(Tag::Quoted(QuoteKind::Single)));
                 for k in kids {
                     self.convert_inline(k);
                 }
@@ -143,7 +146,9 @@ impl<'a, 'p> Converter<'a, 'p> {
                 for c in cites {
                     let mode = match c.mode {
                         PandocCitationMode::NormalCitation => wdconv_ir::CitationMode::Normal,
-                        PandocCitationMode::SuppressAuthor => wdconv_ir::CitationMode::SuppressAuthor,
+                        PandocCitationMode::SuppressAuthor => {
+                            wdconv_ir::CitationMode::SuppressAuthor
+                        }
                         PandocCitationMode::AuthorInText => wdconv_ir::CitationMode::AuthorOnly,
                     };
                     let prefix = stringify_inlines(&c.prefix);
@@ -223,7 +228,8 @@ impl<'a, 'p> Converter<'a, 'p> {
                 self.footnote_counter += 1;
                 let label = format!("fn-{}", self.footnote_counter);
                 let label_str = self.arena.alloc_str(&label);
-                self.events.push(Event::Atom(Atom::FootnoteReference(label_str)));
+                self.events
+                    .push(Event::Atom(Atom::FootnoteReference(label_str)));
                 self.queued_footnotes.push((label, blocks.clone()));
             }
             Inline::Span(attr, inlines) => {
@@ -271,7 +277,8 @@ impl<'a, 'p> Converter<'a, 'p> {
                     lang: self.arena.alloc_str(lang),
                     attr: ir_attr,
                 }));
-                self.events.push(Event::Atom(Atom::Text(self.arena.alloc_str(code))));
+                self.events
+                    .push(Event::Atom(Atom::Text(self.arena.alloc_str(code))));
                 self.events.push(Event::End(TagKind::CodeBlock));
             }
             Block::RawBlock(fmt, text) => {
@@ -292,7 +299,8 @@ impl<'a, 'p> Converter<'a, 'p> {
                     start: Some(*start as u32),
                 }));
                 for item in items {
-                    self.events.push(Event::Start(Tag::ListItem { checked: None }));
+                    self.events
+                        .push(Event::Start(Tag::ListItem { checked: None }));
                     for b in item {
                         self.convert_block(b);
                     }
@@ -303,7 +311,8 @@ impl<'a, 'p> Converter<'a, 'p> {
             Block::BulletList(items) => {
                 self.events.push(Event::Start(Tag::List { start: None }));
                 for item in items {
-                    self.events.push(Event::Start(Tag::ListItem { checked: None }));
+                    self.events
+                        .push(Event::Start(Tag::ListItem { checked: None }));
                     for b in item {
                         self.convert_block(b);
                     }
@@ -433,7 +442,8 @@ impl<'a, 'p> Converter<'a, 'p> {
             }
             Block::Figure(attr, caption, blocks) => {
                 let ir_attr = to_ir_attr(self.arena, attr);
-                self.events.push(Event::Start(Tag::Figure { attr: ir_attr }));
+                self.events
+                    .push(Event::Start(Tag::Figure { attr: ir_attr }));
                 if caption.0.is_some() || !caption.1.is_empty() {
                     self.events.push(Event::Start(Tag::Caption));
                     if let Some(inlines) = &caption.0 {
@@ -453,14 +463,17 @@ impl<'a, 'p> Converter<'a, 'p> {
             }
             Block::Div(attr, blocks) => {
                 // Check for Callout class
-                let callout_kind = attr.1.iter().find_map(|c| match c.to_ascii_lowercase().as_str() {
-                    "callout-note" | "note" => Some(CalloutKind::Note),
-                    "callout-tip" | "tip" => Some(CalloutKind::Tip),
-                    "callout-important" | "important" => Some(CalloutKind::Important),
-                    "callout-warning" | "warning" => Some(CalloutKind::Warning),
-                    "callout-caution" | "caution" => Some(CalloutKind::Caution),
-                    _ => None,
-                });
+                let callout_kind =
+                    attr.1
+                        .iter()
+                        .find_map(|c| match c.to_ascii_lowercase().as_str() {
+                            "callout-note" | "note" => Some(CalloutKind::Note),
+                            "callout-tip" | "tip" => Some(CalloutKind::Tip),
+                            "callout-important" | "important" => Some(CalloutKind::Important),
+                            "callout-warning" | "warning" => Some(CalloutKind::Warning),
+                            "callout-caution" | "caution" => Some(CalloutKind::Caution),
+                            _ => None,
+                        });
 
                 if let Some(kind) = callout_kind {
                     self.events.push(Event::Start(Tag::Callout(kind)));
@@ -484,7 +497,8 @@ impl<'a, 'p> Converter<'a, 'p> {
         let queued = std::mem::take(&mut self.queued_footnotes);
         for (label, blocks) in queued {
             let label_ref = self.arena.alloc_str(&label);
-            self.events.push(Event::Start(Tag::FootnoteDefinition { label: label_ref }));
+            self.events
+                .push(Event::Start(Tag::FootnoteDefinition { label: label_ref }));
             for b in &blocks {
                 self.convert_block(b);
             }

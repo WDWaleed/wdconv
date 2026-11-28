@@ -14,5 +14,5 @@ pub use ast::Pandoc;
 pub use from_pandoc::pandoc_to_events;
 pub use reader::PandocReader;
 pub use to_pandoc::IrToPandoc;
-pub use unsupported::{unsupported_node_list, UnsupportedNode, UNSUPPORTED_NODES};
+pub use unsupported::{UNSUPPORTED_NODES, UnsupportedNode, unsupported_node_list};
 pub use writer::PandocWriter;

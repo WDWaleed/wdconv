@@ -8,7 +8,7 @@
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
 use std::io::{BufWriter, Write};
-use wdconv_assets::{strip_scheme, AssetStore};
+use wdconv_assets::{AssetStore, strip_scheme};
 use wdconv_core::{Direction, Error, RawPolicy, Report, Result};
 use wdconv_ir::*;
 
@@ -313,7 +313,11 @@ impl T<'_, '_> {
                             "Typst math containing `#` or `$` rejected (code injection guard)",
                         );
                     } else if !self.latex_noted {
-                        self.report.info("math-source", self.source, "math emitted as literal source");
+                        self.report.info(
+                            "math-source",
+                            self.source,
+                            "math emitted as literal source",
+                        );
                         self.latex_noted = true;
                     }
                     self.w(&format!("#raw({})", typst_string(source)))
@@ -462,57 +466,59 @@ pub fn write_typst(
                 let job_rx = std::sync::Arc::clone(&job_rx);
                 let res_tx = res_tx.clone();
 
-                s.spawn(move || loop {
-                    let idx = {
-                        let Ok(guard) = job_rx.lock() else { break };
-                        match guard.recv() {
-                            Ok(i) => i,
-                            Err(_) => break,
-                        }
-                    };
-
-                    crate::provider::inject_delay(idx);
-
-                    let entry = &plan.chapters[idx];
-                    let source = entry.source.display().to_string();
-                    let mut bytes = Vec::with_capacity(32 * 1024);
-
-                    let res = provider.with_chapter(entry, &mut |ro| {
-                        let mut t = T {
-                            out: &mut bytes,
-                            report,
-                            source: &source,
-                            opts,
-                            close: Vec::new(),
-                            code: None,
-                            img: None,
-                            latex_noted: false,
-                        };
-                        for ev in ro.events {
-                            match ev.map_err(|e| Error::Read {
-                                source_name: source.clone(),
-                                message: e.message,
-                            })? {
-                                Event::Start(tag) => t.start(tag)?,
-                                Event::End(k) => t.end(k)?,
-                                Event::Atom(a) => t.atom(a)?,
+                s.spawn(move || {
+                    loop {
+                        let idx = {
+                            let Ok(guard) = job_rx.lock() else { break };
+                            match guard.recv() {
+                                Ok(i) => i,
+                                Err(_) => break,
                             }
-                        }
-                        if !t.close.is_empty() {
-                            return Err(Error::Read {
-                                source_name: source.clone(),
-                                message: "event stream ended with unclosed elements".into(),
-                            });
-                        }
-                        Ok(())
-                    });
+                        };
 
-                    let send_res = match res {
-                        Ok(()) => res_tx.send(Ok(ChapterOutput { index: idx, bytes })),
-                        Err(e) => res_tx.send(Err(e)),
-                    };
-                    if send_res.is_err() {
-                        break;
+                        crate::provider::inject_delay(idx);
+
+                        let entry = &plan.chapters[idx];
+                        let source = entry.source.display().to_string();
+                        let mut bytes = Vec::with_capacity(32 * 1024);
+
+                        let res = provider.with_chapter(entry, &mut |ro| {
+                            let mut t = T {
+                                out: &mut bytes,
+                                report,
+                                source: &source,
+                                opts,
+                                close: Vec::new(),
+                                code: None,
+                                img: None,
+                                latex_noted: false,
+                            };
+                            for ev in ro.events {
+                                match ev.map_err(|e| Error::Read {
+                                    source_name: source.clone(),
+                                    message: e.message,
+                                })? {
+                                    Event::Start(tag) => t.start(tag)?,
+                                    Event::End(k) => t.end(k)?,
+                                    Event::Atom(a) => t.atom(a)?,
+                                }
+                            }
+                            if !t.close.is_empty() {
+                                return Err(Error::Read {
+                                    source_name: source.clone(),
+                                    message: "event stream ended with unclosed elements".into(),
+                                });
+                            }
+                            Ok(())
+                        });
+
+                        let send_res = match res {
+                            Ok(()) => res_tx.send(Ok(ChapterOutput { index: idx, bytes })),
+                            Err(e) => res_tx.send(Err(e)),
+                        };
+                        if send_res.is_err() {
+                            break;
+                        }
                     }
                 });
             }

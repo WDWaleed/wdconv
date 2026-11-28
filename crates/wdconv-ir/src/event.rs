@@ -11,13 +11,25 @@ pub struct AttrData<'a> {
 }
 
 /// Allocate an attribute block in the arena; returns `None` if it would be empty.
-pub fn make_attr<'a>(arena: &'a Bump, id: &str, classes: &[&str], kvs: &[(&str, &str)]) -> Attr<'a> {
+pub fn make_attr<'a>(
+    arena: &'a Bump,
+    id: &str,
+    classes: &[&str],
+    kvs: &[(&str, &str)],
+) -> Attr<'a> {
     if id.is_empty() && classes.is_empty() && kvs.is_empty() {
         return None;
     }
     let classes: Vec<&'a str> = classes.iter().map(|c| &*arena.alloc_str(c)).collect();
-    let kvs: Vec<(&'a str, &'a str)> = kvs.iter().map(|(k, v)| (&*arena.alloc_str(k), &*arena.alloc_str(v))).collect();
-    Some(arena.alloc(AttrData { id: arena.alloc_str(id), classes: arena.alloc_slice_copy(&classes), kvs: arena.alloc_slice_copy(&kvs) }))
+    let kvs: Vec<(&'a str, &'a str)> = kvs
+        .iter()
+        .map(|(k, v)| (&*arena.alloc_str(k), &*arena.alloc_str(v)))
+        .collect();
+    Some(arena.alloc(AttrData {
+        id: arena.alloc_str(id),
+        classes: arena.alloc_slice_copy(&classes),
+        kvs: arena.alloc_slice_copy(&kvs),
+    }))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -303,7 +315,9 @@ pub struct StreamError {
 
 impl StreamError {
     pub fn new(message: impl Into<String>) -> Self {
-        StreamError { message: message.into() }
+        StreamError {
+            message: message.into(),
+        }
     }
 }
 

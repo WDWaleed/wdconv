@@ -2,7 +2,7 @@
 mod v2_common;
 use std::path::{Path, PathBuf};
 use v2_common::*;
-use wdconv::v2::{convert, ConvertOptions};
+use wdconv::v2::{ConvertOptions, convert};
 use wdconv_writers::set_delay_seed;
 
 fn run_epubcheck_if_available(epub_path: &Path) {

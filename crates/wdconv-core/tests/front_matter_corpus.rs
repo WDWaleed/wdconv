@@ -66,14 +66,22 @@ Body text here.
     assert_eq!(fm.title.as_deref(), Some("Advanced Topics"));
 
     // Check list
-    let tags = fm.fields.get("tags").and_then(|v| v.as_list()).expect("tags list");
+    let tags = fm
+        .fields
+        .get("tags")
+        .and_then(|v| v.as_list())
+        .expect("tags list");
     assert_eq!(tags.len(), 3);
     assert_eq!(tags[0].as_str(), Some("rust"));
     assert_eq!(tags[1].as_str(), Some("epub"));
     assert_eq!(tags[2].as_str(), Some("compilation"));
 
     // Check nested map
-    let settings = fm.fields.get("settings").and_then(|v| v.as_map()).expect("settings map");
+    let settings = fm
+        .fields
+        .get("settings")
+        .and_then(|v| v.as_map())
+        .expect("settings map");
     assert_eq!(settings.get("toc").and_then(|v| v.as_bool()), Some(true));
     assert_eq!(
         settings.get("depth").and_then(|v| match v {
@@ -83,9 +91,18 @@ Body text here.
         Some("3")
     );
 
-    let format_map = settings.get("format").and_then(|v| v.as_map()).expect("format map");
-    assert_eq!(format_map.get("engine").and_then(|v| v.as_str()), Some("typst"));
-    assert_eq!(format_map.get("vector_fonts").and_then(|v| v.as_bool()), Some(true));
+    let format_map = settings
+        .get("format")
+        .and_then(|v| v.as_map())
+        .expect("format map");
+    assert_eq!(
+        format_map.get("engine").and_then(|v| v.as_str()),
+        Some("typst")
+    );
+    assert_eq!(
+        format_map.get("vector_fonts").and_then(|v| v.as_bool()),
+        Some(true)
+    );
 
     assert_eq!(body.trim(), "Body text here.");
 }
@@ -103,13 +120,21 @@ Content
     let (fm_opt, _) = parse_front_matter(input).expect("parse flow yaml");
     let fm = fm_opt.expect("front matter exists");
 
-    let keywords = fm.fields.get("keywords").and_then(|v| v.as_list()).expect("keywords list");
+    let keywords = fm
+        .fields
+        .get("keywords")
+        .and_then(|v| v.as_list())
+        .expect("keywords list");
     assert_eq!(keywords.len(), 3);
     assert_eq!(keywords[0].as_str(), Some("testing"));
     assert_eq!(keywords[1].as_str(), Some("differential"));
     assert_eq!(keywords[2].as_str(), Some("harness"));
 
-    let config = fm.fields.get("config").and_then(|v| v.as_map()).expect("config map");
+    let config = fm
+        .fields
+        .get("config")
+        .and_then(|v| v.as_map())
+        .expect("config map");
     assert_eq!(config.get("theme").and_then(|v| v.as_str()), Some("dark"));
     assert_eq!(config.get("compact").and_then(|v| v.as_bool()), Some(true));
 }
@@ -177,18 +202,38 @@ Le contenu commence ici...
         }),
         Some("42")
     );
-    assert_eq!(fm.fields.get("publish").and_then(|v| v.as_bool()), Some(true));
+    assert_eq!(
+        fm.fields.get("publish").and_then(|v| v.as_bool()),
+        Some(true)
+    );
 
-    let meta = fm.fields.get("metadata").and_then(|v| v.as_map()).expect("metadata map");
-    assert_eq!(meta.get("reviewer").and_then(|v| v.as_str()), Some("Dr. Marie Curie"));
+    let meta = fm
+        .fields
+        .get("metadata")
+        .and_then(|v| v.as_map())
+        .expect("metadata map");
+    assert_eq!(
+        meta.get("reviewer").and_then(|v| v.as_str()),
+        Some("Dr. Marie Curie")
+    );
 
-    let tags = meta.get("tags").and_then(|v| v.as_list()).expect("tags list");
+    let tags = meta
+        .get("tags")
+        .and_then(|v| v.as_list())
+        .expect("tags list");
     assert_eq!(tags.len(), 2);
     assert_eq!(tags[0].as_str(), Some("science"));
     assert_eq!(tags[1].as_str(), Some("physics"));
 
-    let chapter = fm.fields.get("chapter").and_then(|v| v.as_map()).expect("chapter map");
-    let opts = chapter.get("options").and_then(|v| v.as_map()).expect("options map");
+    let chapter = fm
+        .fields
+        .get("chapter")
+        .and_then(|v| v.as_map())
+        .expect("chapter map");
+    let opts = chapter
+        .get("options")
+        .and_then(|v| v.as_map())
+        .expect("options map");
     assert_eq!(opts.get("numbered").and_then(|v| v.as_bool()), Some(false));
 
     assert!(body.starts_with("Le contenu commence ici..."));

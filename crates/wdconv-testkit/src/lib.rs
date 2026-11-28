@@ -11,7 +11,10 @@ pub struct Counting {
 
 impl Counting {
     pub const fn new() -> Self {
-        Counting { live: AtomicIsize::new(0), peak: AtomicIsize::new(0) }
+        Counting {
+            live: AtomicIsize::new(0),
+            peak: AtomicIsize::new(0),
+        }
     }
     /// Bytes currently allocated through this allocator.
     pub fn live(&self) -> isize {

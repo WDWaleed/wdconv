@@ -34,11 +34,21 @@ impl Report {
     }
 
     pub fn warn(&self, code: &'static str, source: &str, message: impl Into<String>) {
-        self.push(Diagnostic { severity: Severity::Warning, code, message: message.into(), source: source.to_string() });
+        self.push(Diagnostic {
+            severity: Severity::Warning,
+            code,
+            message: message.into(),
+            source: source.to_string(),
+        });
     }
 
     pub fn info(&self, code: &'static str, source: &str, message: impl Into<String>) {
-        self.push(Diagnostic { severity: Severity::Info, code, message: message.into(), source: source.to_string() });
+        self.push(Diagnostic {
+            severity: Severity::Info,
+            code,
+            message: message.into(),
+            source: source.to_string(),
+        });
     }
 
     pub fn snapshot(&self) -> Vec<Diagnostic> {
@@ -50,7 +60,10 @@ impl Report {
     }
 
     pub fn count(&self, severity: Severity) -> usize {
-        self.snapshot().iter().filter(|d| d.severity == severity).count()
+        self.snapshot()
+            .iter()
+            .filter(|d| d.severity == severity)
+            .count()
     }
 
     pub fn has_code(&self, code: &str) -> bool {

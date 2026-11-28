@@ -30,13 +30,11 @@ fn emit_node(node: &MathNode, out: &mut String) {
         MathNode::Number(s) => {
             out.push_str(s);
         }
-        MathNode::Op(s) => {
-            match s.as_str() {
-                "*" => out.push_str("dot"),
-                "\\" => out.push('\\'),
-                other => out.push_str(other),
-            }
-        }
+        MathNode::Op(s) => match s.as_str() {
+            "*" => out.push_str("dot"),
+            "\\" => out.push('\\'),
+            other => out.push_str(other),
+        },
         MathNode::Symbol { typst, .. } => {
             out.push_str(typst);
         }
@@ -64,19 +62,29 @@ fn emit_node(node: &MathNode, out: &mut String) {
             out.push('^');
             emit_atom_or_paren(exp, out);
         }
-        MathNode::Root { index: None, radicand } => {
+        MathNode::Root {
+            index: None,
+            radicand,
+        } => {
             out.push_str("sqrt(");
             emit_node(radicand, out);
             out.push(')');
         }
-        MathNode::Root { index: Some(idx), radicand } => {
+        MathNode::Root {
+            index: Some(idx),
+            radicand,
+        } => {
             out.push_str("root(");
             emit_node(idx, out);
             out.push_str(", ");
             emit_node(radicand, out);
             out.push(')');
         }
-        MathNode::Delimited { open, close, content } => {
+        MathNode::Delimited {
+            open,
+            close,
+            content,
+        } => {
             if open == "(" && close == ")" {
                 out.push('(');
                 emit_node(content, out);
@@ -95,53 +103,51 @@ fn emit_node(node: &MathNode, out: &mut String) {
                 out.push_str(&format!(" {close})"));
             }
         }
-        MathNode::Matrix { kind, rows } => {
-            match kind {
-                MatrixKind::Cases => {
-                    out.push_str("cases(");
-                    for (r_idx, row) in rows.iter().enumerate() {
-                        if r_idx > 0 {
-                            out.push_str(", ");
-                        }
-                        for (c_idx, cell) in row.iter().enumerate() {
-                            if c_idx > 0 {
-                                out.push_str(" & ");
-                            }
-                            emit_node(cell, out);
-                        }
+        MathNode::Matrix { kind, rows } => match kind {
+            MatrixKind::Cases => {
+                out.push_str("cases(");
+                for (r_idx, row) in rows.iter().enumerate() {
+                    if r_idx > 0 {
+                        out.push_str(", ");
                     }
-                    out.push(')');
+                    for (c_idx, cell) in row.iter().enumerate() {
+                        if c_idx > 0 {
+                            out.push_str(" & ");
+                        }
+                        emit_node(cell, out);
+                    }
                 }
-                _ => {
-                    let delim_opt = match kind {
-                        MatrixKind::Pmatrix => "delim: \"(\"",
-                        MatrixKind::Bmatrix => "delim: \"[\"",
-                        MatrixKind::Vmatrix => "delim: \"|\"",
-                        MatrixKind::Vvmatrix => "delim: \"||\"",
-                        _ => "",
-                    };
-                    out.push_str("mat(");
-                    if !delim_opt.is_empty() {
-                        out.push_str(delim_opt);
-                        if !rows.is_empty() {
-                            out.push_str(", ");
-                        }
-                    }
-                    for (r_idx, row) in rows.iter().enumerate() {
-                        if r_idx > 0 {
-                            out.push_str("; ");
-                        }
-                        for (c_idx, cell) in row.iter().enumerate() {
-                            if c_idx > 0 {
-                                out.push_str(", ");
-                            }
-                            emit_node(cell, out);
-                        }
-                    }
-                    out.push(')');
-                }
+                out.push(')');
             }
-        }
+            _ => {
+                let delim_opt = match kind {
+                    MatrixKind::Pmatrix => "delim: \"(\"",
+                    MatrixKind::Bmatrix => "delim: \"[\"",
+                    MatrixKind::Vmatrix => "delim: \"|\"",
+                    MatrixKind::Vvmatrix => "delim: \"||\"",
+                    _ => "",
+                };
+                out.push_str("mat(");
+                if !delim_opt.is_empty() {
+                    out.push_str(delim_opt);
+                    if !rows.is_empty() {
+                        out.push_str(", ");
+                    }
+                }
+                for (r_idx, row) in rows.iter().enumerate() {
+                    if r_idx > 0 {
+                        out.push_str("; ");
+                    }
+                    for (c_idx, cell) in row.iter().enumerate() {
+                        if c_idx > 0 {
+                            out.push_str(", ");
+                        }
+                        emit_node(cell, out);
+                    }
+                }
+                out.push(')');
+            }
+        },
         MathNode::UnderOver { op, under, over } => {
             emit_node(op, out);
             if let Some(u) = under {
@@ -186,14 +192,12 @@ fn emit_node(node: &MathNode, out: &mut String) {
         MathNode::Text(s) => {
             out.push_str(&format!("\"{}\"", s.replace('"', "\\\"")));
         }
-        MathNode::Space(sp) => {
-            match sp {
-                MathSpace::Thin | MathSpace::Medium | MathSpace::Thick => out.push(' '),
-                MathSpace::Quad => out.push_str(" quad "),
-                MathSpace::Qquad => out.push_str(" wide "),
-                MathSpace::Negative => {}
-            }
-        }
+        MathNode::Space(sp) => match sp {
+            MathSpace::Thin | MathSpace::Medium | MathSpace::Thick => out.push(' '),
+            MathSpace::Quad => out.push_str(" quad "),
+            MathSpace::Qquad => out.push_str(" wide "),
+            MathSpace::Negative => {}
+        },
         MathNode::Binom { top, bottom } => {
             out.push_str("binom(");
             emit_node(top, out);
