@@ -1,7 +1,8 @@
 use super::HtmlOptions;
 use super::templates::{DEFAULT_CSS, create_env};
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
-use crate::xhtml::{HrefMap, RenderCtx, render_body};
+use crate::xhtml::{HrefMap, RenderCtx, render_bibliography_section, render_body};
+use wdconv_academic::bib::BibPlacement;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Write;
@@ -63,7 +64,7 @@ pub fn write_single_html(
             .insert("index".to_string(), "#ch0000".to_string());
     }
 
-    let toc_items: Vec<SingleTocItem> = plan
+    let mut toc_items: Vec<SingleTocItem> = plan
         .chapters
         .iter()
         .enumerate()
@@ -73,6 +74,19 @@ pub fn write_single_html(
             depth: entry.dirs.len() + 1,
         })
         .collect();
+
+    let book_bib_entries = options
+        .bibliography
+        .as_deref()
+        .filter(|b| b.placement == BibPlacement::Book && !b.book_bibliography().is_empty())
+        .map(|b| b.book_bibliography());
+    if book_bib_entries.is_some() {
+        toc_items.push(SingleTocItem {
+            title: "References".to_string(),
+            href: "#bibliography".to_string(),
+            depth: 1,
+        });
+    }
 
     // Pass 2: Render each chapter to HTML
     let mut chapters = Vec::with_capacity(num_chapters);
@@ -96,19 +110,38 @@ pub fn write_single_html(
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                 crossref: options.crossref.as_deref(),
                 crossref_chapter_fmt: None,
+                bibliography: options.bibliography.as_deref(),
+                chapter_index: i,
             };
             render_body(out.events, &mut body_bytes, &ctx)?;
             Ok(())
         })?;
 
-        let body_html = String::from_utf8(body_bytes)
+        let mut body_html = String::from_utf8(body_bytes)
             .map_err(|_| Error::Write("chapter HTML output was not valid UTF-8".into()))?;
+        if let Some(bib) = options.bibliography.as_deref() {
+            if bib.placement == BibPlacement::Chapter {
+                let entries = bib.chapter_bibliography(i);
+                if !entries.is_empty() {
+                    body_html.push_str(&render_bibliography_section(entries, false));
+                }
+            }
+        }
 
         chapters.push(SingleChapterItem {
             title: titles[i].clone(),
             index: i,
             anchor_id: format!("ch{:04}", i),
             content_html: body_html,
+        });
+    }
+
+    if let Some(entries) = book_bib_entries {
+        chapters.push(SingleChapterItem {
+            title: "References".to_string(),
+            index: num_chapters,
+            anchor_id: "bibliography".to_string(),
+            content_html: render_bibliography_section(entries, false),
         });
     }
 

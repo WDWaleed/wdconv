@@ -6,6 +6,7 @@ pub use docsite::write_docsite;
 pub use single::write_single_html;
 
 use std::sync::Arc;
+use wdconv_academic::bib::ResolvedBibliography;
 use wdconv_academic::crossref::CrossRefMap;
 use wdconv_core::RawPolicy;
 
@@ -26,6 +27,8 @@ pub struct HtmlOptions {
     pub highlight_theme: Option<String>,
     /// M20: pre-computed cross-chapter reference index.
     pub crossref: Option<Arc<CrossRefMap>>,
+    /// M21: pre-resolved citation and bibliography table.
+    pub bibliography: Option<Arc<ResolvedBibliography>>,
 }
 
 impl Default for HtmlOptions {
@@ -38,6 +41,7 @@ impl Default for HtmlOptions {
             highlight: true,
             highlight_theme: None,
             crossref: None,
+            bibliography: None,
         }
     }
 }

@@ -5,6 +5,9 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use wdconv_academic::bib::{
+    BibPlacement, BibResolver, CitationClusterSpec, CitationItemSpec, ResolvedBibliography,
+};
 use wdconv_academic::crossref::{CrossRefMap, CrossRefMapBuilder};
 use wdconv_assets::AssetStore;
 use wdconv_core::text::{humanize, iso8601_utc};
@@ -158,16 +161,67 @@ pub fn build_crossref_index(
     provider: &dyn ChapterProvider,
     plan: &BookPlan,
 ) -> Result<Arc<CrossRefMap>> {
+    let (crossref, _) = build_academic_indices(provider, plan)?;
+    Ok(crossref)
+}
+
+/// Combined pre-write index pass collecting cross-reference targets and citation clusters in one scan.
+fn build_academic_indices(
+    provider: &dyn ChapterProvider,
+    plan: &BookPlan,
+) -> Result<(Arc<CrossRefMap>, Vec<CitationClusterSpec>)> {
     let mut builder = CrossRefMapBuilder::new();
+    let mut clusters = Vec::new();
     for entry in &plan.chapters {
         let chapter_file = format!("ch{:04}.xhtml", entry.index + 1);
         let source = entry.source.display().to_string();
         provider.with_chapter(entry, &mut |output| {
+            let mut in_cluster = false;
+            let mut cluster_items: Vec<CitationItemSpec> = Vec::new();
+            let mut cluster_ordinal: usize = 0;
+
             for ev in output.events {
                 let ev = ev.map_err(|e| Error::Read {
                     source_name: source.clone(),
                     message: e.message,
                 })?;
+                match &ev {
+                    Event::Start(Tag::CiteCluster) => {
+                        in_cluster = true;
+                        cluster_items.clear();
+                    }
+                    Event::End(wdconv_ir::TagKind::CiteCluster) if in_cluster => {
+                        in_cluster = false;
+                        if !cluster_items.is_empty() {
+                            clusters.push(CitationClusterSpec {
+                                chapter_index: entry.index,
+                                cluster_index: cluster_ordinal,
+                                items: std::mem::take(&mut cluster_items),
+                            });
+                            cluster_ordinal += 1;
+                        }
+                    }
+                    Event::Atom(Atom::Citation(c)) => {
+                        let spec = CitationItemSpec {
+                            key: c.key.to_string(),
+                            prefix: c.prefix.to_string(),
+                            suffix: c.suffix.to_string(),
+                            locator: c.locator.to_string(),
+                            mode: c.mode,
+                        };
+                        if in_cluster {
+                            cluster_items.push(spec);
+                        } else {
+                            clusters.push(CitationClusterSpec {
+                                chapter_index: entry.index,
+                                cluster_index: cluster_ordinal,
+                                items: vec![spec],
+                            });
+                            cluster_ordinal += 1;
+                        }
+                    }
+                    _ => {}
+                }
                 let attr = match ev {
                     Event::Start(
                         Tag::Heading { attr, .. }
@@ -191,7 +245,7 @@ pub fn build_crossref_index(
             Ok(())
         })?;
     }
-    Ok(Arc::new(builder.build()))
+    Ok((Arc::new(builder.build()), clusters))
 }
 
 fn modified_now(meta: &Metadata) -> String {
@@ -366,7 +420,59 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         raw,
         docx_tracked_changes,
     };
-    let crossref = build_crossref_index(&index_provider, &plan)?;
+    let (crossref, cite_clusters) = build_academic_indices(&index_provider, &plan)?;
+
+    // M21: Resolve bibliography & citations when `[academic].bibliography` is configured.
+    let bibliography: Option<Arc<ResolvedBibliography>> = if let Some(bib_rel) =
+        &cfg.academic.bibliography
+    {
+        let bib_path = if bib_rel.is_relative() {
+            let from_cfg = cfg_dir.join(bib_rel);
+            if from_cfg.is_file() {
+                from_cfg
+            } else {
+                root.join(bib_rel)
+            }
+        } else {
+            bib_rel.clone()
+        };
+        let csl_path = cfg.academic.csl.as_ref().map(|p| {
+            if p.is_relative() {
+                let from_cfg = cfg_dir.join(p);
+                if from_cfg.is_file() {
+                    from_cfg
+                } else {
+                    root.join(p)
+                }
+            } else {
+                p.clone()
+            }
+        });
+        let resolver = BibResolver::from_files(
+            &bib_path,
+            csl_path.as_deref(),
+            cfg.academic.citation_style.as_deref(),
+        )
+        .map_err(|e| Error::Config(e.to_string()))?;
+        let placement = BibPlacement::parse(cfg.academic.placement.as_deref())
+            .map_err(|e| Error::Config(e.to_string()))?;
+        let resolved = resolver.resolve(&cite_clusters, placement);
+        for (ch_idx, key) in resolved.unknown_keys() {
+            let src = plan
+                .chapters
+                .get(*ch_idx)
+                .map(|c| c.source.display().to_string())
+                .unwrap_or_default();
+            report.warn(
+                "citation-unknown",
+                &src,
+                format!("unknown citation key `{key}`"),
+            );
+        }
+        Some(Arc::new(resolved))
+    } else {
+        None
+    };
 
     let assets = AssetStore::new();
     let provider = FsProvider {
@@ -415,6 +521,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             highlight: cfg.output.highlight.unwrap_or(true),
             highlight_theme: cfg.output.highlight_theme.clone(),
             crossref: Some(Arc::clone(&crossref)),
+            bibliography: bibliography.clone(),
         };
 
         let summary = write_docsite(&provider, &plan, &assets, &html_opts, &report, &tmp_dir)?;
@@ -471,6 +578,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 highlight: cfg.output.highlight.unwrap_or(true),
                 highlight_theme: cfg.output.highlight_theme.clone(),
                 crossref: Some(Arc::clone(&crossref)),
+                bibliography: bibliography.clone(),
             };
             write_single_html(&provider, &plan, &assets, &html_opts, &report, &mut writer)?
         }
@@ -550,6 +658,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 highlight: cfg.output.highlight.unwrap_or(true),
                 highlight_theme: cfg.output.highlight_theme.clone(),
                 crossref: Some(Arc::clone(&crossref)),
+                bibliography: bibliography.clone(),
             };
             write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut writer)?
         }
@@ -561,6 +670,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 toc: opts.toc,
                 jobs,
                 crossref: Some(Arc::clone(&crossref)),
+                bibliography: bibliography.clone(),
             };
             write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut writer)?
         }
@@ -619,6 +729,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
                 toc: opts.toc,
                 jobs,
                 crossref: Some(Arc::clone(&crossref)),
+                bibliography: bibliography.clone(),
             };
             let mut typst_buf: Vec<u8> = Vec::new();
             write_typst(

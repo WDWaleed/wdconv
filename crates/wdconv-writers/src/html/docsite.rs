@@ -1,7 +1,8 @@
 use super::HtmlOptions;
 use super::templates::{DEFAULT_CSS, SEARCH_JS, create_env};
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
-use crate::xhtml::{HrefMap, RenderCtx, render_body};
+use crate::xhtml::{HrefMap, RenderCtx, render_bibliography_section, render_body};
+use wdconv_academic::bib::BibPlacement;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::File;
@@ -111,7 +112,7 @@ pub fn write_docsite(
     }
 
     // Build the TOC list
-    let toc_items: Vec<TocItem> = plan
+    let mut toc_items: Vec<TocItem> = plan
         .chapters
         .iter()
         .enumerate()
@@ -121,6 +122,19 @@ pub fn write_docsite(
             depth: entry.dirs.len() + 1,
         })
         .collect();
+
+    let book_bib_entries = options
+        .bibliography
+        .as_deref()
+        .filter(|b| b.placement == BibPlacement::Book && !b.book_bibliography().is_empty())
+        .map(|b| b.book_bibliography());
+    if book_bib_entries.is_some() {
+        toc_items.push(TocItem {
+            title: "References".to_string(),
+            href: "bibliography.html".to_string(),
+            depth: 1,
+        });
+    }
 
     // 4. Pass 2: Render each chapter via minijinja
     let env = create_env()?;
@@ -144,6 +158,11 @@ pub fn write_docsite(
             Some(NavTarget {
                 title: titles[i + 1].clone(),
                 href: format!("ch{:04}.html", i + 1),
+            })
+        } else if book_bib_entries.is_some() {
+            Some(NavTarget {
+                title: "References".to_string(),
+                href: "bibliography.html".to_string(),
             })
         } else {
             None
@@ -181,13 +200,23 @@ pub fn write_docsite(
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                 crossref: options.crossref.as_deref(),
                 crossref_chapter_fmt: Some((".html", 0)),
+                bibliography: options.bibliography.as_deref(),
+                chapter_index: i,
             };
             render_body(events, &mut body_bytes, &ctx)?;
             Ok(())
         })?;
 
-        let body_html = String::from_utf8(body_bytes)
+        let mut body_html = String::from_utf8(body_bytes)
             .map_err(|_| Error::Write("chapter HTML output was not valid UTF-8".into()))?;
+        if let Some(bib) = options.bibliography.as_deref() {
+            if bib.placement == BibPlacement::Chapter {
+                let entries = bib.chapter_bibliography(i);
+                if !entries.is_empty() {
+                    body_html.push_str(&render_bibliography_section(entries, false));
+                }
+            }
+        }
 
         // Render template with minijinja context (autoescape on, content_html marked safe)
         let ctx = minijinja::context! {
@@ -235,6 +264,59 @@ pub fn write_docsite(
                 title: titles[i].clone(),
                 href: href.clone(),
                 body: search_text,
+            });
+        }
+    }
+
+    if let Some(entries) = book_bib_entries {
+        let body_html = render_bibliography_section(entries, false);
+        let prev_chapter = if num_chapters > 0 {
+            Some(NavTarget {
+                title: titles[num_chapters - 1].clone(),
+                href: format!("ch{:04}.html", num_chapters - 1),
+            })
+        } else {
+            None
+        };
+        let ctx = minijinja::context! {
+            language => plan.meta.language,
+            direction => if plan.meta.direction == Direction::Rtl { "rtl" } else { "ltr" },
+            theme => options.theme.as_deref().unwrap_or("auto"),
+            book => minijinja::context! {
+                title => plan.meta.title,
+                authors => plan.meta.authors,
+                identifier => plan.meta.identifier,
+            },
+            chapter => minijinja::context! {
+                title => "References",
+                depth => 1,
+                index => num_chapters,
+                href => "bibliography.html",
+            },
+            toc => &toc_items,
+            prev_chapter => prev_chapter,
+            next_chapter => Option::<NavTarget>::None,
+            content_html => body_html,
+            stylesheets => vec!["styles/main.css"],
+            search_enabled => options.search,
+        };
+        let rendered = tmpl
+            .render(ctx)
+            .map_err(|e| Error::Write(format!("template error: {e}")))?;
+        let bib_path = dest_dir.join("bibliography.html");
+        std::fs::write(&bib_path, rendered.as_bytes()).map_err(|e| Error::io(&bib_path, e))?;
+        total_bytes += rendered.len() as u64;
+        if options.search {
+            let plain = entries
+                .iter()
+                .map(|e| e.plain.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            search_items.push(SearchDocument {
+                id: num_chapters,
+                title: "References".to_string(),
+                href: "bibliography.html".to_string(),
+                body: plain,
             });
         }
     }

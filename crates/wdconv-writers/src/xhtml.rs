@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
+use wdconv_academic::bib::{RenderedBibEntry, ResolvedBibliography};
 use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::strip_scheme;
 use wdconv_core::text::{escape_attr, escape_text};
@@ -31,6 +32,10 @@ pub struct RenderCtx<'r> {
     /// M20: `(ext, index_offset)` for multi-file cross-ref links (e.g. `Some((".xhtml", 1))` for EPUB,
     /// `Some((".html", 0))` for Docsite, `None` for single-file HTML).
     pub crossref_chapter_fmt: Option<(&'r str, usize)>,
+    /// M21: pre-resolved citation and bibliography table.
+    pub bibliography: Option<&'r ResolvedBibliography>,
+    /// M21: 0-based index of the chapter being rendered.
+    pub chapter_index: usize,
 }
 
 fn io(e: std::io::Error) -> Error {
@@ -265,6 +270,10 @@ struct R<'r, 'w> {
     pub has_math: bool,
     /// M06: chapter contains SVG raw blocks.
     pub has_svg: bool,
+    /// M21: whether we are currently inside a `Tag::CiteCluster`.
+    in_cite_cluster: bool,
+    /// M21: ordinal of the next citation cluster in this chapter.
+    cite_cluster_index: usize,
 }
 
 impl R<'_, '_> {
@@ -576,7 +585,14 @@ impl R<'_, '_> {
             Tag::Quoted(QuoteKind::Single) => self.open(kind, "\u{2018}", "\u{2019}".into()),
             Tag::Ruby => self.open(kind, "<ruby>", "</ruby>".into()),
             Tag::RubyText => self.open(kind, "<rt>", "</rt>".into()),
-            Tag::CiteCluster => self.open(kind, "<span class=\"citation\">", "</span>".into()),
+            Tag::CiteCluster => {
+                if self.ctx.bibliography.is_some() {
+                    self.in_cite_cluster = true;
+                    self.open(kind, "", "".into())
+                } else {
+                    self.open(kind, "<span class=\"citation\">", "</span>".into())
+                }
+            }
         }
     }
 
@@ -667,6 +683,25 @@ impl R<'_, '_> {
                 let rendered = self.render_highlighted_code(&pc.buf, &pc.lang)?;
                 self.w(&rendered)?;
             }
+        }
+
+        if kind == TagKind::CiteCluster && self.in_cite_cluster {
+            self.in_cite_cluster = false;
+            let idx = self.cite_cluster_index;
+            self.cite_cluster_index += 1;
+            if let Some(resolved) = self
+                .ctx
+                .bibliography
+                .and_then(|b| b.get_cluster(self.ctx.chapter_index, idx))
+            {
+                let mut s = String::from("<span class=\"citation\" data-cites=\"");
+                escape_attr(&resolved.keys.join(" "), &mut s);
+                s.push_str("\">");
+                s.push_str(&resolved.html);
+                s.push_str("</span>");
+                return self.w(&s);
+            }
+            return Ok(());
         }
 
         // M06: finalise pending heading.
@@ -906,11 +941,32 @@ impl R<'_, '_> {
                 self.used_note(label);
             }
             Atom::Citation(c) => {
-                s.push_str("<span class=\"citation\" data-cites=\"");
-                escape_attr(c.key, &mut s);
-                s.push_str("\">[");
-                escape_text(c.key, &mut s);
-                s.push_str("]</span>");
+                if let Some(bib) = self.ctx.bibliography {
+                    if self.in_cite_cluster {
+                        return Ok(());
+                    }
+                    let idx = self.cite_cluster_index;
+                    self.cite_cluster_index += 1;
+                    if let Some(resolved) = bib.get_cluster(self.ctx.chapter_index, idx) {
+                        s.push_str("<span class=\"citation\" data-cites=\"");
+                        escape_attr(&resolved.keys.join(" "), &mut s);
+                        s.push_str("\">");
+                        s.push_str(&resolved.html);
+                        s.push_str("</span>");
+                    } else {
+                        s.push_str("<span class=\"citation\" data-cites=\"");
+                        escape_attr(c.key, &mut s);
+                        s.push_str("\">[");
+                        escape_text(c.key, &mut s);
+                        s.push_str("]</span>");
+                    }
+                } else {
+                    s.push_str("<span class=\"citation\" data-cites=\"");
+                    escape_attr(c.key, &mut s);
+                    s.push_str("\">[");
+                    escape_text(c.key, &mut s);
+                    s.push_str("]</span>");
+                }
             }
         }
         self.w(&s)
@@ -972,6 +1028,8 @@ pub fn render_body(
         slug_counts: HashMap::new(),
         has_math: false,
         has_svg: false,
+        in_cite_cluster: false,
+        cite_cluster_index: 0,
     };
     for ev in events {
         match ev.map_err(|e| Error::Read {
@@ -1018,6 +1076,29 @@ pub fn render_body(
         has_math: r.has_math,
         has_svg: r.has_svg,
     })
+}
+
+/// Render a sorted list of bibliography entries as an HTML/XHTML `<section>`.
+pub(crate) fn render_bibliography_section(entries: &[RenderedBibEntry], epub_type: bool) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    if epub_type {
+        out.push_str("<section class=\"bibliography\" epub:type=\"bibliography\">\n");
+    } else {
+        out.push_str("<section class=\"bibliography\">\n");
+    }
+    out.push_str("<h2 id=\"references\">References</h2>\n<div class=\"csl-bib-body\">\n");
+    for entry in entries {
+        out.push_str("<div class=\"csl-entry\" id=\"ref-");
+        escape_attr(&safe_id(&entry.key), &mut out);
+        out.push_str("\">");
+        out.push_str(&entry.html);
+        out.push_str("</div>\n");
+    }
+    out.push_str("</div>\n</section>\n");
+    out
 }
 
 #[cfg(test)]

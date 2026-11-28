@@ -1,11 +1,12 @@
 //! Streaming EPUB 3.3 packager — M06 hardening.
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use crate::xhtml::{ChapterFlags, HrefMap, RenderCtx, render_body, safe_id};
+use crate::xhtml::{ChapterFlags, HrefMap, RenderCtx, render_bibliography_section, render_body, safe_id};
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
 use std::sync::Arc;
 use uuid::Uuid;
+use wdconv_academic::bib::{BibPlacement, ResolvedBibliography};
 use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetData, AssetStore};
 use wdconv_core::text::{humanize, xml_attr, xml_text};
@@ -34,6 +35,8 @@ pub struct EpubOptions {
     pub highlight_theme: Option<String>,
     /// M20: pre-computed cross-chapter reference index.
     pub crossref: Option<Arc<CrossRefMap>>,
+    /// M21: pre-resolved citation and bibliography table.
+    pub bibliography: Option<Arc<ResolvedBibliography>>,
 }
 
 impl Default for EpubOptions {
@@ -47,6 +50,7 @@ impl Default for EpubOptions {
             highlight: true,
             highlight_theme: None,
             crossref: None,
+            bibliography: None,
         }
     }
 }
@@ -297,6 +301,8 @@ pub fn write_epub(
                     .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                 crossref: opts.crossref.as_deref(),
                 crossref_chapter_fmt: Some((".xhtml", 1)),
+                bibliography: opts.bibliography.as_deref(),
+                chapter_index: i,
             };
             let mut title = String::new();
             let mut flags = ChapterFlags::default();
@@ -322,6 +328,15 @@ pub fn write_epub(
                 )
                 .map_err(wio)?;
                 flags = render_body(out.events, &mut w, &ctx)?;
+                if let Some(bib) = opts.bibliography.as_deref() {
+                    if bib.placement == BibPlacement::Chapter {
+                        let entries = bib.chapter_bibliography(i);
+                        if !entries.is_empty() {
+                            w.write_all(render_bibliography_section(entries, true).as_bytes())
+                                .map_err(wio)?;
+                        }
+                    }
+                }
                 w.write_all(b"</body>\n</html>\n").map_err(wio)?;
                 w.flush().map_err(wio)
             })?;
@@ -384,6 +399,8 @@ pub fn write_epub(
                                 .unwrap_or(crate::highlight::DEFAULT_HIGHLIGHT_THEME),
                             crossref: opts.crossref.as_deref(),
                             crossref_chapter_fmt: Some((".xhtml", 1)),
+                            bibliography: opts.bibliography.as_deref(),
+                            chapter_index: idx,
                         };
 
                         let mut title = String::new();
@@ -411,6 +428,17 @@ pub fn write_epub(
                             )
                             .map_err(wio)?;
                             flags = render_body(out.events, &mut w, &ctx)?;
+                            if let Some(bib) = opts.bibliography.as_deref() {
+                                if bib.placement == BibPlacement::Chapter {
+                                    let entries = bib.chapter_bibliography(idx);
+                                    if !entries.is_empty() {
+                                        w.write_all(
+                                            render_bibliography_section(entries, true).as_bytes(),
+                                        )
+                                        .map_err(wio)?;
+                                    }
+                                }
+                            }
                             w.write_all(b"</body>\n</html>\n").map_err(wio)?;
                             w.flush().map_err(wio)
                         });
@@ -528,7 +556,27 @@ pub fn write_epub(
         }
     }
 
-    let toc = build_toc(plan, &titles);
+    let mut toc = build_toc(plan, &titles);
+    let book_bib_entries = opts
+        .bibliography
+        .as_deref()
+        .filter(|b| b.placement == BibPlacement::Book && !b.book_bibliography().is_empty())
+        .map(|b| b.book_bibliography());
+    if let Some(entries) = book_bib_entries {
+        let bib_xhtml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" lang=\"{l}\" xml:lang=\"{l}\" dir=\"{dir_attr}\">\n<head>\n<meta charset=\"utf-8\" />\n<title>References</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"../styles/main.css\" />\n</head>\n<body>\n{body}</body>\n</html>\n",
+            l = xml_attr(&plan.meta.language),
+            body = render_bibliography_section(entries, true),
+        );
+        zip.start_file("OEBPS/text/bibliography.xhtml", deflated())
+            .map_err(wz)?;
+        zip.write_all(bib_xhtml.as_bytes()).map_err(wio)?;
+        toc.push(TocNode {
+            label: "References".to_string(),
+            href: Some("text/bibliography.xhtml".to_string()),
+            children: Vec::new(),
+        });
+    }
     let ident = identifier(plan);
 
     // --- nav.xhtml (M06: add landmarks nav) ---
@@ -655,6 +703,10 @@ pub fn write_epub(
         ));
     }
 
+    if book_bib_entries.is_some() {
+        opf.push_str("<item id=\"bibliography\" href=\"text/bibliography.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+    }
+
     // Asset items (cover image gets properties="cover-image").
     for a in &all_assets {
         let is_cover = opts.cover_image.as_deref() == Some(&a.name);
@@ -686,6 +738,9 @@ pub fn write_epub(
     }
     for i in 0..plan.chapters.len() {
         opf.push_str(&format!("<itemref idref=\"ch{:04}\"/>\n", i + 1));
+    }
+    if book_bib_entries.is_some() {
+        opf.push_str("<itemref idref=\"bibliography\"/>\n");
     }
     opf.push_str("</spine>\n</package>\n");
 

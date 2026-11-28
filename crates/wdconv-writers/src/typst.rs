@@ -9,6 +9,7 @@
 use crate::provider::{BookPlan, ChapterProvider, WriteSummary};
 use std::io::{BufWriter, Write};
 use std::sync::Arc;
+use wdconv_academic::bib::{BibPlacement, RenderedBibEntry, ResolvedBibliography};
 use wdconv_academic::crossref::CrossRefMap;
 use wdconv_assets::{AssetStore, strip_scheme};
 use wdconv_core::{Direction, Error, RawPolicy, Report, Result};
@@ -24,6 +25,8 @@ pub struct TypstOptions {
     pub jobs: usize,
     /// M20: pre-computed cross-chapter reference index.
     pub crossref: Option<Arc<CrossRefMap>>,
+    /// M21: pre-resolved citation and bibliography table.
+    pub bibliography: Option<Arc<ResolvedBibliography>>,
 }
 
 impl Default for TypstOptions {
@@ -34,6 +37,7 @@ impl Default for TypstOptions {
             toc: false,
             jobs: 1,
             crossref: None,
+            bibliography: None,
         }
     }
 }
@@ -102,6 +106,9 @@ struct T<'r, 'w> {
     code: Option<(String, String)>,
     img: Option<(String, String)>,
     latex_noted: bool,
+    chapter_index: usize,
+    in_cite_cluster: bool,
+    cite_cluster_index: usize,
 }
 
 impl T<'_, '_> {
@@ -210,7 +217,15 @@ impl T<'_, '_> {
                 self.close.push((k, String::new()));
                 Ok(())
             }
-            Tag::Span { .. } | Tag::CiteCluster => self.open(k, "#[", "]"),
+            Tag::Span { .. } => self.open(k, "#[", "]"),
+            Tag::CiteCluster => {
+                if self.opts.bibliography.is_some() {
+                    self.in_cite_cluster = true;
+                    self.open(k, "", "")
+                } else {
+                    self.open(k, "#[", "]")
+                }
+            }
             Tag::Quoted(QuoteKind::Double) => self.open(k, "\u{201C}", "\u{201D}"),
             Tag::Quoted(QuoteKind::Single) => self.open(k, "\u{2018}", "\u{2019}"),
             Tag::Ruby => self.open(k, "", ""),
@@ -259,6 +274,20 @@ impl T<'_, '_> {
             }
         }
         if self.img.is_some() {
+            return Ok(());
+        }
+        if kind == TagKind::CiteCluster && self.in_cite_cluster {
+            self.in_cite_cluster = false;
+            let idx = self.cite_cluster_index;
+            self.cite_cluster_index += 1;
+            if let Some(resolved) = self
+                .opts
+                .bibliography
+                .as_deref()
+                .and_then(|b| b.get_cluster(self.chapter_index, idx))
+            {
+                return self.w(&typst_escape(&resolved.plain));
+            }
             return Ok(());
         }
         self.w(&close)
@@ -341,10 +370,28 @@ impl T<'_, '_> {
                 }
             }
             Atom::FootnoteReference(l) => self.w(&format!("#super[{}]", typst_escape(l))),
-            Atom::Citation(c) => self.w(&format!(
-                "[{}]",
-                typst_escape(c.key).replace('[', "\\[").replace(']', "\\]")
-            )),
+            Atom::Citation(c) => {
+                if let Some(bib) = self.opts.bibliography.as_deref() {
+                    if self.in_cite_cluster {
+                        return Ok(());
+                    }
+                    let idx = self.cite_cluster_index;
+                    self.cite_cluster_index += 1;
+                    if let Some(resolved) = bib.get_cluster(self.chapter_index, idx) {
+                        self.w(&typst_escape(&resolved.plain))
+                    } else {
+                        self.w(&format!(
+                            "[{}]",
+                            typst_escape(c.key).replace('[', "\\[").replace(']', "\\]")
+                        ))
+                    }
+                } else {
+                    self.w(&format!(
+                        "[{}]",
+                        typst_escape(c.key).replace('[', "\\[").replace(']', "\\]")
+                    ))
+                }
+            }
         }
     }
 }
@@ -434,6 +481,9 @@ pub fn write_typst(
                     code: None,
                     img: None,
                     latex_noted: false,
+                    chapter_index: i,
+                    in_cite_cluster: false,
+                    cite_cluster_index: 0,
                 };
                 for ev in ro.events {
                     match ev.map_err(|e| Error::Read {
@@ -453,6 +503,14 @@ pub fn write_typst(
                 }
                 Ok(())
             })?;
+            if let Some(bib) = opts.bibliography.as_deref() {
+                if bib.placement == BibPlacement::Chapter {
+                    let entries = bib.chapter_bibliography(i);
+                    if !entries.is_empty() {
+                        write_typst_bibliography(&mut w, entries, 2)?;
+                    }
+                }
+            }
         }
     } else {
         let pool_size = workers.min(num_chapters);
@@ -497,6 +555,9 @@ pub fn write_typst(
                                 code: None,
                                 img: None,
                                 latex_noted: false,
+                                chapter_index: idx,
+                                in_cite_cluster: false,
+                                cite_cluster_index: 0,
                             };
                             for ev in ro.events {
                                 match ev.map_err(|e| Error::Read {
@@ -513,6 +574,14 @@ pub fn write_typst(
                                     source_name: source.clone(),
                                     message: "event stream ended with unclosed elements".into(),
                                 });
+                            }
+                            if let Some(bib) = opts.bibliography.as_deref() {
+                                if bib.placement == BibPlacement::Chapter {
+                                    let entries = bib.chapter_bibliography(idx);
+                                    if !entries.is_empty() {
+                                        write_typst_bibliography(&mut bytes, entries, 2)?;
+                                    }
+                                }
                             }
                             Ok(())
                         });
@@ -592,12 +661,31 @@ pub fn write_typst(
             Ok(())
         })?;
     }
+    if let Some(bib) = opts.bibliography.as_deref() {
+        if bib.placement == BibPlacement::Book && !bib.book_bibliography().is_empty() {
+            w.write_all(b"#pagebreak(weak: true)\n\n").map_err(werr)?;
+            write_typst_bibliography(&mut w, bib.book_bibliography(), 1)?;
+        }
+    }
     w.flush().map_err(werr)?;
     Ok(WriteSummary {
         chapters: plan.chapters.len(),
         assets: assets.list().len(),
         bytes: 0,
     })
+}
+
+fn write_typst_bibliography(
+    out: &mut dyn Write,
+    entries: &[RenderedBibEntry],
+    heading_level: usize,
+) -> Result<()> {
+    let eqs = "=".repeat(heading_level.clamp(1, 6));
+    writeln!(out, "{eqs} References\n").map_err(werr)?;
+    for entry in entries {
+        writeln!(out, "{}\n", typst_escape(&entry.plain)).map_err(werr)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
