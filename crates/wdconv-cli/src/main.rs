@@ -43,14 +43,23 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         .and_then(|p| p.extension())
         .and_then(|e| e.to_str())
         .map(|ext| {
-            ext.eq_ignore_ascii_case("typ")
-                || ext.eq_ignore_ascii_case("typst")
-                || ext.eq_ignore_ascii_case("json")
-                || ext.eq_ignore_ascii_case("pandoc")
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "typ" | "typst" | "json" | "pandoc"
+                    | "docx" | "tex" | "latex"
+                    | "html" | "htm" | "md" | "markdown"
+            )
         })
         .unwrap_or(false);
 
-    if args.v2 || args.to.is_some() || output_ext_v2 {
+    // .docx inputs must also route to v2 — v1 only handles directories.
+    let input_is_docx = args
+        .input_dir
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
+
+    if args.v2 || args.to.is_some() || output_ext_v2 || input_is_docx {
         return run_v2(args, reporter);
     }
 
