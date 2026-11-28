@@ -1,11 +1,15 @@
 //! Streaming ECMA-376 (`.docx`) reader producing IR event streams (M15).
 
+use crate::archive::{
+    MAX_COMPRESSION_RATIO, RATIO_CHECK_THRESHOLD, check_archive_len, is_safe_archive_path,
+    read_bounded_entry,
+};
 use crate::common::{ReadCtx, resolve_link};
 use bumpalo::Bump;
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::Event as XmlEvent;
 use std::collections::{HashMap, HashSet};
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use wdconv_core::{Error, Result};
 use wdconv_ir::{
     Align, Atom, ChapterMeta, Event, MathNotation, ReadOutput, StreamError, Tag, TagKind,
@@ -37,22 +41,6 @@ impl DocxTrackedChanges {
 }
 use zip::ZipArchive;
 
-/// Maximum compression ratio allowed for entries > 1 MiB (R-5 zip-bomb guard).
-const MAX_COMPRESSION_RATIO: u64 = 100;
-const RATIO_CHECK_THRESHOLD: u64 = 1024 * 1024;
-
-/// Validate a ZIP entry path against traversal, absolute paths, and Windows drive prefixes (R-6).
-fn is_safe_archive_path(raw: &str) -> bool {
-    if raw.is_empty() || raw.starts_with('/') || raw.starts_with('\\') {
-        return false;
-    }
-    let bytes = raw.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return false;
-    }
-    !raw.split(['/', '\\']).any(|seg| seg == "..")
-}
-
 /// Extracted, bounds-checked parts of a `.docx` archive.
 struct SafeDocxArchive {
     document_xml: Vec<u8>,
@@ -63,42 +51,13 @@ struct SafeDocxArchive {
     media: HashMap<String, Vec<u8>>,
 }
 
-fn read_bounded_entry<R: Read>(
-    reader: R,
-    max_entry_bytes: u64,
-    total_remaining: &mut u64,
-    source: &str,
-    name: &str,
-) -> Result<Vec<u8>> {
-    let cap = max_entry_bytes.min(*total_remaining);
-    let mut buf = Vec::new();
-    let mut limited = reader.take(cap.saturating_add(1));
-    limited.read_to_end(&mut buf).map_err(|e| Error::Read {
-        source_name: source.to_string(),
-        message: format!("failed reading archive entry `{name}`: {e}"),
-    })?;
-    if buf.len() as u64 > cap {
-        return Err(Error::Limit(format!(
-            "archive entry `{name}` exceeds decompression limit ({cap} bytes)"
-        )));
-    }
-    *total_remaining = total_remaining.saturating_sub(buf.len() as u64);
-    Ok(buf)
-}
-
 fn extract_safe_archive(bytes: &[u8], ctx: &ReadCtx<'_>) -> Result<SafeDocxArchive> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::Read {
         source_name: ctx.source.to_string(),
         message: format!("invalid docx zip archive: {e}"),
     })?;
 
-    if archive.len() > ctx.limits.max_files {
-        return Err(Error::Limit(format!(
-            "docx archive has {} entries (limit {})",
-            archive.len(),
-            ctx.limits.max_files
-        )));
-    }
+    check_archive_len(&archive, ctx.limits, "docx")?;
 
     let max_entry_bytes = ctx.limits.max_file_bytes.max(1024);
     let mut total_remaining = max_entry_bytes.saturating_mul(4);

@@ -5,10 +5,12 @@
 //! resolves local images through the shared [`wdconv_assets::AssetStore`] with a root-confinement
 //! check (S-16).
 
+mod archive;
 mod attr;
 mod citations;
 mod common;
 mod docx;
+pub mod epub;
 mod html;
 mod markdown;
 mod registry;
