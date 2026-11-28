@@ -22,6 +22,8 @@ fn test_writer_registry_resolution() {
     assert_eq!(w6.id(), "typst");
     let w7 = reg.resolve(None, Path::new("book.docx")).unwrap();
     assert_eq!(w7.id(), "docx");
+    let w8 = reg.resolve(None, Path::new("book.tex")).unwrap();
+    assert_eq!(w8.id(), "latex");
 
     // 3. Unknown explicit ID fails naming choices
     let err1 = reg.resolve(Some("pdf"), Path::new("out.pdf")).unwrap_err();

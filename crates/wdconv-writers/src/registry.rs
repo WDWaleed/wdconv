@@ -1,6 +1,7 @@
 use crate::docx::{write_docx, DocxOptions};
 use crate::epub::{write_epub, EpubOptions};
 use crate::html::{write_single_html, HtmlOptions};
+use crate::latex::{write_latex, LatexOptions};
 use crate::markdown::{write_markdown, MarkdownOptions};
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use crate::typst::{write_typst, TypstOptions};
@@ -234,6 +235,39 @@ impl Writer for DocxWriter {
     }
 }
 
+/// Writer for LaTeX (`.tex`) documents.
+#[derive(Debug, Default, Clone)]
+pub struct LatexWriter {
+    pub options: LatexOptions,
+}
+
+impl LatexWriter {
+    pub fn new(options: LatexOptions) -> Self {
+        Self { options }
+    }
+}
+
+impl Writer for LatexWriter {
+    fn id(&self) -> &'static str {
+        "latex"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["tex", "latex"]
+    }
+
+    fn write(
+        &self,
+        provider: &dyn ChapterProvider,
+        plan: &BookPlan,
+        assets: &AssetStore,
+        report: &Report,
+        sink: &mut dyn WriteSeek,
+    ) -> Result<WriteSummary> {
+        write_latex(provider, plan, assets, &self.options, report, sink)
+    }
+}
+
 /// Registry of writers supporting resolution by explicit format string or output file extension.
 pub struct WriterRegistry {
     writers: Vec<Box<dyn Writer>>,
@@ -260,6 +294,7 @@ impl WriterRegistry {
         reg.register(Box::new(DocsiteWriter::default()));
         reg.register(Box::new(MarkdownWriter::default()));
         reg.register(Box::new(DocxWriter::default()));
+        reg.register(Box::new(LatexWriter::default()));
         reg
     }
 

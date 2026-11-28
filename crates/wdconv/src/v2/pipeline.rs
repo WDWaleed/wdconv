@@ -12,8 +12,9 @@ use wdconv_core::{
 #[cfg(feature = "pdf")]
 use wdconv_writers::pdf::compile_typst_to_pdf;
 use wdconv_writers::{
-    write_docsite, write_docx, write_epub, write_markdown, write_single_html, write_typst,
-    BookPlan, DocxOptions, EpubOptions, HtmlOptions, MarkdownOptions, TypstOptions,
+    write_docsite, write_docx, write_epub, write_latex, write_markdown, write_single_html,
+    write_typst, BookPlan, DocxOptions, EpubOptions, HtmlOptions, LatexOptions, MarkdownOptions,
+    TypstOptions,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub enum Format {
     SingleHtml,
     Markdown,
     Docx,
+    Latex,
 }
 
 impl Format {
@@ -42,8 +44,9 @@ impl Format {
             "html" | "htm" => Ok(Format::SingleHtml),
             "markdown" | "md" | "commonmark" => Ok(Format::Markdown),
             "docx" => Ok(Format::Docx),
+            "latex" | "tex" => Ok(Format::Latex),
             other => Err(Error::Config(format!(
-                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html, markdown, docx{})",
+                "unknown output format `{other}` (supported: epub, typst, json, docsite, single-html, html, markdown, docx, latex{})",
                 if cfg!(feature = "pdf") { ", pdf" } else { "" }
             ))),
         }
@@ -82,7 +85,7 @@ impl Format {
                 } else {
                     Format::parse(e).map_err(|_| {
                         Error::Config(format!(
-                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html|markdown|docx{}",
+                            "cannot infer format from `.{e}`; pass --to epub|typst|json|html|docsite|single-html|markdown|docx|latex{}",
                             if cfg!(feature = "pdf") { "|pdf" } else { "" }
                         ))
                     })
@@ -481,6 +484,20 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
             };
             write_docx(&provider, &plan, &assets, &docx_opts, &report, &mut writer)?
         }
+        Format::Latex => {
+            let doc_class = cfg
+                .output
+                .latex
+                .as_ref()
+                .and_then(|l| l.class.clone())
+                .unwrap_or_else(|| "article".into());
+            let latex_opts = LatexOptions {
+                document_class: doc_class,
+                raw,
+                toc: opts.toc,
+            };
+            write_latex(&provider, &plan, &assets, &latex_opts, &report, &mut writer)?
+        }
         #[cfg(feature = "pdf")]
         Format::Pdf => {
             // Step 1: render the book to Typst source (reuses M07 writer).
@@ -531,7 +548,10 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Error::io(&opts.output, e)
     })?;
 
-    if (format == Format::Typst || format == Format::SingleHtml || format == Format::Markdown)
+    if (format == Format::Typst
+        || format == Format::SingleHtml
+        || format == Format::Markdown
+        || format == Format::Latex)
         && summary.assets > 0
     {
         let adir = if format == Format::Markdown {

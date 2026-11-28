@@ -4,7 +4,7 @@ use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
 use wdconv_assets::{strip_scheme, AssetStore};
 use wdconv_core::text::url_is_safe;
 use wdconv_core::{Error, RawPolicy, Report, Result};
-use wdconv_ir::{Align, Atom, Event, MathNotation, QuoteKind, Tag, TagKind};
+use wdconv_ir::{Align, Atom, CitationMode, Event, MathNotation, QuoteKind, Tag, TagKind};
 
 /// Options for the LaTeX (`.tex`) writer.
 #[derive(Debug, Clone)]
@@ -75,6 +75,19 @@ fn sanitize_ident(s: &str, fallback: &str) -> String {
     }
 }
 
+/// Sanitize a LaTeX `\label` / `\hyperref` identifier (allows `:`).
+fn sanitize_label(s: &str, fallback: &str) -> String {
+    let clean: String = s
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '-' | '_' | ':'))
+        .collect();
+    if clean.is_empty() {
+        fallback.to_string()
+    } else {
+        clean
+    }
+}
+
 /// Build the LaTeX document preamble with `booktabs`, `amsmath`, `hyperref`, and `graphicx`.
 pub fn build_preamble(plan: &BookPlan, opts: &LatexOptions) -> String {
     let doc_class = sanitize_ident(&opts.document_class, "article");
@@ -117,6 +130,9 @@ struct LatexRenderer<'a> {
     in_table_cell: bool,
     in_footnote: bool,
     first_cell: bool,
+    in_cite_cluster: bool,
+    cite_keys: Vec<String>,
+    cite_mode: CitationMode,
     img_alt: Option<String>,
     img_url: String,
 }
@@ -173,9 +189,24 @@ impl LatexRenderer<'_> {
                     self.open(kind, "", "\n");
                 }
             }
-            Tag::Heading { level, .. } => {
+            Tag::Heading { level, attr } => {
                 let cmd = self.heading_cmd(level.clamp(1, 6));
-                self.open(kind, cmd, "}\n\n");
+                let label_suffix = attr
+                    .filter(|a| !a.id.is_empty())
+                    .map(|a| format!("\\label{{{}}}", sanitize_label(a.id, "sec")))
+                    .unwrap_or_default();
+                self.w(cmd);
+                self.stack.push((kind, "}\n\n"));
+                if !label_suffix.is_empty() {
+                    // Emit \label right after heading closes? Better: emit after closing brace via pending or inline.
+                    // Actually \label inside \section{Title\label{id}} or right after is valid; inside is standard!
+                    // Wait: we'll emit \label{id} right after the title text by storing or emitting at start?
+                    // Emitting \label{id} at the start of section body or inside {} both work; let's emit it right before `}`?
+                    // Simpler: store pending_label or emit `\phantomsection\label{id}`? No, inside `\section{...\label{id}}` is valid, or right after.
+                    // Even simpler: `\label{id}` right after `\section{...}`! Wait: `self.stack` only has `&'static str`.
+                    // Emitting `\label{id}` inside `\section{\label{id}Title}` is valid in LaTeX!
+                    self.w(&label_suffix);
+                }
             }
             Tag::BlockQuote | Tag::Callout(_) => {
                 self.open(kind, "\\begin{quote}\n", "\\end{quote}\n\n");
@@ -245,7 +276,12 @@ impl LatexRenderer<'_> {
                 self.open(kind, "", "");
             }
             Tag::Caption => self.open(kind, "\\emph{", "}\n\n"),
-            Tag::Div { .. } | Tag::Figure { .. } | Tag::Span { .. } => self.open(kind, "", ""),
+            Tag::Div { attr } | Tag::Figure { attr } | Tag::Span { attr } => {
+                if let Some(id) = attr.filter(|a| !a.id.is_empty()).map(|a| a.id) {
+                    self.w(&format!("\\label{{{}}}", sanitize_label(id, "id")));
+                }
+                self.open(kind, "", "");
+            }
             Tag::FootnoteDefinition { .. } => {
                 self.in_footnote = true;
                 self.open(kind, "\\footnotetext{", "}\n");
@@ -270,6 +306,9 @@ impl LatexRenderer<'_> {
                         );
                     }
                     self.open(kind, "", "");
+                } else if let Some(frag) = u.strip_prefix('#') {
+                    let target = sanitize_label(frag, "sec");
+                    self.open(kind, &format!("\\hyperref[{target}]{{"), "}");
                 } else {
                     self.open(kind, &format!("\\href{{{}}}{{", latex_escape(u)), "}");
                 }
@@ -279,7 +318,13 @@ impl LatexRenderer<'_> {
                 self.img_alt = Some(String::new());
                 self.stack.push((kind, ""));
             }
-            Tag::Ruby | Tag::RubyText | Tag::CiteCluster => self.open(kind, "", ""),
+            Tag::Ruby | Tag::RubyText => self.open(kind, "", ""),
+            Tag::CiteCluster => {
+                self.in_cite_cluster = true;
+                self.cite_keys.clear();
+                self.cite_mode = CitationMode::Normal;
+                self.open(kind, "", "");
+            }
         }
     }
 
@@ -324,6 +369,18 @@ impl LatexRenderer<'_> {
             self.in_table_cell = false;
         } else if kind == TagKind::FootnoteDefinition {
             self.in_footnote = false;
+        } else if kind == TagKind::CiteCluster {
+            self.in_cite_cluster = false;
+            if !self.cite_keys.is_empty() {
+                let keys = self.cite_keys.join(",");
+                let cmd = match self.cite_mode {
+                    CitationMode::SuppressAuthor => "\\citealt",
+                    CitationMode::AuthorOnly => "\\citeauthor",
+                    CitationMode::Normal => "\\cite",
+                };
+                self.w(&format!("{cmd}{{{keys}}}"));
+                self.cite_keys.clear();
+            }
         }
         self.w(close);
         Ok(())
@@ -395,7 +452,28 @@ impl LatexRenderer<'_> {
                 }
             }
             Atom::FootnoteReference(_) => self.w("\\footnotemark{}"),
-            Atom::Citation(c) => self.w(&format!("[{}]", latex_escape(c.key))),
+            Atom::Citation(c) => {
+                let key: String = c
+                    .key
+                    .chars()
+                    .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'))
+                    .collect();
+                if self.in_cite_cluster {
+                    if !key.is_empty() {
+                        if self.cite_keys.is_empty() {
+                            self.cite_mode = c.mode;
+                        }
+                        self.cite_keys.push(key);
+                    }
+                } else if !key.is_empty() {
+                    let cmd = match c.mode {
+                        CitationMode::SuppressAuthor => "\\citealt",
+                        CitationMode::AuthorOnly => "\\citeauthor",
+                        CitationMode::Normal => "\\cite",
+                    };
+                    self.w(&format!("{cmd}{{{key}}}"));
+                }
+            }
         }
     }
 }
@@ -441,6 +519,9 @@ pub fn write_latex(
                 in_table_cell: false,
                 in_footnote: false,
                 first_cell: true,
+                in_cite_cluster: false,
+                cite_keys: Vec::new(),
+                cite_mode: CitationMode::Normal,
                 img_alt: None,
                 img_url: String::new(),
             };

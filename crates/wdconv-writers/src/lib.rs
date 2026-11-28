@@ -34,7 +34,7 @@ pub use provider::{
     inject_delay, set_delay_seed, BookPlan, ChapterProvider, WriteSeek, WriteSummary,
 };
 pub use registry::{
-    DocsiteWriter, DocxWriter, EpubWriter, MarkdownWriter, SingleHtmlWriter, TypstWriter, Writer,
-    WriterRegistry,
+    DocsiteWriter, DocxWriter, EpubWriter, LatexWriter, MarkdownWriter, SingleHtmlWriter,
+    TypstWriter, Writer, WriterRegistry,
 };
 pub use typst::{typst_escape, typst_string, write_typst, TypstOptions};
