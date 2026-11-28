@@ -7,7 +7,9 @@ use wdconv_core::text::humanize;
 use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
 use wdconv_ir::ReadOutput;
 use wdconv_pandoc::PandocReader;
-use wdconv_readers::{MarkdownReader, ReadCtx, ReaderRegistry};
+use wdconv_readers::{
+    read_docx_with_options, DocxTrackedChanges, MarkdownReader, ReadCtx, ReaderRegistry,
+};
 use wdconv_writers::ChapterProvider;
 
 /// Reads chapters lazily from disk. One chapter's source text and arena live at a time.
@@ -17,6 +19,7 @@ pub struct FsProvider<'p> {
     pub report: &'p Report,
     pub limits: &'p Limits,
     pub raw: RawPolicy,
+    pub docx_tracked_changes: DocxTrackedChanges,
 }
 
 fn decode(bytes: Vec<u8>, source: &str, report: &Report) -> String {
@@ -51,6 +54,40 @@ impl ChapterProvider for FsProvider<'_> {
         if bytes.len() as u64 > self.limits.max_file_bytes {
             return Err(Error::Limit(format!("{source} exceeds {} bytes", self.limits.max_file_bytes)));
         }
+
+        let base_dir = entry.source.parent().unwrap_or(self.root);
+        let ctx = ReadCtx {
+            assets: self.assets,
+            report: self.report,
+            root: self.root,
+            base_dir,
+            limits: self.limits,
+            raw: self.raw,
+            source: &source,
+        };
+        let arena = Bump::new();
+
+        // Binary `.docx` packages must bypass text `decode()` / `chardetng`.
+        let is_docx = entry
+            .source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("docx"));
+        if is_docx {
+            let mut out = read_docx_with_options(&arena, &bytes, &ctx, self.docx_tracked_changes)?;
+            if out
+                .meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .is_none()
+            {
+                out.meta.title = Some(humanize(&entry.stem));
+            }
+            return f(out);
+        }
+
         let sample = bytes[..bytes.len().min(512)].to_vec();
         let full_text = decode(bytes, &source, self.report);
 
@@ -66,9 +103,6 @@ impl ChapterProvider for FsProvider<'_> {
             &full_text
         };
 
-        let base_dir = entry.source.parent().unwrap_or(self.root);
-        let ctx = ReadCtx { assets: self.assets, report: self.report, root: self.root, base_dir, limits: self.limits, raw: self.raw, source: &source };
-        let arena = Bump::new();
         let mut registry = ReaderRegistry::with_defaults();
         registry.register(Box::new(PandocReader));
         let reader = registry.resolve(None, &entry.source, &sample).unwrap_or(&MarkdownReader);

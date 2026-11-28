@@ -270,6 +270,11 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         chapters,
     };
 
+    let docx_tracked_changes = match &cfg.input.docx_tracked_changes {
+        Some(s) => wdconv_readers::DocxTrackedChanges::parse(s)?,
+        None => wdconv_readers::DocxTrackedChanges::Accept,
+    };
+
     let assets = AssetStore::new();
     let provider = FsProvider {
         root: &root,
@@ -277,6 +282,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         report: &report,
         limits: &limits,
         raw,
+        docx_tracked_changes,
     };
 
     // Format & temporary sink in the target directory (atomic rename)

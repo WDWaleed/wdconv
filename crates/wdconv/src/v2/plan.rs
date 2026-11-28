@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use wdconv_core::text::{natural_cmp, slug};
 use wdconv_core::{split_front_matter, ChapterEntry, Error, Limits, Report, Result};
 
-pub const SOURCE_EXTS: &[&str] = &["md", "markdown", "html", "htm", "xhtml", "json", "pandoc"];
+pub const SOURCE_EXTS: &[&str] = &[
+    "md", "markdown", "html", "htm", "xhtml", "json", "pandoc", "docx",
+];
 
 fn is_source(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| SOURCE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
