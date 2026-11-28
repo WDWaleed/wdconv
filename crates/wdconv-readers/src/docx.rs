@@ -522,6 +522,24 @@ fn parse_numbering_xml(xml: &[u8]) -> NumberingMap {
     map
 }
 
+fn normalize_media_target(target: &str) -> String {
+    let normalized = target.replace('\\', "/");
+    let mut s = normalized.trim_start_matches('/');
+    loop {
+        if let Some(rest) = s.strip_prefix("../") {
+            s = rest;
+        } else if let Some(rest) = s.strip_prefix("./") {
+            s = rest;
+        } else {
+            break;
+        }
+    }
+    if let Some(rest) = s.strip_prefix("word/") {
+        s = rest;
+    }
+    s.to_string()
+}
+
 fn parse_rels_xml(xml: &[u8]) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut reader = XmlReader::from_reader(xml);
@@ -910,8 +928,9 @@ fn parse_document_xml<'a>(
                     "blip" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
                         if let Some(rid) = attr_val(&e, "embed") {
                             if let Some(target) = rels.get(&rid) {
-                                if let Some(img_bytes) = media.get(target) {
-                                    let ext = target.rsplit('.').next().unwrap_or("png");
+                                let norm = normalize_media_target(target);
+                                if let Some(img_bytes) = media.get(norm.as_str()) {
+                                    let ext = norm.rsplit('.').next().unwrap_or("png");
                                     if let Ok(url) = ctx.assets.register_bytes(
                                         img_bytes.clone(),
                                         ext,
@@ -1674,5 +1693,53 @@ mod tests {
             .collect();
         assert!(evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text("Base Removed")))));
         assert!(!evs_rej.iter().any(|e| matches!(e, Event::Atom(Atom::Text(s)) if s.contains("Added"))));
+    }
+
+    #[test]
+    fn resolves_normalized_media_targets() {
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = test_ctx(&assets, &report, &limits);
+        let arena = Bump::new();
+
+        let doc_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                    xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                    xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+                    xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+          <w:body>
+            <w:p>
+              <w:r><w:drawing><wp:inline><wp:docPr id="1" name="AbsImg"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>
+              <w:r><w:drawing><wp:inline><wp:docPr id="2" name="RelImg"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>
+            </w:p>
+          </w:body>
+        </w:document>"#;
+        let rels_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="/word/media/img1.png"/>
+          <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/img2.png"/>
+        </Relationships>"#;
+
+        let fake_png = b"\x89PNG\r\n\x1a\n";
+        let bytes = make_zip(&[
+            ("word/document.xml", doc_xml),
+            ("word/_rels/document.xml.rels", rels_xml),
+            ("word/media/img1.png", fake_png),
+            ("word/media/img2.png", fake_png),
+        ]);
+
+        let evs: Vec<_> = read_docx(&arena, &bytes, &ctx)
+            .unwrap()
+            .events
+            .map(|r| r.unwrap())
+            .collect();
+        let img_count = evs
+            .iter()
+            .filter(|e| matches!(e, Event::Start(Tag::Image { .. })))
+            .count();
+        assert_eq!(img_count, 2);
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("AbsImg")))));
+        assert!(evs.iter().any(|e| matches!(e, Event::Atom(Atom::Text("RelImg")))));
     }
 }
