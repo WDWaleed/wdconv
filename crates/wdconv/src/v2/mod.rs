@@ -12,6 +12,8 @@ pub mod plan;
 pub mod provider;
 
 pub use config::Config;
-pub use pipeline::{ConvertOptions, ConvertSummary, Format, convert};
+pub use pipeline::{
+    ConvertOptions, ConvertSummary, FilterTestReport, Format, convert, test_filter_on_sample,
+};
 pub use plan::plan_chapters;
 pub use provider::FsProvider;

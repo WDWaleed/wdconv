@@ -145,6 +145,22 @@ pub struct Cli {
 pub enum Commands {
     /// Check external publishing tools (EPUBCheck, Typst, Pandoc, LuaLaTeX)
     Doctor,
+    /// Filter utilities
+    Filter {
+        #[command(subcommand)]
+        action: FilterCommands,
+    },
+}
+
+/// Subcommands under `wdconv filter`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FilterCommands {
+    /// Run a Lua or WASM filter against a synthetic IR sample and print the diff
+    Test {
+        /// Path to the `.lua` or `.wasm` filter file
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+    },
 }
 
 /// CLI argument choice for section divider page generation.

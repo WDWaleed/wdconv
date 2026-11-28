@@ -7,9 +7,10 @@ use tracing::Level;
 
 mod cli;
 mod doctor;
+mod filter_test;
 mod output;
 
-use cli::{Cli, Commands};
+use cli::{Cli, Commands, FilterCommands};
 use output::ConsoleReporter;
 use wdconv::ConvertOptions;
 
@@ -41,6 +42,9 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
     if let Some(cmd) = args.command {
         return match cmd {
             Commands::Doctor => doctor::run_doctor(),
+            Commands::Filter { action } => match action {
+                FilterCommands::Test { file } => filter_test::run_filter_test(&file),
+            },
         };
     }
 

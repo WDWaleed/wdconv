@@ -1025,3 +1025,112 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         diagnostics: report.into_diagnostics(),
     })
 }
+
+/// Result of running a Lua or WASM filter against a synthetic IR sample.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterTestReport {
+    /// Filter runtime kind (`"lua"` or `"wasm"`).
+    pub filter_kind: &'static str,
+    /// Line-oriented IR event dump before applying the filter.
+    pub before_ir: String,
+    /// Line-oriented IR event dump after applying the filter.
+    pub after_ir: String,
+    /// Whether the filter modified the IR.
+    pub changed: bool,
+}
+
+/// Runs a `.lua` or `.wasm` filter on a synthetic IR sample document and returns
+/// before/after IR dumps for inspection by `wdconv filter test`.
+pub fn test_filter_on_sample(filter_path: &Path) -> Result<FilterTestReport> {
+    if !filter_path.is_file() {
+        return Err(Error::Config(format!(
+            "filter file does not exist: {}",
+            filter_path.display()
+        )));
+    }
+    let ext = filter_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let (filter_kind, filter) = match ext.as_str() {
+        "lua" => {
+            let f = LuaFilter::from_file(filter_path)
+                .map_err(|e| Error::Config(format!("failed to load Lua filter: {e}")))?;
+            ("lua", PipelineFilter::Lua(f))
+        }
+        "wasm" => {
+            let f = WasmFilter::from_file(filter_path)
+                .map_err(|e| Error::Config(format!("failed to load WASM filter: {e}")))?;
+            ("wasm", PipelineFilter::Wasm(f))
+        }
+        _ => {
+            return Err(Error::Config(format!(
+                "unsupported filter extension for `{}` (expected `.lua` or `.wasm`)",
+                filter_path.display()
+            )));
+        }
+    };
+
+    let arena = bumpalo::Bump::new();
+    let sample_events: Vec<std::result::Result<Event<'_>, wdconv_ir::StreamError>> = vec![
+        Ok(Event::Start(Tag::Heading {
+            level: 1,
+            attr: None,
+        })),
+        Ok(Event::Atom(Atom::Text("Sample Chapter"))),
+        Ok(Event::End(wdconv_ir::TagKind::Heading)),
+        Ok(Event::Start(Tag::Paragraph)),
+        Ok(Event::Atom(Atom::Text("Hello "))),
+        Ok(Event::Start(Tag::Emphasis)),
+        Ok(Event::Atom(Atom::Text("world"))),
+        Ok(Event::End(wdconv_ir::TagKind::Emphasis)),
+        Ok(Event::Atom(Atom::Text(" and "))),
+        Ok(Event::Start(Tag::Strong)),
+        Ok(Event::Atom(Atom::Text("sample"))),
+        Ok(Event::End(wdconv_ir::TagKind::Strong)),
+        Ok(Event::Atom(Atom::Text(" text."))),
+        Ok(Event::End(wdconv_ir::TagKind::Paragraph)),
+        Ok(Event::Start(Tag::CodeBlock {
+            lang: "rust",
+            attr: None,
+        })),
+        Ok(Event::Atom(Atom::Text("fn main() {}"))),
+        Ok(Event::End(wdconv_ir::TagKind::CodeBlock)),
+        Ok(Event::Start(Tag::List { start: None })),
+        Ok(Event::Start(Tag::ListItem { checked: None })),
+        Ok(Event::Start(Tag::Plain)),
+        Ok(Event::Atom(Atom::Text("First item"))),
+        Ok(Event::End(wdconv_ir::TagKind::Plain)),
+        Ok(Event::End(wdconv_ir::TagKind::ListItem)),
+        Ok(Event::Start(Tag::ListItem { checked: None })),
+        Ok(Event::Start(Tag::Plain)),
+        Ok(Event::Atom(Atom::Text("Second item"))),
+        Ok(Event::End(wdconv_ir::TagKind::Plain)),
+        Ok(Event::End(wdconv_ir::TagKind::ListItem)),
+        Ok(Event::End(wdconv_ir::TagKind::List)),
+    ];
+
+    let mut doc = wdconv_ir::build(&arena, sample_events.into_iter(), 32)
+        .map_err(|e| Error::Write(format!("failed to build synthetic IR sample: {e}")))?;
+
+    let before_ir = format_doc_events(&doc);
+    filter.apply(&arena, &mut doc)?;
+    let after_ir = format_doc_events(&doc);
+    let changed = before_ir != after_ir;
+
+    Ok(FilterTestReport {
+        filter_kind,
+        before_ir,
+        after_ir,
+        changed,
+    })
+}
+
+fn format_doc_events(doc: &wdconv_ir::Document<'_>) -> String {
+    doc.events()
+        .map(|ev| format!("{ev:?}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
