@@ -5,6 +5,7 @@ use std::process;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::Level;
 
+mod build;
 mod cli;
 mod doctor;
 mod filter_test;
@@ -39,12 +40,14 @@ fn main() {
 }
 
 fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
+    let quiet = args.quiet;
     if let Some(cmd) = args.command {
         return match cmd {
             Commands::Doctor => doctor::run_doctor(),
             Commands::Filter { action } => match action {
                 FilterCommands::Test { file } => filter_test::run_filter_test(&file),
             },
+            Commands::Build(build_args) => build::run_build(build_args, quiet),
         };
     }
 

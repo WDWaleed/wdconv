@@ -150,6 +150,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: FilterCommands,
     },
+    /// Compile the current project using `wdconv.toml`
+    Build(crate::build::BuildArgs),
 }
 
 /// Subcommands under `wdconv filter`.

@@ -1112,7 +1112,7 @@ pub fn test_filter_on_sample(filter_path: &Path) -> Result<FilterTestReport> {
         Ok(Event::End(wdconv_ir::TagKind::List)),
     ];
 
-    let mut doc = wdconv_ir::build(&arena, sample_events.into_iter(), 32)
+    let mut doc = wdconv_ir::build(&arena, sample_events, 32)
         .map_err(|e| Error::Write(format!("failed to build synthetic IR sample: {e}")))?;
 
     let before_ir = format_doc_events(&doc);
