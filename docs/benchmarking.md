@@ -209,3 +209,37 @@ cargo test -p wdconv --test v2_pdf --features pdf -- --nocapture
 # Run parallel determinism suite:
 cargo test -p wdconv --test v2_parallel -- --nocapture
 ```
+
+---
+
+## 10. Horizon 2 Corpus Validation (M22 — 1,000 & 2,000 Chapters)
+
+Measured on Windows (x86_64) using `target/release/wdconv.exe` (`50f0f32`), recorded in [`bench/budgets.toml`](../bench/budgets.toml).
+
+### 10.1 M00 Differential Gate (H2 Exit)
+
+Running `python -u bench/diff/runner.py --binary target/release/wdconv.exe --expect bench/diff/baseline.json` reports **`[GATE PASSED]`** across all 6 baseline corpora:
+
+| Corpus | Chapters | Wall Time | Peak RSS | EPUBCheck 5.1 |
+|:--|:--:|:--:|:--:|:--:|
+| `unicode-names` | 8 | 1,096.6 ms | 5.92 MB | ✅ 0/0/0 |
+| `rtl` | 3 | 55.4 ms | 5.88 MB | ✅ 0/0/0 |
+| `nested-deep` | 14 | 156.8 ms | 5.89 MB | ✅ 0/0/0 |
+| `hostile` | 1 | 89.3 ms | 5.89 MB | ✅ 0/0/0 |
+| `images-500` | 505 | 6,914.3 ms | 7.22 MB | ✅ 0/0/0 |
+| `text-1000` | 1,010 | 13,641.1 ms | 8.40 MB | ✅ 0/0/0 |
+
+### 10.2 Multi-Workload 1k & 2k Chapter Measurements (Filters Off / On)
+
+Peak RSS (`PeakWorkingSetSize`) was measured for `epub_plain`, `epub_assets`, and `docx` at 1,000 and 2,000 chapters (1,000 words/chapter), with Lua filters disabled and enabled:
+
+| Workload Class | Scale | Input Size | Peak RSS (Filters Off) | Peak RSS (Filters On) | Budget Envelope (`base + k * MB`) |
+|:--|:--:|:--:|:--:|:--:|:--|
+| `epub_plain` | 1k | 6.24 MB | 8.62 MB | 9.22 MB | `8.0 + 0.35 * MB` (max 12.0 MB) |
+| `epub_plain` | 2k | 12.49 MB | 10.22 MB | 11.11 MB | `8.0 + 0.35 * MB` (max 15.0 MB) |
+| `epub_assets` | 1k | 6.78 MB | 8.73 MB | 9.46 MB | `8.5 + 0.30 * MB` (max 12.0 MB) |
+| `epub_assets` | 2k | 13.57 MB | 10.37 MB | 11.13 MB | `8.5 + 0.30 * MB` (max 15.0 MB) |
+| `docx` | 1k | 6.24 MB | 27.00 MB | 28.00 MB | `8.0 + 3.60 * MB` (max 35.0 MB) |
+| `docx` | 2k | 12.49 MB | 48.00 MB | 48.80 MB | `8.0 + 3.60 * MB` (max 60.0 MB) |
+
+> **Per-Class Budget Note:** `epub_plain` and `epub_assets` stream chapters sequentially with $O(\text{largest\_chapter})$ memory (~10–11 MB even at 2,000 chapters). `docx` assembles a single monolithic `word/document.xml` part in memory, scaling linearly at ~3.3–3.6 MB per corpus MB.

@@ -33,7 +33,7 @@
 
 > See the full [Benchmark & Quality Report](docs/benchmarking.md) for complete methodology and large-corpus measurements.
 >
-> *Note on v2 Architecture (Horizon 1):* The v2 streaming pull-based IR pipeline compiles the 1,010-chapter `text-1000` corpus in **1,654 ms** at **8.42 MB peak RSS** with 0 EPUBCheck errors.
+> *Note on v2 Architecture (Horizon 2):* The v2 streaming pull-based IR pipeline compiles the 1,010-chapter `text-1000` corpus in **8.40 MB peak RSS** with 0 EPUBCheck errors, and scales to **2,000 chapters** at **10.22 MB** (`epub-plain`) / **10.37 MB** (`epub-assets`) peak RSS. See [docs/benchmarking.md](docs/benchmarking.md#10-horizon-2-corpus-validation-m22--1000--2000-chapters) for per-class budgets including `docx`.
 
 ---
 
@@ -45,6 +45,12 @@
   - **HTML Docsite (`--to docsite`)**: Multi-page documentation website with collapsible sidebar navigation, light/dark theme toggle, and client-side offline search.
   - **Single-Page HTML (`--to html`)**: Standalone single-file HTML document with embedded CSS and internal fragment linking.
   - **Canonical Markdown (`--to md`)**: Normalized, idempotent ATX Markdown with GFM pipe tables, Pandoc footnotes, and documented lossy node inventory.
+  - **DOCX (`--to docx`, plus `.docx` input reader)**: ECMA-376 Word documents with styles, numbering, tables, footnotes, OMML math, tracked-change policies, and R-6 archive safety.
+  - **LaTeX (`--to latex`)**: 15-character escaping engine, `booktabs` tables, `\cite`/`\ref`, and math passthrough.
+  - **Reverse-EPUB Reader**: Reads `.epub` 2/3 archives back into the IR pipeline with nav/NCX support and archive-bomb limits.
+  - **Sandboxed Filters (`wdconv-lua`, `wdconv-wasm`)**: Pandoc-compatible Lua 5.4 and WASM filter pipelines with 32 MiB memory caps, watchdogs/fuel metering, and ReDoS guards.
+  - **Academic Cross-References & Citations**: Cross-chapter `[@fig:...]`/`[@sec:...]` numbering and CSL bibliography formatting via `hayagriva` + `citationberg`.
+  - **CLI Project & Diagnostic Tools**: `wdconv doctor`, `wdconv filter test <file>`, and `wdconv build` (`wdconv.toml` project mode).
 - **Math Engine (M12, `wdconv-academic`)**:
   - Automatically parses LaTeX math (`$...$`, `$$...$$`) into a typed intermediate representation (`MathTree`).
   - Emits W3C MathML Core for EPUB and HTML (setting `properties="mathml"` on the manifest).
