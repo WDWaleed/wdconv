@@ -170,7 +170,9 @@ impl LuaFilter {
                 let globals = lua.globals();
                 for pair in globals.pairs::<String, Value>() {
                     let (k, v) = pair?;
-                    if matches!(v, Value::Function(_)) && k.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                    if matches!(v, Value::Function(_))
+                        && k.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    {
                         pass.set(k, v)?;
                     }
                 }

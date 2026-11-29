@@ -51,10 +51,9 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         };
     }
 
-    let input_dir = args
-        .input_dir
-        .clone()
-        .ok_or_else(|| "input path missing: pass INPUT_DIR or a subcommand (e.g. `doctor`)".to_string())?;
+    let input_dir = args.input_dir.clone().ok_or_else(|| {
+        "input path missing: pass INPUT_DIR or a subcommand (e.g. `doctor`)".to_string()
+    })?;
 
     let output_ext_v2 = args
         .output

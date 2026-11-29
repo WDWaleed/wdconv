@@ -100,7 +100,10 @@ pub fn format_markdown_table(statuses: &[ToolStatus]) -> String {
     let mut out = String::from("| Tool | Status | Version |\n| --- | --- | --- |\n");
     for item in statuses {
         let state = if item.available { "found" } else { "missing" };
-        out.push_str(&format!("| {} | {} | {} |\n", item.name, state, item.version));
+        out.push_str(&format!(
+            "| {} | {} | {} |\n",
+            item.name, state, item.version
+        ));
     }
     out
 }

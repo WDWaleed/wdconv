@@ -165,11 +165,7 @@ enum PipelineFilter {
 }
 
 impl PipelineFilter {
-    fn apply<'a>(
-        &self,
-        arena: &'a bumpalo::Bump,
-        doc: &mut wdconv_ir::Document<'a>,
-    ) -> Result<()> {
+    fn apply<'a>(&self, arena: &'a bumpalo::Bump, doc: &mut wdconv_ir::Document<'a>) -> Result<()> {
         match self {
             Self::Lua(f) => f
                 .apply(arena, doc)
@@ -203,12 +199,10 @@ impl<P: ChapterProvider> ChapterProvider for FilteredProvider<'_, P> {
             let cloned_events = out
                 .events
                 .map(|res| res.map(|ev| clone_event_into(&filter_arena, ev)));
-            let mut doc =
-                wdconv_ir::build(&filter_arena, cloned_events, self.max_nesting).map_err(|e| {
-                    Error::Read {
-                        source_name: source.clone(),
-                        message: format!("filter pre-build error: {e}"),
-                    }
+            let mut doc = wdconv_ir::build(&filter_arena, cloned_events, self.max_nesting)
+                .map_err(|e| Error::Read {
+                    source_name: source.clone(),
+                    message: format!("filter pre-build error: {e}"),
                 })?;
             for filter in self.filters {
                 filter.apply(&filter_arena, &mut doc)?;
@@ -645,56 +639,55 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
     let (crossref, cite_clusters) = build_academic_indices(&index_provider, &plan)?;
 
     // M21: Resolve bibliography & citations when `[academic].bibliography` is configured.
-    let bibliography: Option<Arc<ResolvedBibliography>> = if let Some(bib_rel) =
-        &cfg.academic.bibliography
-    {
-        let bib_path = if bib_rel.is_relative() {
-            let from_cfg = cfg_dir.join(bib_rel);
-            if from_cfg.is_file() {
-                from_cfg
-            } else {
-                root.join(bib_rel)
-            }
-        } else {
-            bib_rel.clone()
-        };
-        let csl_path = cfg.academic.csl.as_ref().map(|p| {
-            if p.is_relative() {
-                let from_cfg = cfg_dir.join(p);
+    let bibliography: Option<Arc<ResolvedBibliography>> =
+        if let Some(bib_rel) = &cfg.academic.bibliography {
+            let bib_path = if bib_rel.is_relative() {
+                let from_cfg = cfg_dir.join(bib_rel);
                 if from_cfg.is_file() {
                     from_cfg
                 } else {
-                    root.join(p)
+                    root.join(bib_rel)
                 }
             } else {
-                p.clone()
-            }
-        });
-        let resolver = BibResolver::from_files(
-            &bib_path,
-            csl_path.as_deref(),
-            cfg.academic.citation_style.as_deref(),
-        )
-        .map_err(|e| Error::Config(e.to_string()))?;
-        let placement = BibPlacement::parse(cfg.academic.placement.as_deref())
+                bib_rel.clone()
+            };
+            let csl_path = cfg.academic.csl.as_ref().map(|p| {
+                if p.is_relative() {
+                    let from_cfg = cfg_dir.join(p);
+                    if from_cfg.is_file() {
+                        from_cfg
+                    } else {
+                        root.join(p)
+                    }
+                } else {
+                    p.clone()
+                }
+            });
+            let resolver = BibResolver::from_files(
+                &bib_path,
+                csl_path.as_deref(),
+                cfg.academic.citation_style.as_deref(),
+            )
             .map_err(|e| Error::Config(e.to_string()))?;
-        let resolved = resolver.resolve(&cite_clusters, placement);
-        for (ch_idx, key) in resolved.unknown_keys() {
-            let src = plan
-                .chapters
-                .get(*ch_idx)
-                .map(|c| c.source.display().to_string())
-                .unwrap_or_default();
-            report.warn(
-                "citation-unknown",
-                &src,
-                format!("unknown citation key `{key}`"),
-            );
-        }
-        Some(Arc::new(resolved))
-    } else {
-        None
-    };
+            let placement = BibPlacement::parse(cfg.academic.placement.as_deref())
+                .map_err(|e| Error::Config(e.to_string()))?;
+            let resolved = resolver.resolve(&cite_clusters, placement);
+            for (ch_idx, key) in resolved.unknown_keys() {
+                let src = plan
+                    .chapters
+                    .get(*ch_idx)
+                    .map(|c| c.source.display().to_string())
+                    .unwrap_or_default();
+                report.warn(
+                    "citation-unknown",
+                    &src,
+                    format!("unknown citation key `{key}`"),
+                );
+            }
+            Some(Arc::new(resolved))
+        } else {
+            None
+        };
 
     let assets = AssetStore::new();
     let fs_provider = FsProvider {

@@ -23,13 +23,21 @@ pub fn register_pandoc_helpers(lua: &Lua) -> Result<(), LuaFilterError> {
 
     pandoc.set(
         "Attr",
-        lua.create_function(|lua, (id, classes, attrs): (Option<String>, Option<Table>, Option<Table>)| {
-            let t = lua.create_table()?;
-            t.set("identifier", id.unwrap_or_default())?;
-            t.set("classes", classes.unwrap_or_else(|| lua.create_table().unwrap()))?;
-            t.set("attributes", attrs.unwrap_or_else(|| lua.create_table().unwrap()))?;
-            Ok(t)
-        })?,
+        lua.create_function(
+            |lua, (id, classes, attrs): (Option<String>, Option<Table>, Option<Table>)| {
+                let t = lua.create_table()?;
+                t.set("identifier", id.unwrap_or_default())?;
+                t.set(
+                    "classes",
+                    classes.unwrap_or_else(|| lua.create_table().unwrap()),
+                )?;
+                t.set(
+                    "attributes",
+                    attrs.unwrap_or_else(|| lua.create_table().unwrap()),
+                )?;
+                Ok(t)
+            },
+        )?,
     )?;
 
     pandoc.set(
@@ -143,7 +151,13 @@ pub fn register_pandoc_helpers(lua: &Lua) -> Result<(), LuaFilterError> {
     pandoc.set(
         "Link",
         lua.create_function(
-            |lua, (content, target, title, attr): (Option<Value>, String, Option<String>, Option<Table>)| {
+            |lua,
+             (content, target, title, attr): (
+                Option<Value>,
+                String,
+                Option<String>,
+                Option<Table>,
+            )| {
                 let t = lua.create_table()?;
                 t.set("t", "Link")?;
                 let c = match content {
@@ -162,7 +176,13 @@ pub fn register_pandoc_helpers(lua: &Lua) -> Result<(), LuaFilterError> {
     pandoc.set(
         "Image",
         lua.create_function(
-            |lua, (content, src, title, attr): (Option<Value>, String, Option<String>, Option<Table>)| {
+            |lua,
+             (content, src, title, attr): (
+                Option<Value>,
+                String,
+                Option<String>,
+                Option<Table>,
+            )| {
                 let t = lua.create_table()?;
                 t.set("t", "Image")?;
                 let c = match content {
@@ -182,17 +202,19 @@ pub fn register_pandoc_helpers(lua: &Lua) -> Result<(), LuaFilterError> {
         let tag_name = container.to_string();
         pandoc.set(
             container,
-            lua.create_function(move |lua, (content, attr): (Option<Value>, Option<Table>)| {
-                let t = lua.create_table()?;
-                t.set("t", tag_name.as_str())?;
-                let c = match content {
-                    Some(Value::Table(tbl)) => tbl,
-                    _ => lua.create_table()?,
-                };
-                t.set("content", c)?;
-                apply_attr_arg(&t, attr)?;
-                Ok(t)
-            })?,
+            lua.create_function(
+                move |lua, (content, attr): (Option<Value>, Option<Table>)| {
+                    let t = lua.create_table()?;
+                    t.set("t", tag_name.as_str())?;
+                    let c = match content {
+                        Some(Value::Table(tbl)) => tbl,
+                        _ => lua.create_table()?,
+                    };
+                    t.set("content", c)?;
+                    apply_attr_arg(&t, attr)?;
+                    Ok(t)
+                },
+            )?,
         )?;
     }
 
@@ -564,7 +586,9 @@ pub fn lua_to_node<'a>(arena: &'a Bump, tbl: &Table) -> mlua::Result<Node<'a>> {
             Item::Tag(Tag::Span { attr })
         }
         "Quoted" => {
-            let qt: String = tbl.get("quotetype").unwrap_or_else(|_| "DoubleQuote".into());
+            let qt: String = tbl
+                .get("quotetype")
+                .unwrap_or_else(|_| "DoubleQuote".into());
             let kind = if qt == "SingleQuote" {
                 QuoteKind::Single
             } else {

@@ -82,7 +82,7 @@ pub enum MathNode {
         sub: Box<MathNode>,
         exp: Box<MathNode>,
     },
-    /// Root: \sqrt{radicand} or \sqrt[index]{radicand}
+    /// Root: `\sqrt{radicand}` or `\sqrt[index]{radicand}`
     Root {
         index: Option<Box<MathNode>>,
         radicand: Box<MathNode>,

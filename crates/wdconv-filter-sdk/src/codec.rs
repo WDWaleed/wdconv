@@ -19,7 +19,10 @@ pub fn encode_nodes(nodes: &[AbiNode]) -> Vec<u8> {
 }
 
 pub fn decode_nodes(input: &[u8]) -> Result<Vec<AbiNode>, AbiError> {
-    let mut r = Reader { data: input, pos: 0 };
+    let mut r = Reader {
+        data: input,
+        pos: 0,
+    };
     let magic = r.read_bytes(4)?;
     if magic != MAGIC {
         return Err(AbiError::InvalidMagic);

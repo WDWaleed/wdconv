@@ -17,8 +17,7 @@ use wdconv_core::text::xml_text;
 use wdconv_ir::CitationMode;
 
 /// Shared decoded CSL locales (parsed from embedded CBOR once per process).
-static DEFAULT_LOCALES: LazyLock<Arc<Vec<Locale>>> =
-    LazyLock::new(|| Arc::new(archive::locales()));
+static DEFAULT_LOCALES: LazyLock<Arc<Vec<Locale>>> = LazyLock::new(|| Arc::new(archive::locales()));
 
 /// Errors produced by bibliography loading or CSL style resolution.
 #[derive(Debug, Error)]
@@ -243,10 +242,8 @@ impl BibResolver {
         let mut chapter_ids: Vec<usize> = by_chapter.keys().copied().collect();
         chapter_ids.sort_unstable();
         for ch_idx in chapter_ids {
-            let ch_clusters: Vec<CitationClusterSpec> = by_chapter[&ch_idx]
-                .iter()
-                .map(|c| (*c).clone())
-                .collect();
+            let ch_clusters: Vec<CitationClusterSpec> =
+                by_chapter[&ch_idx].iter().map(|c| (*c).clone()).collect();
             let (rendered_map, entries) = self.run_driver(&ch_clusters, &mut out.unknown_keys);
             out.clusters.extend(rendered_map);
             if !entries.is_empty() {
@@ -381,9 +378,7 @@ impl BibResolver {
                     // `CitePurpose::Year` emits the bare year (e.g. `1984`) without brackets;
                     // wrap in parentheses if the style uses author-date (round brackets) and none
                     // are present, or keep as-is when prefix/suffix are provided.
-                    if suppress_author_single
-                        && !plain.starts_with('(')
-                        && !plain.starts_with('[')
+                    if suppress_author_single && !plain.starts_with('(') && !plain.starts_with('[')
                     {
                         plain = format!("({plain})");
                         html = format!("({html})");
@@ -616,13 +611,25 @@ mod tests {
 
         let resolved = resolver.resolve(&clusters, BibPlacement::Book);
         let c0 = resolved.get_cluster(0, 0).unwrap();
-        assert!(c0.plain.contains("Knuth") && c0.plain.contains("1984"), "got: {}", c0.plain);
+        assert!(
+            c0.plain.contains("Knuth") && c0.plain.contains("1984"),
+            "got: {}",
+            c0.plain
+        );
 
         let c1 = resolved.get_cluster(0, 1).unwrap();
-        assert!(c1.plain.contains("1984") && !c1.plain.contains("Knuth"), "got: {}", c1.plain);
+        assert!(
+            c1.plain.contains("1984") && !c1.plain.contains("Knuth"),
+            "got: {}",
+            c1.plain
+        );
 
         let c2 = resolved.get_cluster(0, 2).unwrap();
-        assert!(c2.plain.contains("Lamport") && !c2.plain.contains("1994"), "got: {}", c2.plain);
+        assert!(
+            c2.plain.contains("Lamport") && !c2.plain.contains("1994"),
+            "got: {}",
+            c2.plain
+        );
 
         let c3 = resolved.get_cluster(1, 0).unwrap();
         assert_eq!(c3.plain, "[does_not_exist]");

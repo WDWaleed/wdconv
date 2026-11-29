@@ -41,8 +41,7 @@ fn adversarial_redos_pattern_is_bounded_by_watchdog() {
             end
         }
     "#;
-    let filter =
-        LuaFilter::from_source("redos", script).with_timeout(Duration::from_millis(150));
+    let filter = LuaFilter::from_source("redos", script).with_timeout(Duration::from_millis(150));
     let err = filter.apply(&arena, &mut doc).unwrap_err();
     assert!(
         matches!(err, LuaFilterError::Runtime(_)),
@@ -97,12 +96,30 @@ fn adversarial_io_os_package_debug_escape_blocked() {
     let arena = bumpalo::Bump::new();
 
     for (name, script) in [
-        ("io_open", "return { Str = function() io.open('/etc/passwd', 'r') end }"),
-        ("os_exec", "return { Str = function() os.execute('echo pwn') end }"),
-        ("require_io", "return { Str = function() require('io') end }"),
-        ("debug_info", "return { Str = function() debug.getinfo(1) end }"),
-        ("dofile", "return { Str = function() dofile('evil.lua') end }"),
-        ("loadfile", "return { Str = function() loadfile('evil.lua') end }"),
+        (
+            "io_open",
+            "return { Str = function() io.open('/etc/passwd', 'r') end }",
+        ),
+        (
+            "os_exec",
+            "return { Str = function() os.execute('echo pwn') end }",
+        ),
+        (
+            "require_io",
+            "return { Str = function() require('io') end }",
+        ),
+        (
+            "debug_info",
+            "return { Str = function() debug.getinfo(1) end }",
+        ),
+        (
+            "dofile",
+            "return { Str = function() dofile('evil.lua') end }",
+        ),
+        (
+            "loadfile",
+            "return { Str = function() loadfile('evil.lua') end }",
+        ),
     ] {
         let mut doc = sample_doc(&arena);
         let filter = LuaFilter::from_source(name, script);
@@ -227,9 +244,18 @@ end
         .read_to_string(&mut ch1)
         .unwrap();
 
-    assert!(ch1.contains("<h2"), "Header level should shift 1 -> 2: {ch1}");
-    assert!(ch1.contains("CHAPTER ONE"), "Header text should be uppercased: {ch1}");
-    assert!(!ch1.contains("secret"), "secret Emph should be deleted: {ch1}");
+    assert!(
+        ch1.contains("<h2"),
+        "Header level should shift 1 -> 2: {ch1}"
+    );
+    assert!(
+        ch1.contains("CHAPTER ONE"),
+        "Header text should be uppercased: {ch1}"
+    );
+    assert!(
+        !ch1.contains("secret"),
+        "secret Emph should be deleted: {ch1}"
+    );
     assert!(
         ch1.contains("https://example.com/other.html"),
         "Link target .old should rewrite to .html: {ch1}"

@@ -1,7 +1,9 @@
 //! Streaming EPUB 3.3 packager — M06 hardening.
 
 use crate::provider::{BookPlan, ChapterProvider, WriteSeek, WriteSummary};
-use crate::xhtml::{ChapterFlags, HrefMap, RenderCtx, render_bibliography_section, render_body, safe_id};
+use crate::xhtml::{
+    ChapterFlags, HrefMap, RenderCtx, render_bibliography_section, render_body, safe_id,
+};
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
 use std::sync::Arc;

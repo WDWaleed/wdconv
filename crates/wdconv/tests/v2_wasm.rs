@@ -47,7 +47,10 @@ fn adversarial_filesystem_escape_rejected() {
         authors: vec!["Tester".into()],
         ..Default::default()
     });
-    assert!(res.is_err(), "pipeline must reject WASM module with fs imports");
+    assert!(
+        res.is_err(),
+        "pipeline must reject WASM module with fs imports"
+    );
 }
 
 #[test]

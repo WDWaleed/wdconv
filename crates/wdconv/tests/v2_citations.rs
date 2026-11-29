@@ -86,7 +86,10 @@ fn author_date_suppressed_author_and_book_bibliography_across_writers() {
         .unwrap();
     assert!(ch1.contains("Knuth 1984"), "ch1: {ch1}");
     assert!(ch1.contains("(1994)"), "ch1 suppressed author: {ch1}");
-    assert!(!ch1.contains("class=\"bibliography\""), "ch1 should not have chapter bib");
+    assert!(
+        !ch1.contains("class=\"bibliography\""),
+        "ch1 should not have chapter bib"
+    );
 
     let mut bib_xhtml = String::new();
     z.by_name("OEBPS/text/bibliography.xhtml")
@@ -101,7 +104,10 @@ fn author_date_suppressed_author_and_book_bibliography_across_writers() {
     // Alphabetical order: Knuth before Lamport.
     let knuth_pos = bib_xhtml.find("Knuth").unwrap();
     let lamport_pos = bib_xhtml.find("Lamport").unwrap();
-    assert!(knuth_pos < lamport_pos, "expected Knuth sorted before Lamport");
+    assert!(
+        knuth_pos < lamport_pos,
+        "expected Knuth sorted before Lamport"
+    );
 
     let mut opf = String::new();
     z.by_name("OEBPS/content.opf")
@@ -116,7 +122,10 @@ fn author_date_suppressed_author_and_book_bibliography_across_writers() {
     convert(&opts(&d, &html_out, &cfg, 1)).unwrap();
     let html = std::fs::read_to_string(&html_out).unwrap();
     assert!(html.contains("Knuth 1984"), "single html: {html}");
-    assert!(html.contains("class=\"bibliography\""), "single html bib missing");
+    assert!(
+        html.contains("class=\"bibliography\""),
+        "single html bib missing"
+    );
 
     // 3. Docsite
     let site_out = out_dir.join("site");
@@ -131,7 +140,10 @@ fn author_date_suppressed_author_and_book_bibliography_across_writers() {
     convert(&opts(&d, &typ_out, &cfg, 1)).unwrap();
     let typ = std::fs::read_to_string(&typ_out).unwrap();
     assert!(typ.contains("Knuth 1984"), "typst: {typ}");
-    assert!(typ.contains("= References"), "typst references heading missing");
+    assert!(
+        typ.contains("= References"),
+        "typst references heading missing"
+    );
 }
 
 #[test]
@@ -184,9 +196,18 @@ fn disambiguation_and_unknown_key_diagnostics() {
         .unwrap()
         .read_to_string(&mut ch1)
         .unwrap();
-    assert!(ch1.contains("2024a"), "expected 2024a disambiguation: {ch1}");
-    assert!(ch1.contains("2024b"), "expected 2024b disambiguation: {ch1}");
-    assert!(ch1.contains("[unknown2099]"), "expected fallback for unknown key: {ch1}");
+    assert!(
+        ch1.contains("2024a"),
+        "expected 2024a disambiguation: {ch1}"
+    );
+    assert!(
+        ch1.contains("2024b"),
+        "expected 2024b disambiguation: {ch1}"
+    );
+    assert!(
+        ch1.contains("[unknown2099]"),
+        "expected fallback for unknown key: {ch1}"
+    );
 }
 
 #[test]
@@ -199,7 +220,11 @@ fn per_chapter_bibliography_placement() {
         "wdconv.toml",
         b"[academic]\nbibliography = \"refs.bib\"\nplacement = \"chapter\"\n",
     );
-    write(&d, "01_ch1.md", "# Chapter One\n\nOnly Knuth [@knuth1984].\n");
+    write(
+        &d,
+        "01_ch1.md",
+        "# Chapter One\n\nOnly Knuth [@knuth1984].\n",
+    );
     write(
         &d,
         "02_ch2.md",
@@ -222,7 +247,10 @@ fn per_chapter_bibliography_placement() {
         .unwrap()
         .read_to_string(&mut ch1)
         .unwrap();
-    assert!(ch1.contains("The Texbook"), "ch1 should include Knuth bib: {ch1}");
+    assert!(
+        ch1.contains("The Texbook"),
+        "ch1 should include Knuth bib: {ch1}"
+    );
     assert!(
         !ch1.contains("Latex: A Document Preparation System"),
         "ch1 should not include Lamport bib: {ch1}"
@@ -255,7 +283,11 @@ fn determinism_across_j1_and_jn() {
     );
     write(&d, "01_ch1.md", "# One\n\nCite [@knuth1984].\n");
     write(&d, "02_ch2.md", "# Two\n\nCite [@lamport1994].\n");
-    write(&d, "03_ch3.md", "# Three\n\nCite [@knuth1984; @lamport1994].\n");
+    write(
+        &d,
+        "03_ch3.md",
+        "# Three\n\nCite [@knuth1984; @lamport1994].\n",
+    );
 
     let cfg = d.join("wdconv.toml");
     let out_dir = tmpdir("m21_det_out");
