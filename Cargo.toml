@@ -24,7 +24,7 @@ unsafe_code = "forbid"
 unused_imports = "deny"
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.85.0"
 license = "AGPL-3.0-only"
@@ -32,7 +32,7 @@ repository = "https://github.com/wdwaleed/wdconv"
 authors = ["Waleed Ahmed <0100waleedahmed0100@gmail.com>"]
 
 [workspace.dependencies]
-wdconv = { path = "crates/wdconv", version = "0.1.0" }
+wdconv = { path = "crates/wdconv", version = "1.0.0" }
 wdconv-core = { path = "crates/wdconv-core" }
 wdconv-ir = { path = "crates/wdconv-ir" }
 wdconv-testkit = { path = "crates/wdconv-testkit" }
