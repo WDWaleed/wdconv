@@ -109,24 +109,8 @@ pub fn run_build(args: BuildArgs, quiet: bool) -> Result<(), String> {
 }
 
 fn default_build_output(base_dir: &Path, title: Option<&str>, format: Option<&str>) -> PathBuf {
-    let slug = title
-        .map(|t| wdconv::generate_slug(t, 40))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "book".to_string());
-
-    let ext = match format.map(|f| f.to_ascii_lowercase()).as_deref() {
-        Some("typst") | Some("typ") => "typ",
-        Some("pandoc-json") | Some("json") => "json",
-        Some("pdf") => "pdf",
-        Some("docx") => "docx",
-        Some("latex") | Some("tex") => "tex",
-        Some("markdown") | Some("md") => "md",
-        Some("single-html") | Some("html") => "html",
-        Some("docsite") => "site",
-        _ => "epub",
-    };
-
-    base_dir.join(format!("{slug}.{ext}"))
+    let filename = crate::default_output_path_with_format(title.unwrap_or("book"), format);
+    base_dir.join(filename)
 }
 
 #[cfg(test)]

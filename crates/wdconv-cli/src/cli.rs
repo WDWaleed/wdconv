@@ -34,14 +34,9 @@ pub struct Cli {
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     pub output: Option<PathBuf>,
 
-    /// BCP 47 language tag
-    #[arg(
-        short = 'l',
-        long = "language",
-        value_name = "TAG",
-        default_value = "en"
-    )]
-    pub language: String,
+    /// BCP 47 language tag (default: "en")
+    #[arg(short = 'l', long = "language", value_name = "TAG")]
+    pub language: Option<String>,
 
     /// Reading progression direction
     #[arg(long = "direction", value_enum, default_value = "auto")]

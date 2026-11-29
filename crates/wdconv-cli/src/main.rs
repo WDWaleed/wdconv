@@ -1,6 +1,6 @@
 use clap::Parser;
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tracing::Level;
@@ -135,7 +135,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
     builder = builder
         .title(&title)
         .authors(args.authors)
-        .language(args.language)
+        .language(args.language.unwrap_or_else(|| "en".to_string()))
         .direction(args.direction.into())
         .section_pages(args.section_pages.into())
         .max_depth(args.max_depth)
@@ -206,16 +206,32 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
     Ok(())
 }
 
-/// Generates the default output filename from the title: `./<slug>.epub`, or `./book.epub`.
-fn default_output_path(title: &str) -> PathBuf {
+/// Generates the default output filename from the title and optional target format.
+pub(crate) fn default_output_path_with_format(title: &str, format: Option<&str>) -> PathBuf {
     let slug = wdconv::generate_slug(title, 40);
-    let filename = if slug.is_empty() {
-        "book.epub".to_string()
+    let stem = if slug.is_empty() {
+        "book".to_string()
     } else {
-        format!("{slug}.epub")
+        slug
+    };
+    let ext = match format.map(|f| f.to_ascii_lowercase()).as_deref() {
+        Some("typst") | Some("typ") => "typ",
+        Some("pandoc-json") | Some("json") => "json",
+        Some("pdf") => "pdf",
+        Some("docx") => "docx",
+        Some("latex") | Some("tex") => "tex",
+        Some("markdown") | Some("md") => "md",
+        Some("single-html") | Some("html") => "html",
+        Some("docsite") => "site",
+        _ => "epub",
     };
 
-    Path::new(&filename).to_path_buf()
+    PathBuf::from(format!("{stem}.{ext}"))
+}
+
+/// Generates the default output filename from the title: `./<slug>.epub`, or `./book.epub`.
+fn default_output_path(title: &str) -> PathBuf {
+    default_output_path_with_format(title, None)
 }
 
 /// Parses the standard `SOURCE_DATE_EPOCH` environment variable into a `SystemTime`.
@@ -238,7 +254,7 @@ fn run_v2(args: Cli, input_dir: PathBuf, _reporter: &ConsoleReporter) -> Result<
         Some(p) => p,
         None => {
             let title = args.title.as_deref().unwrap_or("book");
-            default_output_path(title)
+            default_output_path_with_format(title, args.to.as_deref())
         }
     };
     if output_path.exists() && !args.force {
@@ -254,7 +270,7 @@ fn run_v2(args: Cli, input_dir: PathBuf, _reporter: &ConsoleReporter) -> Result<
         config: args.config,
         title: args.title,
         authors: args.authors,
-        language: Some(args.language),
+        language: args.language,
         identifier: args.identifier,
         rtl: matches!(args.direction, cli::CliDirection::Rtl),
         raw: args.raw,
@@ -300,6 +316,26 @@ mod tests {
         assert_eq!(
             default_output_path("日本語"),
             PathBuf::from("ri-ben-yu.epub")
+        );
+    }
+
+    #[test]
+    fn test_default_output_path_with_format() {
+        assert_eq!(
+            default_output_path_with_format("My Book", Some("docx")),
+            PathBuf::from("my-book.docx")
+        );
+        assert_eq!(
+            default_output_path_with_format("My Book", Some("pdf")),
+            PathBuf::from("my-book.pdf")
+        );
+        assert_eq!(
+            default_output_path_with_format("My Book", Some("typst")),
+            PathBuf::from("my-book.typ")
+        );
+        assert_eq!(
+            default_output_path_with_format("My Book", None),
+            PathBuf::from("my-book.epub")
         );
     }
 }
