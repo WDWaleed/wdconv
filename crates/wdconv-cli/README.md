@@ -4,7 +4,7 @@ Command-line tool (`wdconv`) that compiles a folder of source documents into a c
 
 [![Crates.io](https://img.shields.io/crates/v/wdconv-cli.svg)](https://crates.io/crates/wdconv-cli)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](../../LICENSE-MIT)
-[![Rust: 1.88.0+](https://img.shields.io/badge/MSRV-1.88.0-orange.svg)](https://www.rust-lang.org)
+[![Rust: 1.89.0+](https://img.shields.io/badge/MSRV-1.89.0-orange.svg)](https://www.rust-lang.org)
 
 ---
 
@@ -79,7 +79,7 @@ book_source/
 
 ## Minimum Supported Rust Version (MSRV)
 
-This crate requires **Rust 1.88.0** or newer.
+This crate requires **Rust 1.89.0** or newer.
 
 ---
 
