@@ -58,7 +58,7 @@ jobs:
         run: cargo test --workspace
 
   msrv:
-    name: MSRV Check (1.85.0)
+    name: MSRV Check (1.88.0)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -67,23 +67,16 @@ jobs:
       - name: Set up Rust toolchain (MSRV)
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.85.0"
+          toolchain: "1.88.0"
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: Pin transitive dependencies to MSRV-compatible versions
-        run: |
-          cargo update -p encoding_rs --precise 0.8.35
-          cargo update -p uuid --precise 1.24.1
-          cargo update -p proptest --precise 1.6.0
-          cargo update -p zopfli --precise 0.8.3
-
       - name: Verify build on MSRV
-        run: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets --locked
 
       - name: Run tests on MSRV
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
   epubcheck:
     name: EPUBCheck Validation Gate

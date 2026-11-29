@@ -5,7 +5,7 @@ Reusable Rust library for compiling structured documents into cleanly formatted,
 [![Crates.io](https://img.shields.io/crates/v/wdconv.svg)](https://crates.io/crates/wdconv)
 [![Documentation](https://docs.rs/wdconv/badge.svg)](https://docs.rs/wdconv)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](../../LICENSE-MIT)
-[![Rust: 1.85.0+](https://img.shields.io/badge/MSRV-1.85.0-orange.svg)](https://www.rust-lang.org)
+[![Rust: 1.88.0+](https://img.shields.io/badge/MSRV-1.88.0-orange.svg)](https://www.rust-lang.org)
 
 ---
 
@@ -104,7 +104,7 @@ cargo run --example basic -p wdconv
 
 ## Minimum Supported Rust Version (MSRV)
 
-This crate requires **Rust 1.85.0** or newer.
+This crate requires **Rust 1.88.0** or newer.
 
 ---
 
