@@ -558,11 +558,22 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         .clone()
         .or(cfg.book.identifier)
         .or_else(|| epub_meta.as_ref().and_then(|m| m.identifier.clone()));
+    let explicit_ltr = !opts.rtl
+        && cfg
+            .book
+            .direction
+            .as_deref()
+            .is_some_and(|d| d.eq_ignore_ascii_case("ltr"));
     let direction = if opts.rtl
-        || cfg.book.direction.as_deref() == Some("rtl")
+        || cfg
+            .book
+            .direction
+            .as_deref()
+            .is_some_and(|d| d.eq_ignore_ascii_case("rtl"))
         || epub_meta
             .as_ref()
             .is_some_and(|m| m.direction == Direction::Rtl)
+        || (!explicit_ltr && crate::epub::opf::is_rtl_language(&language))
     {
         Direction::Rtl
     } else {

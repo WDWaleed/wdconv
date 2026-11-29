@@ -249,7 +249,29 @@ fn parse_source_date_epoch() -> Result<Option<SystemTime>, String> {
     }
 }
 
-fn run_v2(args: Cli, input_dir: PathBuf, _reporter: &ConsoleReporter) -> Result<(), String> {
+fn run_v2(args: Cli, input_dir: PathBuf, reporter: &ConsoleReporter) -> Result<(), String> {
+    if args.dry_run {
+        reporter.progress(&format!("Scanning {} ...", input_dir.display()));
+        let limits = wdconv_core::Limits::default();
+        let report = wdconv_core::Report::new();
+        let chapters =
+            wdconv::v2::plan_chapters(&input_dir, &limits, &report).map_err(|e| e.to_string())?;
+        let mut tree = String::new();
+        for ch in &chapters {
+            let path = if ch.dirs.is_empty() {
+                ch.stem.clone()
+            } else {
+                format!("{}/{}", ch.dirs.join("/"), ch.stem)
+            };
+            tree.push_str(&format!("  [{}] {}\n", ch.index + 1, path));
+        }
+        reporter.print_tree(&tree).map_err(|e| e.to_string())?;
+        if !args.quiet {
+            reporter.progress(&format!("Planned {} chapters (dry-run)", chapters.len()));
+        }
+        return Ok(());
+    }
+
     let output_path = match args.output {
         Some(p) => p,
         None => {
