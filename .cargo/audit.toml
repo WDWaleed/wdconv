@@ -29,4 +29,12 @@ ignore = [
     # zip: ZipArchive::extract aborts process on symlink entry with large declared size.
     # wdconv only packages/writes ZIP archives and never extracts untrusted ZIP archives.
     "RUSTSEC-2026-0429",
+
+    # paste (RUSTSEC-2024-0436) — proc-macro crate used by mlua at compile time only.
+    # Never present in the compiled binary; zero runtime attack surface.
+    "RUSTSEC-2024-0436",
+
+    # bincode (RUSTSEC-2025-0141) — pulled in by syntect to load pre-baked, static
+    # syntax/theme data bundled at compile time. Never deserializes untrusted input at runtime.
+    "RUSTSEC-2025-0141",
 ]
