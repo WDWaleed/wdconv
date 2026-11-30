@@ -419,14 +419,14 @@ mod tests {
 
         {
             let first = archive.by_index(0).unwrap();
-            assert_eq!(first.name(), "mimetype");
+            assert_eq!(first.name().unwrap().as_ref(), "mimetype");
             assert_eq!(first.compression(), zip::CompressionMethod::Stored);
             assert_eq!(first.extra_data().map(|d| d.len()).unwrap_or(0), 0);
         }
 
         {
             let second = archive.by_index(1).unwrap();
-            assert_eq!(second.name(), "META-INF/container.xml");
+            assert_eq!(second.name().unwrap().as_ref(), "META-INF/container.xml");
             assert_eq!(second.compression(), zip::CompressionMethod::Deflated);
         }
     }

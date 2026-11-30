@@ -28,7 +28,7 @@ fn read_zip_str(z: &mut zip::ZipArchive<std::fs::File>, name: &str) -> String {
 fn assert_all_xml_well_formed(path: &std::path::Path) {
     let mut z = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     let names: Vec<String> = (0..z.len())
-        .map(|i| z.by_index(i).unwrap().name().to_string())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
         .collect();
     for n in names {
         if n.ends_with(".xml") || n.ends_with(".rels") {
@@ -215,8 +215,13 @@ fn docx_08_embedded_images_and_media_rels() {
     assert!(rels.contains("media/img_"));
     assert!(ct.contains("Extension=\"png\""));
 
-    let has_media =
-        (0..z.len()).any(|i| z.by_index(i).unwrap().name().starts_with("word/media/img_"));
+    let has_media = (0..z.len()).any(|i| {
+        z.by_index(i)
+            .unwrap()
+            .name()
+            .unwrap()
+            .starts_with("word/media/img_")
+    });
     assert!(has_media, "expected word/media/img_* entry");
 }
 

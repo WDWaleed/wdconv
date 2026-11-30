@@ -62,7 +62,7 @@ chardetng = "0.1"
 scraper = "0.22"
 ego-tree = "0.10"
 quick-xml = "0.37"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 uuid = { version = "1.10", features = ["v4", "v5"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }

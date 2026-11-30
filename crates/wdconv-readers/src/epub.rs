@@ -564,7 +564,13 @@ pub fn inspect_epub_package(
                 source_name: source.to_string(),
                 message: format!("failed reading zip entry {i}: {e}"),
             })?;
-            let name = entry.name().replace('\\', "/");
+            let name = entry
+                .name()
+                .map_err(|e| Error::Read {
+                    source_name: source.to_string(),
+                    message: format!("invalid zip entry name at index {i}: {e}"),
+                })?
+                .replace('\\', "/");
             if !validate_entry_headers(
                 &entry,
                 &name,
@@ -601,7 +607,13 @@ pub fn inspect_epub_package(
                 source_name: source.to_string(),
                 message: format!("failed reading zip entry {i}: {e}"),
             })?;
-            let name = entry.name().replace('\\', "/");
+            let name = entry
+                .name()
+                .map_err(|e| Error::Read {
+                    source_name: source.to_string(),
+                    message: format!("invalid zip entry name at index {i}: {e}"),
+                })?
+                .replace('\\', "/");
             if name == opf_path {
                 if !validate_entry_headers(
                     &entry,
@@ -663,7 +675,13 @@ pub fn extract_safe_epub(
             source_name: source.to_string(),
             message: format!("failed reading zip entry {i}: {e}"),
         })?;
-        let name = entry.name().replace('\\', "/");
+        let name = entry
+            .name()
+            .map_err(|e| Error::Read {
+                source_name: source.to_string(),
+                message: format!("invalid zip entry name at index {i}: {e}"),
+            })?
+            .replace('\\', "/");
         if !validate_entry_headers(
             &entry,
             &name,

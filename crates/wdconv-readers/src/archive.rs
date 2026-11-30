@@ -80,7 +80,7 @@ pub fn validate_entry_headers<R: Read>(
     if !is_safe_archive_path(name) {
         return Err(Error::Read {
             source_name: source.to_string(),
-            message: format!("unsafe archive entry path rejected: `{}`", entry.name()),
+            message: format!("unsafe archive entry path rejected: `{name}`"),
         });
     }
     if entry.is_symlink() {

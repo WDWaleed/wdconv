@@ -68,7 +68,7 @@ fn container_is_structurally_valid_and_deterministic() {
         zip::CompressionMethod::Stored
     );
     let names: Vec<String> = (0..z.len())
-        .map(|i| z.by_index(i).unwrap().name().to_string())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().to_string())
         .collect();
     let mut sorted_assets: Vec<&String> = names
         .iter()
@@ -149,7 +149,7 @@ fn hostile_input_is_neutralized_even_with_raw_allow() {
         let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
         for i in 0..z.len() {
             let mut f = z.by_index(i).unwrap();
-            let name = f.name().to_string();
+            let name = f.name().unwrap().to_string();
             if !(name.ends_with(".xhtml") || name.ends_with(".opf") || name.ends_with(".ncx")) {
                 continue;
             }

@@ -59,7 +59,7 @@ fn verify_epub_archive(epub_path: &Path) {
     // 1. mimetype check: FIRST entry, stored, exact bytes, no extra field
     {
         let first = archive.by_index(0).expect("mimetype entry missing");
-        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.name().unwrap().as_ref(), "mimetype");
         assert_eq!(first.compression(), zip::CompressionMethod::Stored);
         assert_eq!(first.extra_data().map(|d| d.len()).unwrap_or(0), 0);
     }
@@ -128,9 +128,10 @@ fn verify_epub_archive(epub_path: &Path) {
     let mut entry_names = HashSet::new();
     for i in 0..archive.len() {
         let entry = archive.by_index(i).unwrap();
-        entry_names.insert(entry.name().to_string());
-        if entry.name().ends_with(".xhtml") {
-            xhtml_files.push(entry.name().to_string());
+        let entry_name = entry.name().unwrap().to_string();
+        entry_names.insert(entry_name.clone());
+        if entry_name.ends_with(".xhtml") {
+            xhtml_files.push(entry_name);
         }
     }
 
@@ -466,6 +467,7 @@ fn test_fixture_encodings_conversion() {
     let mut ch1_content = String::new();
     let ch1_name = archive
         .file_names()
+        .flatten()
         .find(|name| name.contains("0001_"))
         .expect("ch1 exists")
         .to_string();
@@ -482,6 +484,7 @@ fn test_fixture_encodings_conversion() {
     let mut ch2_content = String::new();
     let sjis_entry = archive
         .file_names()
+        .flatten()
         .find(|name| name.contains("0002_"))
         .expect("ch2 exists")
         .to_string();
@@ -498,6 +501,7 @@ fn test_fixture_encodings_conversion() {
     let mut ch3_content = String::new();
     let bom_entry = archive
         .file_names()
+        .flatten()
         .find(|name| name.contains("0003_"))
         .expect("ch3 exists")
         .to_string();
@@ -556,6 +560,7 @@ fn test_fixture_rtl_conversion() {
     let mut ch1 = String::new();
     let ch1_name = archive
         .file_names()
+        .flatten()
         .find(|n| n.contains("0001_"))
         .unwrap()
         .to_string();
@@ -596,6 +601,7 @@ fn test_fixture_empty_body_conversion() {
     let mut ch1 = String::new();
     let ch1_name = archive
         .file_names()
+        .flatten()
         .find(|n| n.contains("0001_"))
         .unwrap()
         .to_string();
@@ -611,6 +617,7 @@ fn test_fixture_empty_body_conversion() {
     let mut ch2 = String::new();
     let ch2_name = archive
         .file_names()
+        .flatten()
         .find(|n| n.contains("0002_"))
         .unwrap()
         .to_string();

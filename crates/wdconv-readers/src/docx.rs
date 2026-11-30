@@ -75,11 +75,17 @@ fn extract_safe_archive(bytes: &[u8], ctx: &ReadCtx<'_>) -> Result<SafeDocxArchi
             message: format!("failed reading zip entry {i}: {e}"),
         })?;
 
-        let name = entry.name().replace('\\', "/");
+        let name = entry
+            .name()
+            .map_err(|e| Error::Read {
+                source_name: ctx.source.to_string(),
+                message: format!("invalid zip entry name at index {i}: {e}"),
+            })?
+            .replace('\\', "/");
         if !is_safe_archive_path(&name) {
             return Err(Error::Read {
                 source_name: ctx.source.to_string(),
-                message: format!("unsafe archive entry path rejected: `{}`", entry.name()),
+                message: format!("unsafe archive entry path rejected: `{name}`"),
             });
         }
         if entry.is_symlink() {
