@@ -19,6 +19,12 @@ use wdconv_ir::CitationMode;
 /// Shared decoded CSL locales (parsed from embedded CBOR once per process).
 static DEFAULT_LOCALES: LazyLock<Arc<Vec<Locale>>> = LazyLock::new(|| Arc::new(archive::locales()));
 
+/// Maximum allowed YAML bibliography byte length (8 MiB).
+///
+/// Temporary mitigation for Issue #28 (`hayagriva` -> `serde_yaml` -> `unsafe-libyaml` /
+/// `yaml-rust` unmaintained advisories) to bound untrusted YAML input before parsing.
+pub const MAX_YAML_BIB_BYTES: usize = 8 * 1024 * 1024;
+
 /// Errors produced by bibliography loading or CSL style resolution.
 #[derive(Debug, Error)]
 pub enum BibError {
@@ -32,6 +38,8 @@ pub enum BibError {
     BibParse(String),
     #[error("failed to parse YAML bibliography: {0}")]
     YamlParse(String),
+    #[error("YAML bibliography exceeds size limit ({size} bytes > {max} bytes)")]
+    YamlTooLarge { size: usize, max: usize },
     #[error("failed to parse CSL style XML: {0}")]
     CslParse(String),
     #[error("unknown built-in CSL style `{0}`")]
@@ -88,6 +96,16 @@ pub fn resolve_style(
     unwrap_independent(archived.get(), name)
 }
 
+fn parse_yaml_bounded(yaml_src: &str) -> Result<Library, BibError> {
+    if yaml_src.len() > MAX_YAML_BIB_BYTES {
+        return Err(BibError::YamlTooLarge {
+            size: yaml_src.len(),
+            max: MAX_YAML_BIB_BYTES,
+        });
+    }
+    from_yaml_str(yaml_src).map_err(|e| BibError::YamlParse(e.to_string()))
+}
+
 fn unwrap_independent(style: Style, label: &str) -> Result<IndependentStyle, BibError> {
     match style {
         Style::Independent(ind) => Ok(ind),
@@ -133,7 +151,7 @@ impl BibResolver {
 
     /// Load a Hayagriva YAML bibliography string with an optional built-in CSL style name.
     pub fn from_yaml_str(yaml_src: &str, style_name: Option<&str>) -> Result<Self, BibError> {
-        let library = from_yaml_str(yaml_src).map_err(|e| BibError::YamlParse(e.to_string()))?;
+        let library = parse_yaml_bounded(yaml_src)?;
         let style = resolve_style(None, style_name)?;
         Ok(Self {
             library,
@@ -148,26 +166,38 @@ impl BibResolver {
         csl_path: Option<&Path>,
         style_name: Option<&str>,
     ) -> Result<Self, BibError> {
-        let raw = std::fs::read_to_string(bib_path).map_err(|source| BibError::Io {
-            path: bib_path.display().to_string(),
-            source,
-        })?;
         let ext = bib_path
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
-        let library = match ext.as_deref() {
-            Some("yml" | "yaml") => {
-                from_yaml_str(&raw).map_err(|e| BibError::YamlParse(e.to_string()))?
+        let is_yaml = matches!(ext.as_deref(), Some("yml" | "yaml"));
+        if is_yaml {
+            let meta = std::fs::metadata(bib_path).map_err(|source| BibError::Io {
+                path: bib_path.display().to_string(),
+                source,
+            })?;
+            if meta.len() > MAX_YAML_BIB_BYTES as u64 {
+                return Err(BibError::YamlTooLarge {
+                    size: usize::try_from(meta.len()).unwrap_or(usize::MAX),
+                    max: MAX_YAML_BIB_BYTES,
+                });
             }
-            _ => from_biblatex_str(&raw).map_err(|errs| {
+        }
+        let raw = std::fs::read_to_string(bib_path).map_err(|source| BibError::Io {
+            path: bib_path.display().to_string(),
+            source,
+        })?;
+        let library = if is_yaml {
+            parse_yaml_bounded(&raw)?
+        } else {
+            from_biblatex_str(&raw).map_err(|errs| {
                 let msg = errs
                     .into_iter()
                     .map(|e| e.to_string())
                     .collect::<Vec<_>>()
                     .join("; ");
                 BibError::BibParse(msg)
-            })?,
+            })?
         };
         let style = resolve_style(csl_path, style_name)?;
         Ok(Self {
@@ -689,5 +719,15 @@ mod tests {
         assert_eq!(resolved.chapter_bibliography(0)[0].key, "knuth1984");
         assert_eq!(resolved.chapter_bibliography(1).len(), 1);
         assert_eq!(resolved.chapter_bibliography(1)[0].key, "lamport1994");
+    }
+
+    #[test]
+    fn rejects_oversized_yaml_bibliography() {
+        let oversized = "a".repeat(MAX_YAML_BIB_BYTES + 1);
+        let err = BibResolver::from_yaml_str(&oversized, None).unwrap_err();
+        assert!(
+            matches!(err, BibError::YamlTooLarge { size, max } if size == MAX_YAML_BIB_BYTES + 1 && max == MAX_YAML_BIB_BYTES),
+            "expected YamlTooLarge, got: {err}"
+        );
     }
 }
