@@ -37,4 +37,12 @@ ignore = [
     # bincode (RUSTSEC-2025-0141) — pulled in by syntect to load pre-baked, static
     # syntax/theme data bundled at compile time. Never deserializes untrusted input at runtime.
     "RUSTSEC-2025-0141",
+
+    # rustybuzz / ttf-parser (Issue #29, temporary workaround) — transitive unmaintained
+    # dependencies pulled in by the optional `pdf` feature (`typst@0.13.1`). Latest `typst@0.15.1`
+    # on crates.io still depends on both via `typst-layout@0.15.1` and bumps MSRV to 1.92.
+    # Low runtime risk because `wdconv` only uses bundled `typst-assets` fonts, not arbitrary
+    # user-supplied font files. Remove once `typst` completes its font-stack migration.
+    "RUSTSEC-2026-0206",
+    "RUSTSEC-2026-0192",
 ]
