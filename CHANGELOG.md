@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Security
+
+- **M25.0a (`11b675f`):** Upgraded `wasmtime` from `34.0.2` to `50.0.3` (`>= 50.0.2`) in `Cargo.toml` / `Cargo.lock` and dropped the unused `"component-model"` feature (retaining `["cranelift", "runtime"]`), resolving 27 `wasmtime` security advisories.
+- **M25.0b (`4dd4fbd`):** Upgraded `zip` from `2.6.1` to `9.9.0` (`>= 9.0.5`) in `Cargo.toml` / `Cargo.lock`, resolving RUSTSEC-2026-0548 (path confusion in `ZipStreamReader`) and RUSTSEC-2026-0545 (AES integrity bypass), and updated `entry.name()` / `file_names()` call sites in `wdconv-readers` and `wdconv` tests for the `Result<Cow<'_, str>, ZipError>` API.
 
 ## [1.0.0] - 2026-11-29
 
