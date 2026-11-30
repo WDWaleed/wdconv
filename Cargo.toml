@@ -75,7 +75,7 @@ syntect = { version = "5.2", default-features = false, features = ["default-synt
 hayagriva = "0.8"
 citationberg = "0.5"
 mlua = { version = "0.10", features = ["lua54", "vendored"] }
-wasmtime = { version = "34", default-features = false, features = ["cranelift", "runtime", "component-model"] }
+wasmtime = { version = "50.0.2", default-features = false, features = ["cranelift", "runtime"] }
 rmp-serde = "1.3"
 
 
