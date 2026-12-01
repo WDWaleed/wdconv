@@ -71,6 +71,10 @@ pub struct InputConfig {
     pub split_level: Option<u8>,
     /// DOCX tracked changes policy: `"accept"` (default), `"reject"`, or `"ignore"`.
     pub docx_tracked_changes: Option<String>,
+    /// Allow AsciiDoc `include::` directives within the input root (default: `true`).
+    pub asciidoc_allow_includes: Option<bool>,
+    /// Maximum AsciiDoc `include::` nesting depth (default: `16`).
+    pub asciidoc_max_include_depth: Option<usize>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]

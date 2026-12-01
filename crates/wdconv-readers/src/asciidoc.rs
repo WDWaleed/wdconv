@@ -28,12 +28,41 @@
 
 use crate::common::{ReadCtx, resolve_image, resolve_link};
 use bumpalo::Bump;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use wdconv_core::RawPolicy;
 use wdconv_ir::*;
 
-/// Parse an AsciiDoc document into a fallible IR [`ReadOutput`].
+/// Configuration options for the AsciiDoc reader (M26.2).
+#[derive(Debug, Clone, Copy)]
+pub struct AsciiDocOptions {
+    /// Whether `include::` directives confined to the input root are permitted (default: `true`).
+    pub allow_includes: bool,
+    /// Maximum `include::` nesting depth (default: `16`).
+    pub max_include_depth: usize,
+}
+
+impl Default for AsciiDocOptions {
+    fn default() -> Self {
+        Self {
+            allow_includes: true,
+            max_include_depth: 16,
+        }
+    }
+}
+
+/// Parse an AsciiDoc document into a fallible IR [`ReadOutput`] using default options.
 pub fn read_asciidoc<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
+    read_asciidoc_with_options(arena, src, ctx, AsciiDocOptions::default())
+}
+
+/// Parse an AsciiDoc document into a fallible IR [`ReadOutput`] with explicit options.
+pub fn read_asciidoc_with_options<'a>(
+    arena: &'a Bump,
+    src: &'a str,
+    ctx: &'a ReadCtx<'a>,
+    opts: AsciiDocOptions,
+) -> ReadOutput<'a> {
     if src.len() as u64 > ctx.limits.max_file_bytes {
         let err = StreamError::new(format!(
             "asciidoc source exceeds max_file_bytes ({} > {})",
@@ -46,7 +75,17 @@ pub fn read_asciidoc<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) ->
         };
     }
 
-    let mut parser = AsciiDocParser::new(arena, src, ctx);
+    let preprocessed = match preprocess_asciidoc(src, ctx, opts) {
+        Ok(s) => arena.alloc_str(&s),
+        Err(err) => {
+            return ReadOutput {
+                meta: ChapterMeta::default(),
+                events: Box::new(std::iter::once(Err(err))),
+            };
+        }
+    };
+
+    let mut parser = AsciiDocParser::new(arena, preprocessed, ctx);
     let result = parser.parse();
     parser.close_all();
 
@@ -63,6 +102,508 @@ pub fn read_asciidoc<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) ->
         },
         events: Box::new(out.into_iter()),
     }
+}
+
+const MAX_ATTR_EXPANSION_DEPTH: usize = 8;
+
+fn preprocess_asciidoc(
+    src: &str,
+    ctx: &ReadCtx<'_>,
+    opts: AsciiDocOptions,
+) -> Result<String, StreamError> {
+    let canon_root = ctx
+        .root
+        .canonicalize()
+        .unwrap_or_else(|_| ctx.root.to_path_buf());
+    let mut active_stack = HashSet::new();
+    if let Ok(canon_src) = Path::new(ctx.source).canonicalize()
+        && canon_src.starts_with(&canon_root)
+    {
+        active_stack.insert(canon_src);
+    }
+
+    let mut attrs: HashMap<String, String> = HashMap::new();
+    let mut total_bytes = src.len() as u64;
+    let mut out = String::with_capacity(src.len());
+    preprocess_file(
+        src,
+        ctx.base_dir,
+        &canon_root,
+        ctx,
+        opts,
+        0,
+        &mut active_stack,
+        &mut attrs,
+        &mut total_bytes,
+        &mut out,
+    )?;
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn preprocess_file(
+    src: &str,
+    current_dir: &Path,
+    canon_root: &Path,
+    ctx: &ReadCtx<'_>,
+    opts: AsciiDocOptions,
+    include_depth: usize,
+    active_stack: &mut HashSet<PathBuf>,
+    attrs: &mut HashMap<String, String>,
+    total_bytes: &mut u64,
+    out: &mut String,
+) -> Result<(), StreamError> {
+    let mut cond_stack: Vec<bool> = Vec::new();
+    let mut verbatim_delim: Option<String> = None;
+
+    for line in src.lines() {
+        let trimmed = line.trim();
+
+        // Track delimited verbatim/comment blocks so directives inside them aren't expanded
+        if let Some(ref delim) = verbatim_delim {
+            out.push_str(line);
+            out.push('\n');
+            if trimmed == delim {
+                verbatim_delim = None;
+            }
+            continue;
+        }
+        if is_delim_line(trimmed, '-', 4)
+            || is_delim_line(trimmed, '.', 4)
+            || is_delim_line(trimmed, '+', 4)
+            || is_delim_line(trimmed, '/', 4)
+        {
+            verbatim_delim = Some(trimmed.to_string());
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        // Conditionals: ifdef:: / ifndef:: / endif::
+        if let Some(cond_res) = handle_conditional(trimmed, attrs, &mut cond_stack) {
+            if let Some(inline_text) = cond_res {
+                let expanded = expand_attributes(inline_text, attrs, ctx)?;
+                append_bounded(out, &expanded, total_bytes, ctx.limits.max_file_bytes)?;
+                out.push('\n');
+            }
+            continue;
+        }
+
+        if cond_stack.iter().any(|&active| !active) {
+            continue;
+        }
+
+        // Attribute definition `:name: value` or unset `:!name:` / `:name!:`
+        if let Some((name, val_opt)) = parse_attribute_def(trimmed) {
+            match val_opt {
+                Some(val) => {
+                    let expanded = expand_attributes(val, attrs, ctx)?;
+                    attrs.insert(name.to_string(), expanded);
+                }
+                None => {
+                    attrs.remove(name);
+                }
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        // Include directive: `include::target[lines=...,tag=...]`
+        if let Some((raw_target, raw_opts)) = parse_include_directive(trimmed) {
+            let target = expand_attributes(raw_target, attrs, ctx)?;
+            handle_include(
+                &target,
+                raw_opts,
+                current_dir,
+                canon_root,
+                ctx,
+                opts,
+                include_depth,
+                active_stack,
+                attrs,
+                total_bytes,
+                out,
+            )?;
+            continue;
+        }
+
+        // Regular line: expand `{name}` attributes safely
+        let expanded = expand_attributes(line, attrs, ctx)?;
+        if expanded.len() > line.len() {
+            let delta = (expanded.len() - line.len()) as u64;
+            *total_bytes = total_bytes.saturating_add(delta);
+            if *total_bytes > ctx.limits.max_file_bytes {
+                return Err(StreamError::new(format!(
+                    "asciidoc expanded size exceeds max_file_bytes ({})",
+                    ctx.limits.max_file_bytes
+                )));
+            }
+        }
+        out.push_str(&expanded);
+        out.push('\n');
+    }
+    Ok(())
+}
+
+fn append_bounded(
+    out: &mut String,
+    text: &str,
+    total_bytes: &mut u64,
+    limit: u64,
+) -> Result<(), StreamError> {
+    *total_bytes = total_bytes.saturating_add(text.len() as u64);
+    if *total_bytes > limit {
+        return Err(StreamError::new(format!(
+            "asciidoc expanded size exceeds max_file_bytes ({limit})"
+        )));
+    }
+    out.push_str(text);
+    Ok(())
+}
+
+fn expand_attributes(
+    input: &str,
+    attrs: &HashMap<String, String>,
+    ctx: &ReadCtx<'_>,
+) -> Result<String, StreamError> {
+    if !input.contains('{') || attrs.is_empty() {
+        return Ok(input.to_string());
+    }
+    let mut current = input.to_string();
+    let mut depth = 0;
+    while depth < MAX_ATTR_EXPANSION_DEPTH {
+        let mut next = String::with_capacity(current.len());
+        let mut changed = false;
+        let mut pos = 0;
+        while pos < current.len() {
+            let rest = &current[pos..];
+            if rest.starts_with("\\{") {
+                next.push('{');
+                pos += 2;
+                continue;
+            }
+            if rest.starts_with('{')
+                && let Some(close) = rest[1..].find('}')
+            {
+                let key = &rest[1..1 + close];
+                if !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                    && let Some(val) = attrs.get(key)
+                {
+                    if next.len() + val.len() > ctx.limits.max_file_bytes as usize {
+                        return Err(StreamError::new(format!(
+                            "asciidoc attribute expansion exceeds max_file_bytes ({})",
+                            ctx.limits.max_file_bytes
+                        )));
+                    }
+                    next.push_str(val);
+                    pos += close + 2;
+                    changed = true;
+                    continue;
+                }
+            }
+            let ch = rest.chars().next().unwrap();
+            next.push(ch);
+            pos += ch.len_utf8();
+        }
+        current = next;
+        if !changed {
+            break;
+        }
+        depth += 1;
+        if depth == MAX_ATTR_EXPANSION_DEPTH && current.contains('{') {
+            ctx.report.warn(
+                "asciidoc-attr-depth-exceeded",
+                ctx.source,
+                "attribute expansion depth limit (8) reached",
+            );
+            break;
+        }
+    }
+    Ok(current)
+}
+
+fn parse_attribute_def(trimmed: &str) -> Option<(&str, Option<&str>)> {
+    let rest = trimmed.strip_prefix(':')?;
+    let (raw_name, val) = rest.split_once(':')?;
+    if raw_name.is_empty() || raw_name.contains(' ') {
+        return None;
+    }
+    if let Some(name) = raw_name.strip_prefix('!') {
+        return (!name.is_empty()).then_some((name, None));
+    }
+    if let Some(name) = raw_name.strip_suffix('!') {
+        return (!name.is_empty()).then_some((name, None));
+    }
+    if raw_name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        Some((raw_name, Some(val.trim())))
+    } else {
+        None
+    }
+}
+
+fn handle_conditional<'a>(
+    trimmed: &'a str,
+    attrs: &HashMap<String, String>,
+    cond_stack: &mut Vec<bool>,
+) -> Option<Option<&'a str>> {
+    if trimmed.starts_with("endif::") && trimmed.ends_with(']') {
+        cond_stack.pop();
+        return Some(None);
+    }
+    let (negate, rest) = if let Some(r) = trimmed.strip_prefix("ifdef::") {
+        (false, r)
+    } else if let Some(r) = trimmed.strip_prefix("ifndef::") {
+        (true, r)
+    } else {
+        return None;
+    };
+
+    let open = rest.find('[')?;
+    if !rest.ends_with(']') {
+        return None;
+    }
+    let expr = rest[..open].trim();
+    let inline = &rest[open + 1..rest.len() - 1];
+    let defined = if expr.contains('+') {
+        expr.split('+').all(|k| attrs.contains_key(k.trim()))
+    } else {
+        expr.split(',').any(|k| attrs.contains_key(k.trim()))
+    };
+    let active = if negate { !defined } else { defined };
+
+    if inline.is_empty() {
+        cond_stack.push(active);
+        Some(None)
+    } else if active && cond_stack.iter().all(|&c| c) {
+        Some(Some(inline))
+    } else {
+        Some(None)
+    }
+}
+
+fn parse_include_directive(trimmed: &str) -> Option<(&str, &str)> {
+    let rest = trimmed.strip_prefix("include::")?;
+    let open = rest.find('[')?;
+    if !rest.ends_with(']') {
+        return None;
+    }
+    let target = rest[..open].trim();
+    let opts = &rest[open + 1..rest.len() - 1];
+    (!target.is_empty()).then_some((target, opts))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_include(
+    target: &str,
+    raw_opts: &str,
+    current_dir: &Path,
+    canon_root: &Path,
+    ctx: &ReadCtx<'_>,
+    opts: AsciiDocOptions,
+    include_depth: usize,
+    active_stack: &mut HashSet<PathBuf>,
+    attrs: &mut HashMap<String, String>,
+    total_bytes: &mut u64,
+    out: &mut String,
+) -> Result<(), StreamError> {
+    if !opts.allow_includes {
+        ctx.report.warn(
+            "asciidoc-include-blocked",
+            ctx.source,
+            format!("include::{target} blocked by policy (asciidoc_allow_includes = false)"),
+        );
+        return Ok(());
+    }
+    if include_depth >= opts.max_include_depth {
+        ctx.report.warn(
+            "asciidoc-include-depth",
+            ctx.source,
+            format!(
+                "include::{target} exceeded max_include_depth ({})",
+                opts.max_include_depth
+            ),
+        );
+        return Ok(());
+    }
+
+    let candidate = current_dir.join(target);
+    let is_symlink =
+        std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink());
+    let canon_target = match candidate.canonicalize() {
+        Ok(p) => p,
+        Err(_) => {
+            if is_symlink {
+                ctx.report.warn(
+                    "asciidoc-include-blocked",
+                    ctx.source,
+                    format!("include::{target} symlink rejected"),
+                );
+            } else {
+                ctx.report.warn(
+                    "asciidoc-include-missing",
+                    ctx.source,
+                    format!("include::{target} not found"),
+                );
+            }
+            return Ok(());
+        }
+    };
+
+    if !canon_target.starts_with(canon_root) {
+        ctx.report.warn(
+            "asciidoc-include-blocked",
+            ctx.source,
+            format!("include::{target} escapes input root and was blocked"),
+        );
+        return Ok(());
+    }
+
+    if active_stack.contains(&canon_target) {
+        ctx.report.warn(
+            "asciidoc-include-cycle",
+            ctx.source,
+            format!("circular include detected for {target}"),
+        );
+        return Ok(());
+    }
+
+    let meta = match std::fs::metadata(&canon_target) {
+        Ok(m) => m,
+        Err(e) => {
+            ctx.report.warn(
+                "asciidoc-include-missing",
+                ctx.source,
+                format!("failed to stat include::{target}: {e}"),
+            );
+            return Ok(());
+        }
+    };
+
+    if total_bytes.saturating_add(meta.len()) > ctx.limits.max_file_bytes {
+        ctx.report.warn(
+            "asciidoc-include-limit",
+            ctx.source,
+            format!(
+                "include::{target} exceeds aggregate max_file_bytes ({})",
+                ctx.limits.max_file_bytes
+            ),
+        );
+        return Ok(());
+    }
+
+    let raw_content = match std::fs::read_to_string(&canon_target) {
+        Ok(s) => s,
+        Err(e) => {
+            ctx.report.warn(
+                "asciidoc-include-missing",
+                ctx.source,
+                format!("failed to read include::{target}: {e}"),
+            );
+            return Ok(());
+        }
+    };
+
+    *total_bytes = total_bytes.saturating_add(raw_content.len() as u64);
+    let filtered = filter_include_content(&raw_content, raw_opts);
+    let next_dir = canon_target.parent().unwrap_or(canon_root);
+
+    active_stack.insert(canon_target.clone());
+    let res = preprocess_file(
+        &filtered,
+        next_dir,
+        canon_root,
+        ctx,
+        opts,
+        include_depth + 1,
+        active_stack,
+        attrs,
+        total_bytes,
+        out,
+    );
+    active_stack.remove(&canon_target);
+    res
+}
+
+fn filter_include_content(content: &str, raw_opts: &str) -> String {
+    let mut lines_spec: Option<&str> = None;
+    let mut tag_spec: Option<&str> = None;
+    for part in raw_opts.split(',') {
+        let p = part.trim();
+        if let Some((k, v)) = p.split_once('=') {
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            match k.trim() {
+                "lines" => lines_spec = Some(v),
+                "tag" | "tags" => tag_spec = Some(v),
+                _ => {}
+            }
+        }
+    }
+
+    let all_lines: Vec<&str> = content.lines().collect();
+    if let Some(tag_val) = tag_spec {
+        let wanted: Vec<&str> = tag_val.split(';').map(str::trim).collect();
+        let mut selected = Vec::new();
+        let mut active_tag: Option<&str> = None;
+        for line in &all_lines {
+            let t = line.trim();
+            if let Some(tag_name) = parse_tag_marker(t, "tag::") {
+                if wanted.contains(&tag_name) {
+                    active_tag = Some(tag_name);
+                }
+                continue;
+            }
+            if let Some(end_name) = parse_tag_marker(t, "end::") {
+                if active_tag == Some(end_name) {
+                    active_tag = None;
+                }
+                continue;
+            }
+            if active_tag.is_some() {
+                selected.push(*line);
+            }
+        }
+        return selected.join("\n");
+    }
+
+    if let Some(spec) = lines_spec {
+        let mut selected = Vec::new();
+        for range in spec.split(';') {
+            let r = range.trim();
+            if let Some((a, b)) = r.split_once("..") {
+                let start = a.trim().parse::<usize>().unwrap_or(1).max(1);
+                let end = if b.trim().is_empty() || b.trim() == "-1" {
+                    all_lines.len()
+                } else {
+                    b.trim().parse::<usize>().unwrap_or(all_lines.len())
+                };
+                for line_no in start..=end.min(all_lines.len()) {
+                    selected.push(all_lines[line_no - 1]);
+                }
+            } else if let Ok(single) = r.parse::<usize>()
+                && single >= 1
+                && single <= all_lines.len()
+            {
+                selected.push(all_lines[single - 1]);
+            }
+        }
+        return selected.join("\n");
+    }
+
+    content.to_string()
+}
+
+fn parse_tag_marker<'a>(trimmed: &'a str, prefix: &str) -> Option<&'a str> {
+    let idx = trimmed.find(prefix)?;
+    let rest = &trimmed[idx + prefix.len()..];
+    let end = rest.find("[]")?;
+    Some(rest[..end].trim())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1513,5 +2054,132 @@ Visit https://example.com[Example] or <<sec-one,Section One>> with stem:[a^2 + b
                 })
             )));
         });
+    }
+
+    #[test]
+    fn expands_bounded_attributes_and_safe_conditionals() {
+        let src = r#":product: wdconv
+:nested: {product}-v3
+:bomb0: AAAAAAAAAA
+:bomb1: {bomb0}{bomb0}
+:bomb2: {bomb1}{bomb1}
+:bomb3: {bomb2}{bomb2}
+:bomb4: {bomb3}{bomb3}
+:bomb5: {bomb4}{bomb4}
+:bomb6: {bomb5}{bomb5}
+:bomb7: {bomb6}{bomb6}
+:bomb8: {bomb7}{bomb7}
+:bomb9: {bomb8}{bomb8}
+
+Welcome to {nested}.
+
+ifdef::product[]
+Product is defined.
+endif::[]
+
+ifndef::PATH[]
+OS env PATH is NOT leaked into AsciiDoc attributes.
+endif::[]
+
+ifdef::missing_attr[Should not appear.]
+"#;
+        with_asciidoc(src, RawPolicy::Strip, |_meta, events, _report| {
+            let text_all: String = events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Atom(Atom::Text(t)) => Some(*t),
+                    _ => None,
+                })
+                .collect();
+            assert!(text_all.contains("Welcome to wdconv-v3."));
+            assert!(text_all.contains("Product is defined."));
+            assert!(text_all.contains("OS env PATH is NOT leaked"));
+            assert!(!text_all.contains("Should not appear."));
+        });
+
+        let rec_src = ":a: {b}\n:b: {a}\n\n{a}\n";
+        with_asciidoc(rec_src, RawPolicy::Strip, |_meta, _events, report| {
+            assert!(report.has_code("asciidoc-attr-depth-exceeded"));
+        });
+    }
+
+    #[test]
+    fn enforces_r7_include_confinement_cycles_and_filters() {
+        let tmp = std::env::temp_dir().join(format!("wdconv-adoc-r7-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("book");
+        std::fs::create_dir_all(&root).unwrap();
+
+        std::fs::write(
+            root.join("snippet.adoc"),
+            "// tag::intro[]\nIncluded *intro* text.\n// end::intro[]\nIgnored tail.\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("a.adoc"), "From A.\ninclude::b.adoc[]\n").unwrap();
+        std::fs::write(root.join("b.adoc"), "From B.\ninclude::a.adoc[]\n").unwrap();
+        std::fs::write(tmp.join("secret.txt"), "TOP SECRET").unwrap();
+
+        let src = r#"= Main
+
+include::snippet.adoc[tag=intro]
+
+include::../secret.txt[]
+
+include::a.adoc[]
+"#;
+        let arena = Bump::new();
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let main_path = root.join("main.adoc");
+        let main_src_name = main_path.to_string_lossy().into_owned();
+        let ctx = ReadCtx {
+            assets: &assets,
+            report: &report,
+            root: &root,
+            base_dir: &root,
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: &main_src_name,
+        };
+        let out = read_asciidoc(&arena, src, &ctx);
+        let events: Vec<_> = out.events.map(|r| r.unwrap()).collect();
+
+        let text_all: String = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Atom(Atom::Text(t)) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert!(text_all.contains("Included "));
+        assert!(text_all.contains("intro"));
+        assert!(!text_all.contains("Ignored tail."));
+        assert!(!text_all.contains("TOP SECRET"));
+        assert!(text_all.contains("From A."));
+        assert!(text_all.contains("From B."));
+
+        assert!(report.has_code("asciidoc-include-blocked"));
+        assert!(report.has_code("asciidoc-include-cycle"));
+
+        let report_no_inc = Report::new();
+        let ctx2 = ReadCtx {
+            assets: &assets,
+            report: &report_no_inc,
+            root: &root,
+            base_dir: &root,
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: &main_src_name,
+        };
+        let opts_off = AsciiDocOptions {
+            allow_includes: false,
+            max_include_depth: 16,
+        };
+        let out2 = read_asciidoc_with_options(&arena, "include::snippet.adoc[]\n", &ctx2, opts_off);
+        let _: Vec<_> = out2.events.map(|r| r.unwrap()).collect();
+        assert!(report_no_inc.has_code("asciidoc-include-blocked"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
