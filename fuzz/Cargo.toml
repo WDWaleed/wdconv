@@ -38,3 +38,9 @@ name = "asciidoc_reader"
 path = "fuzz_targets/asciidoc_reader.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "ipynb_reader"
+path = "fuzz_targets/ipynb_reader.rs"
+test = false
+doc = false

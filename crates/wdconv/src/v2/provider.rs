@@ -9,8 +9,8 @@ use wdconv_ir::ReadOutput;
 use wdconv_pandoc::PandocReader;
 use wdconv_readers::epub::read_epub_chapter_from_bytes;
 use wdconv_readers::{
-    AsciiDocOptions, DocxTrackedChanges, MarkdownReader, ReadCtx, ReaderRegistry,
-    read_asciidoc_with_options, read_docx_with_options,
+    AsciiDocOptions, DocxTrackedChanges, IpynbOptions, MarkdownReader, ReadCtx, ReaderRegistry,
+    read_asciidoc_with_options, read_docx_with_options, read_ipynb_with_options,
 };
 use wdconv_writers::ChapterProvider;
 
@@ -23,6 +23,7 @@ pub struct FsProvider<'p> {
     pub raw: RawPolicy,
     pub docx_tracked_changes: DocxTrackedChanges,
     pub asciidoc: AsciiDocOptions,
+    pub ipynb: IpynbOptions,
     pub input_format: Option<&'p str>,
 }
 
@@ -152,6 +153,8 @@ impl ChapterProvider for FsProvider<'_> {
             .unwrap_or(&MarkdownReader);
         let mut out = if reader.id() == "asciidoc" {
             read_asciidoc_with_options(&arena, text_slice, &ctx, self.asciidoc)
+        } else if reader.id() == "ipynb" {
+            read_ipynb_with_options(&arena, text_slice, &ctx, self.ipynb)
         } else {
             reader.read(&arena, text_slice, &ctx)
         };

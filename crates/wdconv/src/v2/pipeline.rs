@@ -604,6 +604,9 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         allow_includes: cfg.input.asciidoc_allow_includes.unwrap_or(true),
         max_include_depth: cfg.input.asciidoc_max_include_depth.unwrap_or(16),
     };
+    let ipynb_opts = wdconv_readers::IpynbOptions {
+        max_output_bytes: cfg.input.ipynb_max_output_bytes.unwrap_or(4 * 1024 * 1024),
+    };
     if let Some(ref fmt) = opts.input_format {
         let mut registry = wdconv_readers::ReaderRegistry::with_defaults();
         registry.register(Box::new(wdconv_pandoc::PandocReader));
@@ -659,6 +662,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         raw,
         docx_tracked_changes,
         asciidoc: asciidoc_opts,
+        ipynb: ipynb_opts,
         input_format: opts.input_format.as_deref(),
     };
     let index_provider = FilteredProvider {
@@ -728,6 +732,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         raw,
         docx_tracked_changes,
         asciidoc: asciidoc_opts,
+        ipynb: ipynb_opts,
         input_format: opts.input_format.as_deref(),
     };
     let provider = FilteredProvider {

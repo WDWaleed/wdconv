@@ -26,6 +26,6 @@ pub use html::read_html;
 pub use ipynb::{IpynbOptions, read_ipynb, read_ipynb_with_options};
 pub use markdown::{read_markdown, split_front_matter};
 pub use registry::{
-    AsciiDocReader, HtmlReader, MarkdownReader, Reader, ReaderRegistry, TypstReader,
+    AsciiDocReader, HtmlReader, IpynbReader, MarkdownReader, Reader, ReaderRegistry, TypstReader,
 };
 pub use typst::read_typst;

@@ -5,7 +5,7 @@ use wdconv_core::{ChapterEntry, Error, Limits, Report, Result, split_front_matte
 
 pub const SOURCE_EXTS: &[&str] = &[
     "md", "markdown", "html", "htm", "xhtml", "json", "pandoc", "docx", "typ", "typst", "adoc",
-    "asciidoc",
+    "asciidoc", "ipynb",
 ];
 
 fn is_source(p: &Path) -> bool {

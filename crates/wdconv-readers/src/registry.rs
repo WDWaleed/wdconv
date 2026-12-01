@@ -124,6 +124,32 @@ impl Reader for AsciiDocReader {
     }
 }
 
+/// Reader for Jupyter Notebook (`.ipynb`, nbformat v4) documents.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct IpynbReader;
+
+impl Reader for IpynbReader {
+    fn id(&self) -> &'static str {
+        "ipynb"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["ipynb"]
+    }
+
+    fn sniff(&self, sample: &[u8]) -> bool {
+        let s = match std::str::from_utf8(sample) {
+            Ok(s) => s.trim_start(),
+            Err(_) => return false,
+        };
+        s.starts_with('{') && s.contains("\"cells\"") && s.contains("\"nbformat\"")
+    }
+
+    fn read<'a>(&self, arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
+        crate::ipynb::read_ipynb(arena, src, ctx)
+    }
+}
+
 /// Registry of readers supporting format lookup by explicit id, file extension, or content sniffing.
 pub struct ReaderRegistry {
     readers: Vec<Box<dyn Reader>>,
@@ -143,13 +169,14 @@ impl ReaderRegistry {
         }
     }
 
-    /// Create a registry pre-populated with standard Markdown, HTML, Typst, and AsciiDoc readers.
+    /// Create a registry pre-populated with standard Markdown, HTML, Typst, AsciiDoc, and Jupyter readers.
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
         reg.register(Box::new(MarkdownReader));
         reg.register(Box::new(HtmlReader));
         reg.register(Box::new(TypstReader));
         reg.register(Box::new(AsciiDocReader));
+        reg.register(Box::new(IpynbReader));
         reg
     }
 

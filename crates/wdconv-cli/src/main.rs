@@ -90,6 +90,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
                 || e.eq_ignore_ascii_case("adoc")
                 || e.eq_ignore_ascii_case("asciidoc")
                 || e.eq_ignore_ascii_case("asc")
+                || e.eq_ignore_ascii_case("ipynb")
         });
 
     if args.v2 || args.from.is_some() || args.to.is_some() || output_ext_v2 || input_is_v2_ext {
