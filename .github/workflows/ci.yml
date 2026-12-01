@@ -137,6 +137,38 @@ jobs:
       - name: Security audit check
         run: cargo audit
 
+  ffi:
+    name: C ABI, Header, Miri & ASan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain (stable + nightly)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: nightly
+          components: miri
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build wdconv-ffi shared/static library and run C smoke test
+        run: |
+          cargo build --release -p wdconv-ffi
+          cc crates/wdconv-ffi/tests/c_smoke.c \
+            -I crates/wdconv-ffi/include \
+            target/release/libwdconv_ffi.a \
+            -lpthread -ldl -lm \
+            -o /tmp/c_smoke
+          /tmp/c_smoke
+
+      - name: Run Miri on FFI boundary tests
+        run: cargo +nightly miri test -p wdconv-ffi --test ffi_safety
+
+      - name: Run AddressSanitizer on wdconv-ffi
+        run: RUSTFLAGS="-Z sanitizer=address" cargo +nightly test -p wdconv-ffi --target x86_64-unknown-linux-gnu
+
   benchmark:
     name: Performance Benchmarks
     runs-on: ubuntu-latest
