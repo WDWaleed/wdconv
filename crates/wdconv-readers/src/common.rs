@@ -42,6 +42,11 @@ pub(crate) fn resolve_image<'a>(arena: &'a Bump, ctx: &ReadCtx<'_>, url: &str) -
     if url.is_empty() {
         return "";
     }
+    if let Some(asset_name) = url.strip_prefix("asset:")
+        && ctx.assets.get(asset_name).is_some()
+    {
+        return arena.alloc_str(url);
+    }
     if url_has_scheme(url) {
         let lower = url.to_ascii_lowercase();
         if lower.starts_with("http://") || lower.starts_with("https://") {

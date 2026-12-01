@@ -19,6 +19,8 @@ pulldown-cmark.workspace = true
 scraper.workspace = true
 ego-tree.workspace = true
 quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 typst-syntax.workspace = true
 zip.workspace = true
 
