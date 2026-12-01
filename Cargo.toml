@@ -68,6 +68,7 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }
 sha2 = "0.10"
 typst = "0.13.1"
+typst-syntax = "0.13.1"
 typst-pdf = "0.13.1"
 typst-assets = { version = "0.13.1", features = ["fonts"] }
 minijinja = { version = "2.7", features = ["fuel"] }
