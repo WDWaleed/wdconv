@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **M25 (`e78512b`, `db83804`, `18271c2`):** Added read-only Typst markup reader (`TypstReader` via `typst-syntax = "0.13.1"`):
+  - Parses `.typ` / `.typst` headings, paragraphs, emphasis/strong/code, bullet/numbered/term lists, labels/refs, literal `#link`/`#image`/`#table`/`#figure`/`#quote`/`#footnote` calls, and Typst math (`$...$`) into IR without evaluating Typst code.
+  - Enforces non-evaluation blockade (`"typst-eval-unsupported"` diagnostics on `#let`, `#set`, `#show`, `#import`, `#include`, `#for`, `#while`, `#if`, `#eval`, `#read`, etc.), `Limits::max_nesting` depth cap, URL scheme allow-list, root-confined `#image` resolution, and `RawPolicy`.
+  - Registered `TypstReader` in `ReaderRegistry::with_defaults()`, added `"typ"` / `"typst"` to `SOURCE_EXTS`, wired `-f` / `--from <FORMAT>` in `wdconv-cli` and `ConvertOptions::input_format`, and added `fuzz/fuzz_targets/typst_reader.rs`.
+
 ### Security
 
 - **M25.0a (`11b675f`):** Upgraded `wasmtime` from `34.0.2` to `50.0.3` (`>= 50.0.2`) in `Cargo.toml` / `Cargo.lock` and dropped the unused `"component-model"` feature (retaining `["cranelift", "runtime"]`), resolving 27 `wasmtime` security advisories.

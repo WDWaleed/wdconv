@@ -1139,7 +1139,7 @@ fn extract_raw_parts(node: &SyntaxNode) -> (String, String) {
     (lang, code)
 }
 
-fn extract_ref_parts<'a>(node: &'a SyntaxNode) -> (&'a str, Option<&'a SyntaxNode>) {
+fn extract_ref_parts(node: &SyntaxNode) -> (&str, Option<&SyntaxNode>) {
     let mut target = "";
     let mut supplement = None;
     for child in node.children() {
