@@ -1,6 +1,7 @@
 //! Jupyter Notebook (`.ipynb`, nbformat v4) reader producing IR [`Event`]s.
 
 use crate::common::ReadCtx;
+use crate::html::read_html;
 use crate::markdown::read_markdown;
 use bumpalo::Bump;
 use serde::Deserialize;
@@ -8,14 +9,46 @@ use std::collections::{BTreeMap, VecDeque};
 use wdconv_core::{RawPolicy, extract_first_markdown_h1};
 use wdconv_ir::*;
 
+/// Configuration options for the Jupyter Notebook reader (M27.2).
+#[derive(Debug, Clone, Copy)]
+pub struct IpynbOptions {
+    /// Maximum byte size per cell output (default: 4 MiB; aggregate cap is 4x, min 16 MiB).
+    pub max_output_bytes: u64,
+}
+
+impl Default for IpynbOptions {
+    fn default() -> Self {
+        Self {
+            max_output_bytes: 4 * 1024 * 1024,
+        }
+    }
+}
+
 /// Parse an `.ipynb` (nbformat v4) JSON notebook into a fallible IR [`ReadOutput`].
 pub fn read_ipynb<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
+    read_ipynb_with_options(arena, src, ctx, IpynbOptions::default())
+}
+
+/// Parse an `.ipynb` (nbformat v4) JSON notebook into a fallible IR [`ReadOutput`] with options.
+pub fn read_ipynb_with_options<'a>(
+    arena: &'a Bump,
+    src: &'a str,
+    ctx: &'a ReadCtx<'a>,
+    opts: IpynbOptions,
+) -> ReadOutput<'a> {
     if src.len() as u64 > ctx.limits.max_file_bytes {
         let err = StreamError::new(format!(
             "ipynb source exceeds max_file_bytes ({} > {})",
             src.len(),
             ctx.limits.max_file_bytes
         ));
+        return ReadOutput {
+            meta: ChapterMeta::default(),
+            events: Box::new(std::iter::once(Err(err))),
+        };
+    }
+
+    if let Err(err) = check_json_nesting(src, ctx.limits.max_nesting) {
         return ReadOutput {
             meta: ChapterMeta::default(),
             events: Box::new(std::iter::once(Err(err))),
@@ -71,6 +104,8 @@ pub fn read_ipynb<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> Re
 
     let mut events: VecDeque<Result<Event<'a>, StreamError>> = VecDeque::new();
     let lang_ref = arena.alloc_str(lang);
+    let agg_cap = opts.max_output_bytes.saturating_mul(4);
+    let mut agg_output_bytes: u64 = 0;
 
     for cell in &nb.cells {
         match cell.cell_type.as_str() {
@@ -94,6 +129,17 @@ pub fn read_ipynb<'a>(arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> Re
                     })));
                     events.push_back(Ok(Event::Atom(Atom::Text(arena.alloc_str(&code)))));
                     events.push_back(Ok(Event::End(TagKind::CodeBlock)));
+                }
+                for output in &cell.outputs {
+                    process_output(
+                        arena,
+                        output,
+                        ctx,
+                        opts.max_output_bytes,
+                        agg_cap,
+                        &mut agg_output_bytes,
+                        &mut events,
+                    );
                 }
             }
             "raw" => {
@@ -305,6 +351,334 @@ struct Cell {
     source: SourceField,
     #[serde(default)]
     attachments: BTreeMap<String, BTreeMap<String, SourceField>>,
+    #[serde(default)]
+    outputs: Vec<CellOutput>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CellOutput {
+    output_type: String,
+    #[serde(default)]
+    text: Option<SourceField>,
+    #[serde(default)]
+    data: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    ename: Option<String>,
+    #[serde(default)]
+    evalue: Option<String>,
+    #[serde(default)]
+    traceback: Vec<String>,
+}
+
+fn check_json_nesting(src: &str, max_nesting: usize) -> Result<(), StreamError> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for b in src.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth += 1;
+                if depth > max_nesting {
+                    return Err(StreamError::new(format!(
+                        "ipynb JSON nesting depth {depth} exceeds limit {max_nesting}"
+                    )));
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn process_output<'a>(
+    arena: &'a Bump,
+    output: &CellOutput,
+    ctx: &'a ReadCtx<'a>,
+    per_output_cap: u64,
+    agg_cap: u64,
+    agg_used: &mut u64,
+    events: &mut VecDeque<Result<Event<'a>, StreamError>>,
+) {
+    match output.output_type.as_str() {
+        "stream" => {
+            if let Some(ref text_field) = output.text {
+                let cleaned = strip_ansi(&text_field.as_string());
+                emit_bounded_output_code(
+                    arena,
+                    &cleaned,
+                    ctx,
+                    per_output_cap,
+                    agg_cap,
+                    agg_used,
+                    events,
+                );
+            }
+        }
+        "error" => {
+            let mut lines = Vec::new();
+            if !output.traceback.is_empty() {
+                for frame in &output.traceback {
+                    lines.push(strip_ansi(frame));
+                }
+            } else if output.ename.is_some() || output.evalue.is_some() {
+                let name = output.ename.as_deref().unwrap_or("Error");
+                let val = output.evalue.as_deref().unwrap_or("");
+                lines.push(strip_ansi(&format!("{name}: {val}")));
+            }
+            let joined = lines.join("\n");
+            if !joined.trim().is_empty() {
+                emit_bounded_output_code(
+                    arena,
+                    &joined,
+                    ctx,
+                    per_output_cap,
+                    agg_cap,
+                    agg_used,
+                    events,
+                );
+            }
+        }
+        "execute_result" | "display_data" => {
+            // 1. Check for base64 raster/vector images (prefer PNG/JPEG/WebP/SVG)
+            let mut emitted_image = false;
+            for mime in ["image/png", "image/jpeg", "image/webp", "image/svg+xml"] {
+                if let Some(val) = output.data.get(mime)
+                    && let Some(b64) = json_value_as_string(val)
+                    && let Some(ext) = ext_for_image_mime(mime)
+                {
+                    let max_img = ctx.limits.max_image_bytes.min(per_output_cap);
+                    let remaining_agg = agg_cap.saturating_sub(*agg_used);
+                    let cap = max_img.min(remaining_agg);
+                    if let Some(bytes) = decode_base64(&b64, cap) {
+                        *agg_used = agg_used.saturating_add(bytes.len() as u64);
+                        match ctx
+                            .assets
+                            .register_bytes(bytes, ext, ctx.limits.max_image_bytes)
+                        {
+                            Ok(asset_url) => {
+                                let url_ref = arena.alloc_str(&asset_url);
+                                events.push_back(Ok(Event::Start(Tag::Paragraph)));
+                                events.push_back(Ok(Event::Start(Tag::Image {
+                                    url: url_ref,
+                                    title: "",
+                                    attr: None,
+                                })));
+                                events.push_back(Ok(Event::End(TagKind::Image)));
+                                events.push_back(Ok(Event::End(TagKind::Paragraph)));
+                                emitted_image = true;
+                                break;
+                            }
+                            Err(e) => {
+                                ctx.report.warn("image-rejected", ctx.source, e.to_string());
+                            }
+                        }
+                    } else {
+                        ctx.report.warn(
+                            "ipynb-output-truncated",
+                            ctx.source,
+                            format!("base64 {mime} output exceeds size limit or is invalid"),
+                        );
+                    }
+                }
+            }
+            if emitted_image {
+                return;
+            }
+
+            // 2. Rich HTML (`text/html`) gated by RawPolicy
+            if let Some(html_val) = output.data.get("text/html")
+                && let Some(html_str) = json_value_as_string(html_val)
+            {
+                let html_bounded = bound_text(&html_str, per_output_cap, agg_cap, agg_used, ctx);
+                match ctx.raw {
+                    RawPolicy::Strip => {
+                        ctx.report.warn(
+                            "raw-html-stripped",
+                            ctx.source,
+                            "rich text/html notebook output stripped",
+                        );
+                        // Fall back to text/plain if available
+                        if let Some(plain_val) = output.data.get("text/plain")
+                            && let Some(plain_str) = json_value_as_string(plain_val)
+                        {
+                            let cleaned = strip_ansi(&plain_str);
+                            emit_bounded_output_code(
+                                arena,
+                                &cleaned,
+                                ctx,
+                                per_output_cap,
+                                agg_cap,
+                                agg_used,
+                                events,
+                            );
+                        }
+                    }
+                    RawPolicy::Escape => {
+                        events.push_back(Ok(Event::Start(Tag::Paragraph)));
+                        events
+                            .push_back(Ok(Event::Atom(Atom::Text(arena.alloc_str(&html_bounded)))));
+                        events.push_back(Ok(Event::End(TagKind::Paragraph)));
+                    }
+                    RawPolicy::Allow => {
+                        let html_alloc = arena.alloc_str(&html_bounded);
+                        let out = read_html(arena, html_alloc, ctx);
+                        for ev in out.events {
+                            events.push_back(ev);
+                        }
+                    }
+                }
+                return;
+            }
+
+            // 3. Plain text fallback (`text/plain`)
+            if let Some(plain_val) = output.data.get("text/plain")
+                && let Some(plain_str) = json_value_as_string(plain_val)
+            {
+                let cleaned = strip_ansi(&plain_str);
+                emit_bounded_output_code(
+                    arena,
+                    &cleaned,
+                    ctx,
+                    per_output_cap,
+                    agg_cap,
+                    agg_used,
+                    events,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn json_value_as_string(val: &serde_json::Value) -> Option<String> {
+    match val {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Array(arr) => {
+            let mut out = String::new();
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    out.push_str(s);
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+fn bound_text(
+    text: &str,
+    per_output_cap: u64,
+    agg_cap: u64,
+    agg_used: &mut u64,
+    ctx: &ReadCtx<'_>,
+) -> String {
+    let remaining_agg = agg_cap.saturating_sub(*agg_used);
+    let max_bytes = per_output_cap.min(remaining_agg) as usize;
+    if text.len() > max_bytes {
+        ctx.report.warn(
+            "ipynb-output-truncated",
+            ctx.source,
+            format!("notebook output truncated to {max_bytes} bytes"),
+        );
+        let mut end = max_bytes;
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        *agg_used = agg_used.saturating_add(end as u64);
+        text[..end].to_string()
+    } else {
+        *agg_used = agg_used.saturating_add(text.len() as u64);
+        text.to_string()
+    }
+}
+
+fn emit_bounded_output_code<'a>(
+    arena: &'a Bump,
+    text: &str,
+    ctx: &ReadCtx<'_>,
+    per_output_cap: u64,
+    agg_cap: u64,
+    agg_used: &mut u64,
+    events: &mut VecDeque<Result<Event<'a>, StreamError>>,
+) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let bounded = bound_text(text, per_output_cap, agg_cap, agg_used, ctx);
+    if bounded.is_empty() {
+        return;
+    }
+    events.push_back(Ok(Event::Start(Tag::CodeBlock {
+        lang: "",
+        attr: None,
+    })));
+    events.push_back(Ok(Event::Atom(Atom::Text(arena.alloc_str(&bounded)))));
+    events.push_back(Ok(Event::End(TagKind::CodeBlock)));
+}
+
+/// Strip ANSI CSI (`\x1b[...`), OSC (`\x1b]...\x07|\x1b\\`), and 2-byte ESC sequences.
+pub(crate) fn strip_ansi(input: &str) -> String {
+    if !input.contains('\x1b') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b {
+            i += 1;
+            if i >= bytes.len() {
+                break;
+            }
+            if bytes[i] == b'[' {
+                // CSI sequence: ends at 0x40..=0x7E
+                i += 1;
+                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else if bytes[i] == b']' {
+                // OSC sequence: ends at BEL (0x07) or ST (`\x1b\\`)
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == 0x07 {
+                        i += 1;
+                        break;
+                    }
+                    if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+            } else {
+                // Other 2-byte escape sequence
+                i += 1;
+            }
+        } else {
+            let ch = input[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -409,5 +783,106 @@ mod tests {
                     .any(|e| matches!(e, Event::Start(Tag::CodeBlock { lang: "julia", .. })))
             );
         });
+    }
+
+    #[test]
+    fn strips_ansi_extracts_base64_images_and_gates_html_outputs() {
+        let src = r##"{
+  "nbformat": 4,
+  "metadata": { "kernelspec": { "language": "python" } },
+  "cells": [
+    {
+      "cell_type": "code",
+      "source": "print('hi')",
+      "outputs": [
+        {
+          "output_type": "stream",
+          "text": ["\u001b[31mRed Error\u001b[0m\n"]
+        },
+        {
+          "output_type": "execute_result",
+          "data": {
+            "text/html": ["<div><b>Bold</b><script>alert(1)</script></div>"],
+            "text/plain": ["fallback plain"]
+          }
+        },
+        {
+          "output_type": "display_data",
+          "data": {
+            "image/png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+          }
+        }
+      ]
+    }
+  ]
+}"##;
+        with_ipynb(src, RawPolicy::Strip, |_meta, events, assets, report| {
+            assert!(report.has_code("raw-html-stripped"));
+            assert_eq!(assets.list().len(), 1);
+            assert!(events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("Red Error") && !t.contains('\x1b')
+            )));
+            assert!(events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("fallback plain")
+            )));
+        });
+
+        with_ipynb(src, RawPolicy::Allow, |_meta, events, _assets, _report| {
+            assert!(events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("Bold")
+            )));
+            assert!(!events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("alert(1)")
+            )));
+        });
+    }
+
+    #[test]
+    fn rejects_oversized_base64_before_alloc_and_enforces_json_depth() {
+        let big_b64 = "A".repeat(256);
+        let src = format!(
+            r#"{{
+  "nbformat": 4,
+  "cells": [{{
+    "cell_type": "code",
+    "source": "x",
+    "outputs": [{{
+      "output_type": "display_data",
+      "data": {{ "image/png": "{big_b64}" }}
+    }}]
+  }}]
+}}"#
+        );
+        let arena = Bump::new();
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits {
+            max_image_bytes: 64,
+            max_nesting: 16,
+            ..Limits::default()
+        };
+        let ctx = ReadCtx {
+            assets: &assets,
+            report: &report,
+            root: Path::new("."),
+            base_dir: Path::new("."),
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: "bomb.ipynb",
+        };
+        let out = read_ipynb(&arena, &src, &ctx);
+        let _: Vec<_> = out.events.map(|r| r.unwrap()).collect();
+        assert_eq!(assets.list().len(), 0);
+        assert!(report.has_code("ipynb-output-truncated"));
+
+        let deep = format!("{}1{}", "[".repeat(30), "]".repeat(30));
+        let out_deep = read_ipynb(&arena, &deep, &ctx);
+        let errs: Vec<_> = out_deep.events.filter_map(Result::err).collect();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].message.contains("nesting depth"));
     }
 }

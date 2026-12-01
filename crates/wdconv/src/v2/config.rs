@@ -75,6 +75,8 @@ pub struct InputConfig {
     pub asciidoc_allow_includes: Option<bool>,
     /// Maximum AsciiDoc `include::` nesting depth (default: `16`).
     pub asciidoc_max_include_depth: Option<usize>,
+    /// Maximum byte size per Jupyter cell output (default: 4 MiB; 16 MiB aggregate).
+    pub ipynb_max_output_bytes: Option<u64>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -388,6 +390,7 @@ fn merge_input(child: InputConfig, base: InputConfig) -> InputConfig {
         asciidoc_max_include_depth: child
             .asciidoc_max_include_depth
             .or(base.asciidoc_max_include_depth),
+        ipynb_max_output_bytes: child.ipynb_max_output_bytes.or(base.ipynb_max_output_bytes),
     }
 }
 
