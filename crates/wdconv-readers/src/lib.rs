@@ -6,6 +6,7 @@
 //! check (S-16).
 
 mod archive;
+mod asciidoc;
 mod attr;
 mod citations;
 mod common;
@@ -17,6 +18,7 @@ mod registry;
 mod sub_super;
 mod typst;
 
+pub use asciidoc::read_asciidoc;
 pub use common::ReadCtx;
 pub use docx::{DocxTrackedChanges, read_docx, read_docx_with_options};
 pub use html::read_html;

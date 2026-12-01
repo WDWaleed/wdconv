@@ -4485,6 +4485,7 @@ dependencies = [
  "pulldown-cmark",
  "quick-xml 0.37.5",
  "scraper",
+ "typst-syntax",
  "wdconv-assets",
  "wdconv-core",
  "wdconv-ir",
