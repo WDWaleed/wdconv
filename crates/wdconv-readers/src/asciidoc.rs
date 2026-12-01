@@ -359,10 +359,9 @@ fn handle_conditional<'a>(
     }
     let (negate, rest) = if let Some(r) = trimmed.strip_prefix("ifdef::") {
         (false, r)
-    } else if let Some(r) = trimmed.strip_prefix("ifndef::") {
-        (true, r)
     } else {
-        return None;
+        let r = trimmed.strip_prefix("ifndef::")?;
+        (true, r)
     };
 
     let open = rest.find('[')?;

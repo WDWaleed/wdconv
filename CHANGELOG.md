@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Parses `.typ` / `.typst` headings, paragraphs, emphasis/strong/code, bullet/numbered/term lists, labels/refs, literal `#link`/`#image`/`#table`/`#figure`/`#quote`/`#footnote` calls, and Typst math (`$...$`) into IR without evaluating Typst code.
   - Enforces non-evaluation blockade (`"typst-eval-unsupported"` diagnostics on `#let`, `#set`, `#show`, `#import`, `#include`, `#for`, `#while`, `#if`, `#eval`, `#read`, etc.), `Limits::max_nesting` depth cap, URL scheme allow-list, root-confined `#image` resolution, and `RawPolicy`.
   - Registered `TypstReader` in `ReaderRegistry::with_defaults()`, added `"typ"` / `"typst"` to `SOURCE_EXTS`, wired `-f` / `--from <FORMAT>` in `wdconv-cli` and `ConvertOptions::input_format`, and added `fuzz/fuzz_targets/typst_reader.rs`.
+- **M26 (`7e1a03b`, `f5f92c3`, `6bb3f28`):** Added AsciiDoc reader (`AsciiDocReader` for `.adoc`, `.asciidoc`, `.asc`):
+  - Implemented state-machine parser for AsciiDoc book subset: document header (`= Title`, author/revision, `:attr: value`), headings (`=`..`======`), `[source,lang]`/`----`, literal/verse/quote/example blocks, admonitions (`NOTE:`/`TIP:`/`IMPORTANT:`/`WARNING:`/`CAUTION:` and `[NOTE]`..`[CAUTION]` blocks), nested bullet/ordered lists, description lists (`term:: def`), pipe tables (`|===`), inline formatting, `image::`, `<<xref>>`, `++++` passthrough (`RawPolicy`), and `[stem]`/`stem:[...]` math.
+  - Added bounded `{name}` attribute substitution (max depth 8, `max_file_bytes` cap), safe `ifdef::`/`ifndef::` conditionals (document attributes only), and R-7 `include::` confinement (canonicalized root check, symlink rejection, cycle detection, `max_include_depth`, `lines=`/`tag=` filters).
+  - Added `[input]` config keys `asciidoc_allow_includes` and `asciidoc_max_include_depth`, registered `AsciiDocReader` in `ReaderRegistry::with_defaults()`, added `"adoc"`/`"asciidoc"` to `SOURCE_EXTS`, and added `fuzz/fuzz_targets/asciidoc_reader.rs`.
 
 ### Security
 
