@@ -354,7 +354,13 @@ impl<'a, 'c> TypstTranslator<'a, 'c> {
                 | SyntaxKind::WhileLoop
                 | SyntaxKind::Conditional
                 | SyntaxKind::Contextual
-                | SyntaxKind::CodeBlock => {
+                | SyntaxKind::CodeBlock
+                | SyntaxKind::Closure
+                | SyntaxKind::Binary
+                | SyntaxKind::Unary
+                | SyntaxKind::Dict
+                | SyntaxKind::Array
+                | SyntaxKind::FieldAccess => {
                     self.warn_unsupported(kind_label(child.kind()), child);
                     self.advance_offset(child);
                 }
@@ -612,6 +618,12 @@ impl<'a, 'c> TypstTranslator<'a, 'c> {
             | SyntaxKind::Conditional
             | SyntaxKind::Contextual
             | SyntaxKind::CodeBlock
+            | SyntaxKind::Closure
+            | SyntaxKind::Binary
+            | SyntaxKind::Unary
+            | SyntaxKind::Dict
+            | SyntaxKind::Array
+            | SyntaxKind::FieldAccess
             | SyntaxKind::Ident => {
                 self.warn_unsupported(kind_label(node.kind()), node);
             }
@@ -724,10 +736,10 @@ impl<'a, 'c> TypstTranslator<'a, 'c> {
 
         match callee.as_str() {
             "link" => {
-                let raw_url = pos_args
-                    .first()
-                    .and_then(|n| extract_string_literal(n))
-                    .unwrap_or_default();
+                let Some(raw_url) = pos_args.first().and_then(|n| extract_string_literal(n)) else {
+                    self.warn_unsupported("#link with non-literal target", node);
+                    return Ok(());
+                };
                 let url = resolve_link(self.arena, self.ctx, &raw_url);
                 if at_block_level {
                     self.ensure_paragraph();
@@ -745,10 +757,11 @@ impl<'a, 'c> TypstTranslator<'a, 'c> {
                 self.events.push(Event::End(TagKind::Link));
             }
             "image" => {
-                let raw_path = pos_args
-                    .first()
-                    .and_then(|n| extract_string_literal(n))
-                    .unwrap_or_default();
+                let Some(raw_path) = pos_args.first().and_then(|n| extract_string_literal(n))
+                else {
+                    self.warn_unsupported("#image with non-literal path", node);
+                    return Ok(());
+                };
                 let alt = named_args
                     .iter()
                     .find(|(k, _)| *k == "alt")
@@ -1407,5 +1420,130 @@ See #link("https://example.com")[Example] and https://rust-lang.org.
                 Event::Start(Tag::Table { aligns, .. }) if aligns.len() == 2
             )));
         });
+    }
+
+    #[test]
+    fn non_eval_blockade_emits_diagnostics_and_stays_balanced() {
+        let src = r#"= Safe Title
+
+#let x = 1 + 2
+#set text(size: 12pt)
+#show heading: it => it
+#import "evil.typ": secret
+#include "other.typ"
+#for i in range(3) { [hi] }
+#while true { }
+#if true [yes] else [no]
+#eval("1 + 1")
+#read("/etc/passwd")
+#unknown_macro("arg")
+
+Safe trailing paragraph.
+"#;
+        with_typst(src, |meta, events, report| {
+            assert_eq!(meta.title.as_deref(), Some("Safe Title"));
+            let diags = report.snapshot();
+            let eval_warns: Vec<_> = diags
+                .iter()
+                .filter(|d| d.code == "typst-eval-unsupported")
+                .collect();
+            assert!(
+                eval_warns.len() >= 10,
+                "expected diagnostics for all non-evaluated constructs, got {}",
+                eval_warns.len()
+            );
+            assert!(eval_warns.iter().any(|d| d.message.contains("line ")));
+            assert!(events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("Safe trailing paragraph")
+            )));
+            assert!(!events.iter().any(|e| matches!(
+                e,
+                Event::Atom(Atom::Text(t)) if t.contains("/etc/passwd")
+            )));
+        });
+    }
+
+    #[test]
+    fn hostile_nesting_and_expansion_caps() {
+        let mut src = String::from("ok");
+        for _ in 0..40 {
+            src = format!("#strong[{src}]");
+        }
+        let arena = Bump::new();
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits {
+            max_nesting: 16,
+            ..Limits::default()
+        };
+        let ctx = ReadCtx {
+            assets: &assets,
+            report: &report,
+            root: Path::new("."),
+            base_dir: Path::new("."),
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: "deep.typ",
+        };
+        let out = read_typst(&arena, &src, &ctx);
+        let errs: Vec<_> = out.events.filter_map(Result::err).collect();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].message.contains("nesting depth"));
+    }
+
+    #[test]
+    fn unsafe_links_neutralized_and_images_confined_to_root() {
+        let tmp = std::env::temp_dir().join(format!("wdconv-typst-sec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("book");
+        std::fs::create_dir_all(&root).unwrap();
+        // Minimal 1x1 PNG header bytes
+        let png_path = root.join("ok.png");
+        std::fs::write(&png_path, b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR").unwrap();
+        let outside_path = tmp.join("secret.png");
+        std::fs::write(&outside_path, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let src = r#"#link("javascript:alert(1)")[bad]
+#image("../secret.png", alt: "nope")
+#image("ok.png", alt: "good")
+#html.elem("script")
+"#;
+        let arena = Bump::new();
+        let assets = AssetStore::new();
+        let report = Report::new();
+        let limits = Limits::default();
+        let ctx = ReadCtx {
+            assets: &assets,
+            report: &report,
+            root: &root,
+            base_dir: &root,
+            limits: &limits,
+            raw: RawPolicy::Strip,
+            source: "sec.typ",
+        };
+        let out = read_typst(&arena, src, &ctx);
+        let events: Vec<_> = out.events.map(|r| r.unwrap()).collect();
+
+        assert!(report.has_code("unsafe-url"));
+        assert!(report.has_code("image-outside-root"));
+        assert!(report.has_code("raw-html-stripped"));
+
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Start(Tag::Link { url: "", .. })))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Start(Tag::Image { url: "", .. })))
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::Start(Tag::Image { url, .. }) if url.starts_with("asset:")
+        )));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
