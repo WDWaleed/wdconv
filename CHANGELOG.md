@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Parses markdown cells (delegated through `read_markdown` with `attachment:` image resolution), code cells tagged with kernel language, and raw cells gated by `RawPolicy`.
   - Extracts cell `outputs` (`stream`, `execute_result`, `display_data`, `error`) with ANSI CSI/OSC escape stripping, `RawPolicy`-gated `text/html` (sanitized via `read_html` when allowed), and bounded base64 image extraction into `AssetStore` (`Limits::max_image_bytes` checked prior to decoding).
   - Enforces `Limits::max_nesting` on JSON depth and `input.ipynb_max_output_bytes` (default `4 MiB` per output / `16 MiB` aggregate), registered `IpynbReader` with `{"cells"`/`"nbformat"` sniffing, added `"ipynb"` to `SOURCE_EXTS`, and added `fuzz/fuzz_targets/ipynb_reader.rs`.
+- **M28 (`fcc5b3e`, `eda4a78`, `dc06b5b`):** Added pure-Rust in-memory conversion API and C ABI (`wdconv-ffi`):
+  - Added `MemoryChapter`, `MemoryAsset`, `MemoryProvider`, `InMemoryOptions`, `InMemoryOutput`, and `wdconv::v2::convert_in_memory` (`#![forbid(unsafe_code)]` preserved in `wdconv`), matching filesystem `convert()` byte-for-byte.
+  - Added `crates/wdconv-ffi` (`cdylib`, `staticlib`, `rlib`) with all `unsafe` isolated strictly inside `src/ffi.rs` (`#![deny(unsafe_op_in_unsafe_fn)]`, `catch_unwind` on all entry points, pointer/UTF-8 validation, thread-local `wdconv_last_error`).
+  - Generated `crates/wdconv-ffi/include/wdconv.h` via `cbindgen.toml`, added `crates/wdconv-ffi/tests/c_smoke.c` and `tests/ffi_safety.rs`, and added the Miri + ASan + C smoke CI job in `.github/workflows/ci.yml`.
 
 ### Security
 
