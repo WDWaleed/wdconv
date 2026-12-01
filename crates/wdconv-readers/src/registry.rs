@@ -106,6 +106,24 @@ impl Reader for TypstReader {
     }
 }
 
+/// Reader for AsciiDoc documents (`.adoc`, `.asciidoc`, `.asc`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AsciiDocReader;
+
+impl Reader for AsciiDocReader {
+    fn id(&self) -> &'static str {
+        "asciidoc"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["adoc", "asciidoc", "asc"]
+    }
+
+    fn read<'a>(&self, arena: &'a Bump, src: &'a str, ctx: &'a ReadCtx<'a>) -> ReadOutput<'a> {
+        crate::asciidoc::read_asciidoc(arena, src, ctx)
+    }
+}
+
 /// Registry of readers supporting format lookup by explicit id, file extension, or content sniffing.
 pub struct ReaderRegistry {
     readers: Vec<Box<dyn Reader>>,
@@ -125,12 +143,13 @@ impl ReaderRegistry {
         }
     }
 
-    /// Create a registry pre-populated with standard Markdown, HTML, and Typst readers.
+    /// Create a registry pre-populated with standard Markdown, HTML, Typst, and AsciiDoc readers.
     pub fn with_defaults() -> Self {
         let mut reg = Self::new();
         reg.register(Box::new(MarkdownReader));
         reg.register(Box::new(HtmlReader));
         reg.register(Box::new(TypstReader));
+        reg.register(Box::new(AsciiDocReader));
         reg
     }
 

@@ -78,7 +78,7 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         })
         .unwrap_or(false);
 
-    // .docx, .epub, and .typ/.typst inputs must also route to v2 — v1 only handles md/html directories.
+    // .docx, .epub, .typ/.typst, and .adoc/.asciidoc/.asc inputs route to v2.
     let input_is_v2_ext = input_dir
         .extension()
         .and_then(|e| e.to_str())
@@ -87,6 +87,9 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
                 || e.eq_ignore_ascii_case("epub")
                 || e.eq_ignore_ascii_case("typ")
                 || e.eq_ignore_ascii_case("typst")
+                || e.eq_ignore_ascii_case("adoc")
+                || e.eq_ignore_ascii_case("asciidoc")
+                || e.eq_ignore_ascii_case("asc")
         });
 
     if args.v2 || args.from.is_some() || args.to.is_some() || output_ext_v2 || input_is_v2_ext {

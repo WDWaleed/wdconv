@@ -600,6 +600,10 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Some(s) => wdconv_readers::DocxTrackedChanges::parse(s)?,
         None => wdconv_readers::DocxTrackedChanges::Accept,
     };
+    let asciidoc_opts = wdconv_readers::AsciiDocOptions {
+        allow_includes: cfg.input.asciidoc_allow_includes.unwrap_or(true),
+        max_include_depth: cfg.input.asciidoc_max_include_depth.unwrap_or(16),
+    };
     if let Some(ref fmt) = opts.input_format {
         let mut registry = wdconv_readers::ReaderRegistry::with_defaults();
         registry.register(Box::new(wdconv_pandoc::PandocReader));
@@ -654,6 +658,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         limits: &limits,
         raw,
         docx_tracked_changes,
+        asciidoc: asciidoc_opts,
         input_format: opts.input_format.as_deref(),
     };
     let index_provider = FilteredProvider {
@@ -722,6 +727,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         limits: &limits,
         raw,
         docx_tracked_changes,
+        asciidoc: asciidoc_opts,
         input_format: opts.input_format.as_deref(),
     };
     let provider = FilteredProvider {

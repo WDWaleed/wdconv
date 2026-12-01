@@ -4,7 +4,8 @@ use wdconv_core::text::{natural_cmp, slug};
 use wdconv_core::{ChapterEntry, Error, Limits, Report, Result, split_front_matter};
 
 pub const SOURCE_EXTS: &[&str] = &[
-    "md", "markdown", "html", "htm", "xhtml", "json", "pandoc", "docx", "typ", "typst",
+    "md", "markdown", "html", "htm", "xhtml", "json", "pandoc", "docx", "typ", "typst", "adoc",
+    "asciidoc",
 ];
 
 fn is_source(p: &Path) -> bool {

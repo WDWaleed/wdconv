@@ -23,5 +23,7 @@ pub use common::ReadCtx;
 pub use docx::{DocxTrackedChanges, read_docx, read_docx_with_options};
 pub use html::read_html;
 pub use markdown::{read_markdown, split_front_matter};
-pub use registry::{HtmlReader, MarkdownReader, Reader, ReaderRegistry, TypstReader};
+pub use registry::{
+    AsciiDocReader, HtmlReader, MarkdownReader, Reader, ReaderRegistry, TypstReader,
+};
 pub use typst::read_typst;

@@ -382,6 +382,12 @@ fn merge_input(child: InputConfig, base: InputConfig) -> InputConfig {
         },
         split_level: child.split_level.or(base.split_level),
         docx_tracked_changes: child.docx_tracked_changes.or(base.docx_tracked_changes),
+        asciidoc_allow_includes: child
+            .asciidoc_allow_includes
+            .or(base.asciidoc_allow_includes),
+        asciidoc_max_include_depth: child
+            .asciidoc_max_include_depth
+            .or(base.asciidoc_max_include_depth),
     }
 }
 

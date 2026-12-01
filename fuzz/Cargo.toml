@@ -32,3 +32,9 @@ name = "typst_reader"
 path = "fuzz_targets/typst_reader.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "asciidoc_reader"
+path = "fuzz_targets/asciidoc_reader.rs"
+test = false
+doc = false
