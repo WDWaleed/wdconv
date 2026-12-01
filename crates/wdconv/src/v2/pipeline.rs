@@ -1,8 +1,9 @@
 use super::config::Config;
 use super::plan::{plan_chapters, plan_split_file};
-use super::provider::FsProvider;
+use super::provider::{FsProvider, MemoryAsset, MemoryChapter, MemoryProvider};
+use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wdconv_academic::bib::{
@@ -1163,4 +1164,316 @@ fn format_doc_events(doc: &wdconv_ir::Document<'_>) -> String {
         .map(|ev| format!("{ev:?}"))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Options for pure in-memory conversion via [`convert_in_memory`].
+#[derive(Debug, Clone, Default)]
+pub struct InMemoryOptions {
+    pub output_format: String,
+    pub input_format: Option<String>,
+    pub title: Option<String>,
+    pub authors: Vec<String>,
+    pub language: Option<String>,
+    pub identifier: Option<String>,
+    pub rtl: bool,
+    pub raw: Option<String>,
+    pub custom_css: Option<String>,
+    pub toc: bool,
+    pub jobs: Option<usize>,
+}
+
+/// Output produced by [`convert_in_memory`].
+#[derive(Debug)]
+pub struct InMemoryOutput {
+    pub bytes: Vec<u8>,
+    pub chapters: usize,
+    pub assets: usize,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Convert in-memory chapters and assets to output bytes without touching the filesystem.
+pub fn convert_in_memory(
+    chapters: &[MemoryChapter],
+    in_assets: &[MemoryAsset],
+    opts: &InMemoryOptions,
+) -> Result<InMemoryOutput> {
+    if chapters.is_empty() {
+        return Err(Error::Config("no chapters provided".into()));
+    }
+
+    let format = Format::parse(&opts.output_format)?;
+    if format == Format::Docsite {
+        return Err(Error::Config(
+            "docsite output requires a directory path; use convert()".into(),
+        ));
+    }
+
+    if let Some(ref fmt) = opts.input_format {
+        let mut registry = wdconv_readers::ReaderRegistry::with_defaults();
+        registry.register(Box::new(wdconv_pandoc::PandocReader));
+        let lower = fmt.trim().to_ascii_lowercase();
+        let known = lower == "docx" || lower == "epub" || registry.get_by_id(&lower).is_some();
+        if !known {
+            return Err(Error::Config(format!(
+                "unknown input format `{fmt}` (supported: markdown, html, typst, asciidoc, ipynb, pandoc, docx, epub)"
+            )));
+        }
+    }
+
+    let limits = Limits::default();
+    let report = Report::new();
+    let raw = match opts.raw.as_deref() {
+        Some(s) => parse_raw(s)?,
+        None => RawPolicy::Strip,
+    };
+
+    let mut entries: Vec<ChapterEntry> = chapters
+        .iter()
+        .enumerate()
+        .map(|(index, ch)| {
+            let dirs: Vec<String> = ch
+                .path
+                .parent()
+                .map(|p| {
+                    p.components()
+                        .filter_map(|c| match c {
+                            std::path::Component::Normal(s) => {
+                                Some(s.to_string_lossy().into_owned())
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let stem = ch
+                .path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("chapter")
+                .to_string();
+            ChapterEntry {
+                index,
+                source: ch.path.clone(),
+                dirs,
+                stem,
+                byte_range: None,
+            }
+        })
+        .collect();
+
+    entries.sort_by(|a, b| {
+        for (x, y) in a.dirs.iter().zip(&b.dirs) {
+            let o = wdconv_core::text::natural_cmp(x, y);
+            if o != std::cmp::Ordering::Equal {
+                return o;
+            }
+        }
+        a.dirs
+            .len()
+            .cmp(&b.dirs.len())
+            .then_with(|| wdconv_core::text::natural_cmp(&a.stem, &b.stem))
+    });
+    for (idx, e) in entries.iter_mut().enumerate() {
+        e.index = idx;
+    }
+
+    let language = opts.language.clone().unwrap_or_else(|| "en".to_string());
+    let direction = if opts.rtl || crate::epub::opf::is_rtl_language(&language) {
+        Direction::Rtl
+    } else {
+        Direction::Ltr
+    };
+    let title = opts
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            entries
+                .first()
+                .map(|e| humanize(&e.stem))
+                .unwrap_or_else(|| "Untitled Book".to_string())
+        });
+    let authors = if opts.authors.is_empty() {
+        vec!["Unknown".to_string()]
+    } else {
+        opts.authors.clone()
+    };
+
+    let mut meta = Metadata {
+        title,
+        authors,
+        language,
+        identifier: opts.identifier.clone(),
+        direction,
+        modified: None,
+    };
+    meta.modified = Some(modified_now(&meta));
+    let plan = BookPlan {
+        meta: meta.clone(),
+        chapters: entries,
+    };
+
+    let assets = AssetStore::new();
+    let mut cover_image_name: Option<String> = None;
+    for asset in in_assets {
+        let ext = asset
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("bin");
+        match assets.register_bytes(asset.bytes.clone(), ext, limits.max_image_bytes) {
+            Ok(url) => {
+                if cover_image_name.is_none()
+                    && asset
+                        .path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.eq_ignore_ascii_case("cover"))
+                {
+                    cover_image_name = wdconv_assets::strip_scheme(&url).map(str::to_string);
+                }
+            }
+            Err(e) => {
+                report.warn(
+                    "asset-rejected",
+                    &asset.path.display().to_string(),
+                    e.to_string(),
+                );
+            }
+        }
+    }
+
+    let chapter_map: HashMap<PathBuf, &[u8]> = chapters
+        .iter()
+        .map(|c| (c.path.clone(), c.content.as_slice()))
+        .collect();
+    let root = Path::new(".");
+    let provider = MemoryProvider {
+        chapters: chapter_map,
+        root,
+        assets: &assets,
+        report: &report,
+        limits: &limits,
+        raw,
+        docx_tracked_changes: wdconv_readers::DocxTrackedChanges::Accept,
+        ipynb: wdconv_readers::IpynbOptions::default(),
+        input_format: opts.input_format.as_deref(),
+    };
+
+    let (crossref, _cites) = build_academic_indices(&provider, &plan)?;
+    let jobs = opts.jobs.unwrap_or(1);
+    let mut cursor = Cursor::new(Vec::new());
+
+    let summary = match format {
+        Format::Docsite => unreachable!(),
+        Format::SingleHtml => {
+            let html_opts = HtmlOptions {
+                custom_css: opts.custom_css.clone(),
+                theme: None,
+                search: true,
+                raw,
+                highlight: true,
+                highlight_theme: None,
+                crossref: Some(Arc::clone(&crossref)),
+                bibliography: None,
+            };
+            write_single_html(&provider, &plan, &assets, &html_opts, &report, &mut cursor)?
+        }
+        Format::Epub => {
+            let epub_opts = EpubOptions {
+                custom_css: opts.custom_css.clone(),
+                raw,
+                modified: meta.modified.clone().unwrap_or_default(),
+                cover_image: cover_image_name,
+                jobs,
+                highlight: true,
+                highlight_theme: None,
+                crossref: Some(Arc::clone(&crossref)),
+                bibliography: None,
+            };
+            write_epub(&provider, &plan, &assets, &epub_opts, &report, &mut cursor)?
+        }
+        Format::Typst => {
+            let typst_opts = TypstOptions {
+                raw,
+                asset_prefix: "assets/".into(),
+                toc: opts.toc,
+                jobs,
+                crossref: Some(Arc::clone(&crossref)),
+                bibliography: None,
+            };
+            write_typst(&provider, &plan, &assets, &typst_opts, &report, &mut cursor)?
+        }
+        Format::PandocJson => {
+            use wdconv_writers::Writer;
+            let pandoc_writer = wdconv_pandoc::PandocWriter;
+            pandoc_writer.write(&provider, &plan, &assets, &report, &mut cursor)?
+        }
+        Format::Markdown => {
+            let md_opts = MarkdownOptions {
+                raw,
+                pandoc_attrs: true,
+                asset_prefix: "images/".into(),
+                crossref: Some(Arc::clone(&crossref)),
+            };
+            write_markdown(&provider, &plan, &assets, &md_opts, &report, &mut cursor)?
+        }
+        Format::Docx => {
+            let docx_opts = DocxOptions {
+                raw,
+                toc: opts.toc,
+                modified: meta.modified.clone().unwrap_or_default(),
+                jobs,
+                crossref: Some(Arc::clone(&crossref)),
+            };
+            write_docx(&provider, &plan, &assets, &docx_opts, &report, &mut cursor)?
+        }
+        Format::Latex => {
+            let latex_opts = LatexOptions {
+                document_class: "article".into(),
+                raw,
+                toc: opts.toc,
+                crossref: Some(Arc::clone(&crossref)),
+            };
+            write_latex(&provider, &plan, &assets, &latex_opts, &report, &mut cursor)?
+        }
+        #[cfg(feature = "pdf")]
+        Format::Pdf => {
+            let typst_opts = TypstOptions {
+                raw,
+                asset_prefix: "assets/".into(),
+                toc: opts.toc,
+                jobs,
+                crossref: Some(Arc::clone(&crossref)),
+                bibliography: None,
+            };
+            let mut typ_buf = Cursor::new(Vec::new());
+            let typ_summary = write_typst(
+                &provider,
+                &plan,
+                &assets,
+                &typst_opts,
+                &report,
+                &mut typ_buf,
+            )?;
+            let typ_src = String::from_utf8(typ_buf.into_inner())
+                .map_err(|e| Error::Write(format!("typst output was not valid UTF-8: {e}")))?;
+            let pdf_bytes = compile_typst_to_pdf(&typ_src, &assets)?;
+            return Ok(InMemoryOutput {
+                chapters: typ_summary.chapters,
+                assets: typ_summary.assets,
+                bytes: pdf_bytes,
+                diagnostics: report.into_diagnostics(),
+            });
+        }
+    };
+
+    Ok(InMemoryOutput {
+        bytes: cursor.into_inner(),
+        chapters: summary.chapters,
+        assets: summary.assets,
+        diagnostics: report.into_diagnostics(),
+    })
 }

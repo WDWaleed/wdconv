@@ -1,7 +1,8 @@
 use bumpalo::Bump;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use wdconv_assets::AssetStore;
 use wdconv_core::text::humanize;
 use wdconv_core::{ChapterEntry, Error, Limits, RawPolicy, Report, Result};
@@ -13,6 +14,137 @@ use wdconv_readers::{
     read_asciidoc_with_options, read_docx_with_options, read_ipynb_with_options,
 };
 use wdconv_writers::ChapterProvider;
+
+/// An in-memory source chapter for [`convert_in_memory`](super::convert_in_memory).
+#[derive(Debug, Clone)]
+pub struct MemoryChapter {
+    pub path: PathBuf,
+    pub content: Vec<u8>,
+}
+
+/// An in-memory asset (image, etc.) for [`convert_in_memory`](super::convert_in_memory).
+#[derive(Debug, Clone)]
+pub struct MemoryAsset {
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+}
+
+/// Reads chapters from an in-memory map without touching the filesystem.
+pub struct MemoryProvider<'p> {
+    pub chapters: HashMap<PathBuf, &'p [u8]>,
+    pub root: &'p Path,
+    pub assets: &'p AssetStore,
+    pub report: &'p Report,
+    pub limits: &'p Limits,
+    pub raw: RawPolicy,
+    pub docx_tracked_changes: DocxTrackedChanges,
+    pub ipynb: IpynbOptions,
+    pub input_format: Option<&'p str>,
+}
+
+impl ChapterProvider for MemoryProvider<'_> {
+    fn with_chapter(
+        &self,
+        entry: &ChapterEntry,
+        f: &mut dyn for<'x> FnMut(ReadOutput<'x>) -> Result<()>,
+    ) -> Result<()> {
+        let raw_bytes = self.chapters.get(&entry.source).copied().ok_or_else(|| {
+            Error::Config(format!(
+                "missing in-memory chapter: {}",
+                entry.source.display()
+            ))
+        })?;
+        if raw_bytes.len() as u64 > self.limits.max_file_bytes {
+            return Err(Error::Limit(format!(
+                "{} is {} bytes (limit {})",
+                entry.source.display(),
+                raw_bytes.len(),
+                self.limits.max_file_bytes
+            )));
+        }
+        let source = entry.source.display().to_string();
+        let base_dir = entry.source.parent().unwrap_or(self.root);
+        let ctx = ReadCtx {
+            assets: self.assets,
+            report: self.report,
+            root: self.root,
+            base_dir,
+            limits: self.limits,
+            raw: self.raw,
+            source: &source,
+        };
+        let arena = Bump::new();
+        let ext_lower = entry
+            .source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        let explicit_lower = self.input_format.map(str::to_ascii_lowercase);
+        let is_docx = explicit_lower.as_deref() == Some("docx")
+            || (explicit_lower.is_none() && ext_lower.as_deref() == Some("docx"));
+        let is_epub = explicit_lower.as_deref() == Some("epub")
+            || (explicit_lower.is_none() && ext_lower.as_deref() == Some("epub"));
+        if is_docx {
+            let mut out =
+                read_docx_with_options(&arena, raw_bytes, &ctx, self.docx_tracked_changes)?;
+            if out
+                .meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .is_none()
+            {
+                out.meta.title = Some(humanize(&entry.stem));
+            }
+            return f(out);
+        }
+        if is_epub {
+            let mut out = read_epub_chapter_from_bytes(&arena, raw_bytes, entry.index, &ctx)?;
+            if out
+                .meta
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .is_none()
+            {
+                out.meta.title = Some(humanize(&entry.stem));
+            }
+            return f(out);
+        }
+
+        let sample = &raw_bytes[..raw_bytes.len().min(512)];
+        let full_text = decode(raw_bytes.to_vec(), &source, self.report);
+        let mut registry = ReaderRegistry::with_defaults();
+        registry.register(Box::new(PandocReader));
+        let reader = registry
+            .resolve(self.input_format, &entry.source, sample)
+            .unwrap_or(&MarkdownReader);
+        let asciidoc_opts = AsciiDocOptions {
+            allow_includes: false,
+            max_include_depth: 0,
+        };
+        let mut out = if reader.id() == "asciidoc" {
+            read_asciidoc_with_options(&arena, &full_text, &ctx, asciidoc_opts)
+        } else if reader.id() == "ipynb" {
+            read_ipynb_with_options(&arena, &full_text, &ctx, self.ipynb)
+        } else {
+            reader.read(&arena, &full_text, &ctx)
+        };
+        if out
+            .meta
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .is_none()
+        {
+            out.meta.title = Some(humanize(&entry.stem));
+        }
+        f(out)
+    }
+}
 
 /// Reads chapters lazily from disk. One chapter's source text and arena live at a time.
 pub struct FsProvider<'p> {

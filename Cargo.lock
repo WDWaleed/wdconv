@@ -4485,6 +4485,8 @@ dependencies = [
  "pulldown-cmark",
  "quick-xml 0.37.5",
  "scraper",
+ "serde",
+ "serde_json",
  "typst-syntax",
  "wdconv-assets",
  "wdconv-core",

@@ -13,7 +13,8 @@ pub mod provider;
 
 pub use config::Config;
 pub use pipeline::{
-    ConvertOptions, ConvertSummary, FilterTestReport, Format, convert, test_filter_on_sample,
+    ConvertOptions, ConvertSummary, FilterTestReport, Format, InMemoryOptions, InMemoryOutput,
+    convert, convert_in_memory, test_filter_on_sample,
 };
 pub use plan::plan_chapters;
-pub use provider::FsProvider;
+pub use provider::{FsProvider, MemoryAsset, MemoryChapter, MemoryProvider};
