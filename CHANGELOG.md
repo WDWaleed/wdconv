@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Implemented state-machine parser for AsciiDoc book subset: document header (`= Title`, author/revision, `:attr: value`), headings (`=`..`======`), `[source,lang]`/`----`, literal/verse/quote/example blocks, admonitions (`NOTE:`/`TIP:`/`IMPORTANT:`/`WARNING:`/`CAUTION:` and `[NOTE]`..`[CAUTION]` blocks), nested bullet/ordered lists, description lists (`term:: def`), pipe tables (`|===`), inline formatting, `image::`, `<<xref>>`, `++++` passthrough (`RawPolicy`), and `[stem]`/`stem:[...]` math.
   - Added bounded `{name}` attribute substitution (max depth 8, `max_file_bytes` cap), safe `ifdef::`/`ifndef::` conditionals (document attributes only), and R-7 `include::` confinement (canonicalized root check, symlink rejection, cycle detection, `max_include_depth`, `lines=`/`tag=` filters).
   - Added `[input]` config keys `asciidoc_allow_includes` and `asciidoc_max_include_depth`, registered `AsciiDocReader` in `ReaderRegistry::with_defaults()`, added `"adoc"`/`"asciidoc"` to `SOURCE_EXTS`, and added `fuzz/fuzz_targets/asciidoc_reader.rs`.
+- **M27 (`f2b2d81`, `4d6fb45`, `00003d0`):** Added Jupyter Notebook reader (`IpynbReader` for `.ipynb`, nbformat v4):
+  - Parses markdown cells (delegated through `read_markdown` with `attachment:` image resolution), code cells tagged with kernel language, and raw cells gated by `RawPolicy`.
+  - Extracts cell `outputs` (`stream`, `execute_result`, `display_data`, `error`) with ANSI CSI/OSC escape stripping, `RawPolicy`-gated `text/html` (sanitized via `read_html` when allowed), and bounded base64 image extraction into `AssetStore` (`Limits::max_image_bytes` checked prior to decoding).
+  - Enforces `Limits::max_nesting` on JSON depth and `input.ipynb_max_output_bytes` (default `4 MiB` per output / `16 MiB` aggregate), registered `IpynbReader` with `{"cells"`/`"nbformat"` sniffing, added `"ipynb"` to `SOURCE_EXTS`, and added `fuzz/fuzz_targets/ipynb_reader.rs`.
 
 ### Security
 
