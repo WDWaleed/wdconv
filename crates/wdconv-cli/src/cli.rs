@@ -102,6 +102,10 @@ pub struct Cli {
     #[arg(long = "v2")]
     pub v2: bool,
 
+    /// Input format override (e.g. markdown | html | typst | pandoc | docx | epub)
+    #[arg(short = 'f', long = "from", value_name = "FORMAT")]
+    pub from: Option<String>,
+
     /// Output format when using the v2 pipeline: epub | typst | pandoc-json | pdf | html | docsite | single-html
     #[arg(long = "to")]
     pub to: Option<String>,

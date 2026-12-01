@@ -78,13 +78,18 @@ fn run(args: Cli, reporter: &ConsoleReporter) -> Result<(), String> {
         })
         .unwrap_or(false);
 
-    // .docx and .epub inputs must also route to v2 — v1 only handles directories.
-    let input_is_archive = input_dir
+    // .docx, .epub, and .typ/.typst inputs must also route to v2 — v1 only handles md/html directories.
+    let input_is_v2_ext = input_dir
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("docx") || e.eq_ignore_ascii_case("epub"));
+        .is_some_and(|e| {
+            e.eq_ignore_ascii_case("docx")
+                || e.eq_ignore_ascii_case("epub")
+                || e.eq_ignore_ascii_case("typ")
+                || e.eq_ignore_ascii_case("typst")
+        });
 
-    if args.v2 || args.to.is_some() || output_ext_v2 || input_is_archive {
+    if args.v2 || args.from.is_some() || args.to.is_some() || output_ext_v2 || input_is_v2_ext {
         return run_v2(args, input_dir, reporter);
     }
 
@@ -289,6 +294,7 @@ fn run_v2(args: Cli, input_dir: PathBuf, reporter: &ConsoleReporter) -> Result<(
         input: input_dir,
         output: output_path.clone(),
         format: args.to,
+        input_format: args.from,
         config: args.config,
         title: args.title,
         authors: args.authors,

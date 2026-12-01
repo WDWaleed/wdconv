@@ -77,6 +77,7 @@ pub fn run_build(args: BuildArgs, quiet: bool) -> Result<(), String> {
         input: input_dir,
         output: output_path.clone(),
         format: args.to,
+        input_format: None,
         config: Some(config_path),
         title: None,
         authors: Vec::new(),

@@ -115,6 +115,8 @@ pub struct ConvertOptions {
     pub input: PathBuf,
     pub output: PathBuf,
     pub format: Option<String>,
+    /// Override input reader format (e.g. `markdown`, `html`, `typst`, `pandoc`, `docx`, `epub`).
+    pub input_format: Option<String>,
     pub config: Option<PathBuf>,
     pub title: Option<String>,
     pub authors: Vec<String>,
@@ -598,6 +600,17 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         Some(s) => wdconv_readers::DocxTrackedChanges::parse(s)?,
         None => wdconv_readers::DocxTrackedChanges::Accept,
     };
+    if let Some(ref fmt) = opts.input_format {
+        let mut registry = wdconv_readers::ReaderRegistry::with_defaults();
+        registry.register(Box::new(wdconv_pandoc::PandocReader));
+        let lower = fmt.trim().to_ascii_lowercase();
+        let known = lower == "docx" || lower == "epub" || registry.get_by_id(&lower).is_some();
+        if !known {
+            return Err(Error::Config(format!(
+                "unknown input format `{fmt}` (supported: markdown, html, typst, pandoc, docx, epub)"
+            )));
+        }
+    }
 
     // M18.3 / M19.3: Load configured `[[filters]]` (Lua 5.4 and sandboxed WASM filters).
     let mut lua_filters: Vec<PipelineFilter> = Vec::with_capacity(cfg.filters.len());
@@ -641,6 +654,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         limits: &limits,
         raw,
         docx_tracked_changes,
+        input_format: opts.input_format.as_deref(),
     };
     let index_provider = FilteredProvider {
         inner: &index_fs,
@@ -708,6 +722,7 @@ pub fn convert(opts: &ConvertOptions) -> Result<ConvertSummary> {
         limits: &limits,
         raw,
         docx_tracked_changes,
+        input_format: opts.input_format.as_deref(),
     };
     let provider = FilteredProvider {
         inner: &fs_provider,

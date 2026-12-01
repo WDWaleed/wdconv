@@ -21,6 +21,7 @@ pub struct FsProvider<'p> {
     pub limits: &'p Limits,
     pub raw: RawPolicy,
     pub docx_tracked_changes: DocxTrackedChanges,
+    pub input_format: Option<&'p str>,
 }
 
 fn decode(bytes: Vec<u8>, source: &str, report: &Report) -> String {
@@ -93,7 +94,12 @@ impl ChapterProvider for FsProvider<'_> {
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
-        if ext_lower.as_deref() == Some("docx") {
+        let explicit_lower = self.input_format.map(str::to_ascii_lowercase);
+        let is_docx = explicit_lower.as_deref() == Some("docx")
+            || (explicit_lower.is_none() && ext_lower.as_deref() == Some("docx"));
+        let is_epub = explicit_lower.as_deref() == Some("epub")
+            || (explicit_lower.is_none() && ext_lower.as_deref() == Some("epub"));
+        if is_docx {
             let mut out = read_docx_with_options(&arena, &bytes, &ctx, self.docx_tracked_changes)?;
             if out
                 .meta
@@ -107,7 +113,7 @@ impl ChapterProvider for FsProvider<'_> {
             }
             return f(out);
         }
-        if ext_lower.as_deref() == Some("epub") {
+        if is_epub {
             let mut out = read_epub_chapter_from_bytes(&arena, &bytes, entry.index, &ctx)?;
             if out
                 .meta
@@ -140,7 +146,7 @@ impl ChapterProvider for FsProvider<'_> {
         let mut registry = ReaderRegistry::with_defaults();
         registry.register(Box::new(PandocReader));
         let reader = registry
-            .resolve(None, &entry.source, &sample)
+            .resolve(self.input_format, &entry.source, &sample)
             .unwrap_or(&MarkdownReader);
         let mut out = reader.read(&arena, text_slice, &ctx);
         if out

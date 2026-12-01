@@ -26,3 +26,9 @@ name = "docx_reader"
 path = "fuzz_targets/docx_reader.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "typst_reader"
+path = "fuzz_targets/typst_reader.rs"
+test = false
+doc = false
