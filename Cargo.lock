@@ -4438,6 +4438,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wdconv-ffi"
+version = "1.0.0"
+dependencies = [
+ "wdconv",
+ "wdconv-core",
+]
+
+[[package]]
 name = "wdconv-filter-sdk"
 version = "0.1.0"
 

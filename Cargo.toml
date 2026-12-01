@@ -2,6 +2,7 @@
 members = [
     "crates/wdconv",
     "crates/wdconv-cli",
+    "crates/wdconv-ffi",
     "crates/wdconv-core",
     "crates/wdconv-ir",
     "crates/wdconv-testkit",
