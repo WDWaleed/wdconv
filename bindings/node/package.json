@@ -1,0 +1,24 @@
+{
+  "name": "wdconv",
+  "version": "1.0.0",
+  "description": "Node.js native bindings for the wdconv universal publication compiler",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "AGPL-3.0-only",
+  "napi": {
+    "name": "wdconv",
+    "triples": {
+      "defaults": true
+    }
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "test": "node --test tests/wdconv.test.mjs"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^2.18.0"
+  },
+  "engines": {
+    "node": ">= 18"
+  }
+}
