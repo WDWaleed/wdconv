@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "wdconv-python"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89.0"
+license = "AGPL-3.0-only"
+description = "Python bindings for the wdconv universal publication compiler"
+publish = false
+
+[lib]
+name = "wdconv"
+crate-type = ["cdylib"]
+
+[dependencies]
+wdconv = { path = "../../crates/wdconv" }
+wdconv-core = { path = "../../crates/wdconv-core" }
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py39"] }

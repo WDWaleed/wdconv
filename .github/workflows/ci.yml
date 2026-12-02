@@ -169,6 +169,33 @@ jobs:
       - name: Run AddressSanitizer on wdconv-ffi
         run: RUSTFLAGS="-Z sanitizer=address" cargo +nightly test -p wdconv-ffi --target x86_64-unknown-linux-gnu
 
+  python:
+    name: Python Bindings (maturin)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check Python bindings compilation
+        run: cargo check --manifest-path bindings/python/Cargo.toml
+
+      - name: Build wheel with maturin
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: bindings/python
+          command: build --release
+
   benchmark:
     name: Performance Benchmarks
     runs-on: ubuntu-latest
