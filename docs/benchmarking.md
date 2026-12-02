@@ -243,3 +243,56 @@ Peak RSS (`PeakWorkingSetSize`) was measured for `epub_plain`, `epub_assets`, an
 | `docx` | 2k | 12.49 MB | 48.00 MB | 48.80 MB | `8.0 + 3.60 * MB` (max 60.0 MB) |
 
 > **Per-Class Budget Note:** `epub_plain` and `epub_assets` stream chapters sequentially with $O(\text{largest\_chapter})$ memory (~10–11 MB even at 2,000 chapters). `docx` assembles a single monolithic `word/document.xml` part in memory, scaling linearly at ~3.3–3.6 MB per corpus MB.
+
+---
+
+## 11. Horizon 3 Readers & Pandoc Comparison (M30)
+
+Measured on Windows (x86_64) on `2026-12-02` using `wdconv 1.0.0` (`target/release/wdconv.exe`) and `pandoc 3.8.3`, with raw outputs recorded in [`bench/budgets.toml`](../bench/budgets.toml), [`bench/results/m30_budgets.json`](../bench/results/m30_budgets.json), and [`bench/results/m30_pandoc_compare.json`](../bench/results/m30_pandoc_compare.json).
+
+### 11.1 Horizon 3 Reader Budgets (`typst`, `asciidoc`, `ipynb`)
+
+Measured via `python -u bench/measure_h3_budgets.py` across 500- and 1,000-chapter corpora with Lua filters disabled and enabled:
+
+| Reader Class | Scale | Input Size | Time (Filters Off / On) | Peak RSS (Filters Off / On) | Fitted Equation (`base + k * MB`, Off / On) | Budget Envelope |
+|:--|:--:|:--:|:--:|:--:|:--|:--|
+| `typst` | 500 ch | 1.52 MB | 225.47 ms / 514.36 ms | 7.27 MB / 8.25 MB | `6.50 + 0.507 * MB` / `7.47 + 0.513 * MB` | `8.0 + 0.65 * MB` (max 10.5 MB) |
+| `typst` | 1,000 ch | 3.04 MB | 377.54 ms / 1,232.61 ms | 8.04 MB / 9.03 MB | — | `8.0 + 0.65 * MB` (max 12.0 MB) |
+| `asciidoc` | 500 ch | 1.52 MB | 397.79 ms / 809.57 ms | 7.28 MB / 8.20 MB | `6.51 + 0.507 * MB` / `7.50 + 0.461 * MB` | `8.0 + 0.65 * MB` (max 10.5 MB) |
+| `asciidoc` | 1,000 ch | 3.04 MB | 751.07 ms / 1,629.56 ms | 8.05 MB / 8.90 MB | — | `8.0 + 0.65 * MB` (max 12.0 MB) |
+| `ipynb` (base64 plots) | 500 ch | 3.55 MB | 475.65 ms / 860.21 ms | 21.84 MB / 22.79 MB | `16.23 + 1.579 * MB` / `17.36 + 1.528 * MB` | `18.0 + 1.80 * MB` (max 28.0 MB) |
+| `ipynb` (base64 plots) | 1,000 ch | 7.09 MB | 876.90 ms / 1,735.32 ms | 27.43 MB / 28.20 MB | — | `18.0 + 1.80 * MB` (max 35.0 MB) |
+
+> **Note on `ipynb` RSS:** Each generated `.ipynb` notebook embeds a base64 PNG plot decoded into the publication `AssetStore`, so Peak RSS scales linearly with total decoded image bytes (~1.53–1.58 MB per corpus MB). `typst` and `asciidoc` remain near ~8–9 MB Peak RSS at 1,000 chapters.
+
+### 11.2 Fair Head-to-Head Comparison vs `pandoc 3.8.3`
+
+Measured via `python -u bench/pandoc_compare.py` (3 runs per case; median wall time with IQR, median Peak RSS). Both tools were invoked with `--toc`, matching metadata (`title`, `author`, `lang=en`), `--resource-path` for Pandoc, and `--standalone` for HTML/LaTeX outputs:
+
+| Workload | Chapters | `wdconv` Median (IQR) | `pandoc` Median (IQR) | Speedup | `wdconv` RSS | `pandoc` RSS | RSS Ratio |
+|:--|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
+| Markdown → EPUB | 50 | 62.28 ms (14.78) | 558.96 ms (743.95) | **8.97×** | 6.56 MB | 100.01 MB | **15.25×** |
+| Markdown → EPUB | 500 | 497.12 ms (18.36) | 5,743.45 ms (2,845.41) | **11.55×** | 7.28 MB | 273.44 MB | **37.56×** |
+| Markdown → EPUB | 1,000 | 1,041.97 ms (38.84) | 19,946.53 ms (8,915.28) | **19.14×** | 8.30 MB | 466.69 MB | **56.23×** |
+| Markdown → DOCX | 50 | 79.33 ms (9.42) | 732.35 ms (156.15) | **9.23×** | 6.86 MB | 90.12 MB | **13.14×** |
+| Markdown → DOCX | 500 | 813.15 ms (170.49) | 3,055.44 ms (1,066.65) | **3.76×** | 12.52 MB | 195.00 MB | **15.58×** |
+| Markdown → DOCX | 1,000 | 1,231.95 ms (417.83) | 8,802.64 ms (2,469.33) | **7.15×** | 18.96 MB | 309.21 MB | **16.31×** |
+| Markdown → LaTeX | 50 | 77.99 ms (42.79) | 496.87 ms (182.75) | **6.37×** | 5.73 MB | 97.71 MB | **17.05×** |
+| Markdown → LaTeX | 500 | 452.26 ms (100.11) | 4,116.79 ms (4,073.49) | **9.10×** | 8.70 MB | 304.85 MB | **35.04×** |
+| Markdown → LaTeX | 1,000 | 1,202.42 ms (170.26) | 7,462.70 ms (2,129.36) | **6.21×** | 9.11 MB | 461.66 MB | **50.68×** |
+| Markdown → Single HTML | 50 | 77.43 ms (13.38) | 360.06 ms (29.07) | **4.65×** | 7.82 MB | 94.50 MB | **12.08×** |
+| Markdown → Single HTML | 500 | 544.78 ms (176.23) | 4,013.66 ms (1,348.70) | **7.37×** | 16.56 MB | 233.92 MB | **14.13×** |
+| Markdown → Single HTML | 1,000 | 1,207.24 ms (114.62) | 5,485.27 ms (116.78) | **4.54×** | 28.12 MB | 389.12 MB | **13.84×** |
+| AsciiDoc → EPUB | 50 | 78.28 ms (14.85) | 905.98 ms (165.21) | **11.57×** | 6.43 MB | 94.98 MB | **14.77×** |
+| AsciiDoc → EPUB | 500 | 409.33 ms (122.63) | 10,678.21 ms (1,436.69) | **26.09×** | 7.04 MB | 274.43 MB | **38.98×** |
+| AsciiDoc → EPUB | 1,000 | 1,069.12 ms (357.43) | 26,135.66 ms (7,735.19) | **24.45×** | 8.00 MB | 434.44 MB | **54.30×** |
+| Jupyter (`.ipynb`) → EPUB | 50 | 107.97 ms (38.91) | Failed (`exit 93`) | — | 16.57 MB | — | — |
+| Jupyter (`.ipynb`) → EPUB | 500 | 594.74 ms (61.05) | Failed (`exit 93`) | — | 21.70 MB | — | — |
+| Jupyter (`.ipynb`) → EPUB | 1,000 | 1,298.97 ms (145.78) | Failed (`exit 93`) | — | 27.25 MB | — | — |
+
+### 11.3 EPUBCheck 5.1.0 & Multi-File Notes
+
+- **Markdown → EPUB (50 ch, 2 directory levels, relative `../img_*.png`):** `wdconv` passed EPUBCheck 5.1.0 cleanly (**0 fatals / 0 errors / 0 warnings**). `pandoc` produced **50 errors** (0 fatals, 0 warnings) because Pandoc resolves relative image links from the invocation working directory rather than each nested chapter's directory even when `--resource-path` includes subdirectories.
+- **AsciiDoc → EPUB (50 ch, text-only):** Both `wdconv` and `pandoc` passed EPUBCheck 5.1.0 cleanly (**0 fatals / 0 errors / 0 warnings**).
+- **Jupyter (`.ipynb`) → EPUB (50/500/1,000 ch):** `wdconv` passed EPUBCheck 5.1.0 cleanly (**0 fatals / 0 errors / 0 warnings** on 50 ch). `pandoc` exited with code `93` (`ipynb decoding error: Error in $: expected nbformat <= 3`) when passed multiple `.ipynb` files on the command line because Pandoc concatenates multi-file inputs before parsing JSON.
+

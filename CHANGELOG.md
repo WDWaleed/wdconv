@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `bindings/python/` (`pyo3` 0.24 with `abi3-py39`, `maturin`, `#![forbid(unsafe_code)]`, GIL release via `py.allow_threads`, `WdconvError`, `ConvertSummary`, `wdconv.pyi` type stubs, and `tests/test_wdconv.py`).
   - Added `bindings/node/` (`napi` 2.x + `napi-derive`, `#![forbid(unsafe_code)]`, async `Task` and sync `convert`/`convertSync`/`convertBytes`/`convertBytesSync`, `index.d.ts` TypeScript definitions, and `tests/wdconv.test.mjs`).
   - Wired Python (`maturin` + `pytest`) and Node.js (`node --test`) jobs in `.github/workflows/ci.yml`.
+- **M30 (`ccb001d`, `a0f3aa9`):** Added Horizon 3 reader budgets, fair Pandoc comparison harness, and Feature-Gap Matrix:
+  - Extended `bench/gen` to generate deterministic `markdown`, `typst`, `asciidoc`, and `ipynb` (with base64 PNG plots) corpora, and measured 500- and 1,000-chapter Peak RSS & timing budgets (`[workload.h3_m30.*]` in `bench/budgets.toml`) via `bench/measure_h3_budgets.py`.
+  - Added `bench/pandoc_compare.py` comparing `wdconv 1.0.0` against pinned `pandoc 3.8.3` (with `--toc`, `--resource-path`, and `--standalone` parity) across Markdown → EPUB/DOCX/LaTeX/Single-HTML, AsciiDoc → EPUB, and Jupyter → EPUB at 50/500/1,000 chapters (3.76×–26.09× speedup, 12.08×–56.23× lower Peak RSS; EPUBCheck 5.1.0 clean for `wdconv` across all tested EPUBs).
+  - Published `docs/feature_matrix.md` (Readers × Writers × Extensions × Filters × Bindings and explicit Out-of-Scope non-goals) and appended measured results to `docs/benchmarking.md` §11.
 
 ### Security
 
