@@ -155,3 +155,69 @@ budget_base_mb = 8.0
 budget_slope_mb_per_corpus_mb = 3.60
 max_rss_1k_mb = 35.0
 max_rss_2k_mb = 60.0
+
+[workload.h3_m30]
+description = "Horizon 3 (M30) 500 and 1,000 chapter corpus validation for H3 readers (typst, asciidoc, ipynb)"
+recorded_at = "2026-12-02"
+# Linear RSS envelope model per class: peak_rss_mb <= base_mb + slope_mb_per_corpus_mb * corpus_mb
+
+[workload.h3_m30.typst]
+description = "Typst markup-subset compilation (--v2 to EPUB, 500 and 1,000 chapters, 500 words/chapter)"
+corpus_500_mb = 1.52
+corpus_1k_mb = 3.04
+rss_500_filters_off_mb = 7.27
+rss_500_filters_on_mb  = 8.25
+rss_1k_filters_off_mb  = 8.04
+rss_1k_filters_on_mb   = 9.03
+time_500_filters_off_ms = 225.47
+time_500_filters_on_ms  = 514.36
+time_1k_filters_off_ms  = 377.54
+time_1k_filters_on_ms   = 1232.61
+# Fitted equations:
+#   filters_off: 6.50 + 0.507 * MB
+#   filters_on:  7.47 + 0.513 * MB
+budget_base_mb = 8.0
+budget_slope_mb_per_corpus_mb = 0.65
+max_rss_500_mb = 10.5
+max_rss_1k_mb  = 12.0
+
+[workload.h3_m30.asciidoc]
+description = "AsciiDoc book-subset compilation (--v2 to EPUB, 500 and 1,000 chapters, 500 words/chapter)"
+corpus_500_mb = 1.52
+corpus_1k_mb = 3.04
+rss_500_filters_off_mb = 7.28
+rss_500_filters_on_mb  = 8.20
+rss_1k_filters_off_mb  = 8.05
+rss_1k_filters_on_mb   = 8.90
+time_500_filters_off_ms = 397.79
+time_500_filters_on_ms  = 809.57
+time_1k_filters_off_ms  = 751.07
+time_1k_filters_on_ms   = 1629.56
+# Fitted equations:
+#   filters_off: 6.51 + 0.507 * MB
+#   filters_on:  7.50 + 0.461 * MB
+budget_base_mb = 8.0
+budget_slope_mb_per_corpus_mb = 0.65
+max_rss_500_mb = 10.5
+max_rss_1k_mb  = 12.0
+
+[workload.h3_m30.ipynb]
+description = "Jupyter Notebook compilation with base64 PNG plot outputs (--v2 to EPUB, 500 and 1,000 chapters)"
+corpus_500_mb = 3.55
+corpus_1k_mb = 7.09
+rss_500_filters_off_mb = 21.84
+rss_500_filters_on_mb  = 22.79
+rss_1k_filters_off_mb  = 27.43
+rss_1k_filters_on_mb   = 28.20
+time_500_filters_off_ms = 475.65
+time_500_filters_on_ms  = 860.21
+time_1k_filters_off_ms  = 876.90
+time_1k_filters_on_ms   = 1735.32
+# Fitted equations (base64 PNG outputs decoded into AssetStore):
+#   filters_off: 16.23 + 1.579 * MB
+#   filters_on:  17.36 + 1.528 * MB
+budget_base_mb = 18.0
+budget_slope_mb_per_corpus_mb = 1.80
+max_rss_500_mb = 28.0
+max_rss_1k_mb  = 35.0
+
