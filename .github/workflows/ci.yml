@@ -196,6 +196,36 @@ jobs:
           working-directory: bindings/python
           command: build --release
 
+      - name: Install wheel and run pytest
+        run: |
+          python -m pip install --upgrade pip pytest
+          python -m pip install bindings/python/target/wheels/*.whl
+          pytest bindings/python/tests/test_wdconv.py
+
+  node:
+    name: Node.js Bindings (napi-rs)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Node native addon and run tests
+        run: |
+          cargo build --release --manifest-path bindings/node/Cargo.toml
+          cp bindings/node/target/release/libwdconv_node.so bindings/node/wdconv.node
+          node --test bindings/node/tests/wdconv.test.mjs
+
   benchmark:
     name: Performance Benchmarks
     runs-on: ubuntu-latest

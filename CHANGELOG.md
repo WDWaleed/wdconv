@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `MemoryChapter`, `MemoryAsset`, `MemoryProvider`, `InMemoryOptions`, `InMemoryOutput`, and `wdconv::v2::convert_in_memory` (`#![forbid(unsafe_code)]` preserved in `wdconv`), matching filesystem `convert()` byte-for-byte.
   - Added `crates/wdconv-ffi` (`cdylib`, `staticlib`, `rlib`) with all `unsafe` isolated strictly inside `src/ffi.rs` (`#![deny(unsafe_op_in_unsafe_fn)]`, `catch_unwind` on all entry points, pointer/UTF-8 validation, thread-local `wdconv_last_error`).
   - Generated `crates/wdconv-ffi/include/wdconv.h` via `cbindgen.toml`, added `crates/wdconv-ffi/tests/c_smoke.c` and `tests/ffi_safety.rs`, and added the Miri + ASan + C smoke CI job in `.github/workflows/ci.yml`.
+- **M29 (`c04cf4a`, `6bd4a4a`):** Added native Python (`pyo3`) and Node.js (`napi-rs`) bindings:
+  - Added `bindings/python/` (`pyo3` 0.24 with `abi3-py39`, `maturin`, `#![forbid(unsafe_code)]`, GIL release via `py.allow_threads`, `WdconvError`, `ConvertSummary`, `wdconv.pyi` type stubs, and `tests/test_wdconv.py`).
+  - Added `bindings/node/` (`napi` 2.x + `napi-derive`, `#![forbid(unsafe_code)]`, async `Task` and sync `convert`/`convertSync`/`convertBytes`/`convertBytesSync`, `index.d.ts` TypeScript definitions, and `tests/wdconv.test.mjs`).
+  - Wired Python (`maturin` + `pytest`) and Node.js (`node --test`) jobs in `.github/workflows/ci.yml`.
 
 ### Security
 
