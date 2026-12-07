@@ -4361,7 +4361,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "chardetng",
@@ -4396,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-academic"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "citationberg",
  "hayagriva",
@@ -4408,7 +4408,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-assets"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "sha2",
  "wdconv-core",
@@ -4416,7 +4416,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-cli"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -4432,14 +4432,14 @@ dependencies = [
 
 [[package]]
 name = "wdconv-core"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "wdconv-ffi"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "wdconv",
  "wdconv-core",
@@ -4447,11 +4447,11 @@ dependencies = [
 
 [[package]]
 name = "wdconv-filter-sdk"
-version = "0.1.0"
+version = "2.0.0"
 
 [[package]]
 name = "wdconv-ir"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "wdconv-core",
@@ -4460,7 +4460,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-lua"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "mlua",
@@ -4471,7 +4471,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-pandoc"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "serde",
@@ -4486,7 +4486,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-readers"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "ego-tree",
@@ -4504,11 +4504,11 @@ dependencies = [
 
 [[package]]
 name = "wdconv-testkit"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "wdconv-wasm"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "rmp-serde",
@@ -4522,7 +4522,7 @@ dependencies = [
 
 [[package]]
 name = "wdconv-writers"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bumpalo",
  "minijinja",
