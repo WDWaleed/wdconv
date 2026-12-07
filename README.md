@@ -1,7 +1,7 @@
 # wdconv
 
 [![CI](https://github.com/WDWaleed/wdconv/actions/workflows/ci.yml/badge.svg)](https://github.com/WDWaleed/wdconv/actions)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust: 1.89.0+](https://img.shields.io/badge/MSRV-1.89.0-orange.svg)](https://www.rust-lang.org)
 
 `wdconv` is a reusable Rust library and fast command-line compiler that converts structured folders of source documents into **EPUB 3.3**, **PDF** (via hermetic Typst), **HTML Docsite**, **single-page HTML**, and **canonical Markdown** publications — with automatic, properly nested Table of Contents generation and a math engine producing MathML, Typst, and OMML.

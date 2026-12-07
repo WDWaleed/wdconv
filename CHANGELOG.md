@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `bench/pandoc_compare.py` comparing `wdconv 1.0.0` against pinned `pandoc 3.8.3` (with `--toc`, `--resource-path`, and `--standalone` parity) across Markdown → EPUB/DOCX/LaTeX/Single-HTML, AsciiDoc → EPUB, and Jupyter → EPUB at 50/500/1,000 chapters (3.76×–26.09× speedup, 12.08×–56.23× lower Peak RSS; EPUBCheck 5.1.0 clean for `wdconv` across all tested EPUBs).
   - Published `docs/feature_matrix.md` (Readers × Writers × Extensions × Filters × Bindings and explicit Out-of-Scope non-goals) and appended measured results to `docs/benchmarking.md` §11.
 
+### Changed
+
+- **M31.0:** Relicensed the workspace and language bindings (`wdconv`, `wdconv-ffi`, `bindings/python`, `bindings/node`) from `AGPL-3.0-only` to `MIT OR Apache-2.0` (`LICENSE-MIT` and `LICENSE-APACHE`).
+
 ### Security
 
 - **M25.0a (`11b675f`):** Upgraded `wasmtime` from `34.0.2` to `50.0.3` (`>= 50.0.2`) in `Cargo.toml` / `Cargo.lock` and dropped the unused `"component-model"` feature (retaining `["cranelift", "runtime"]`), resolving 27 `wasmtime` security advisories.

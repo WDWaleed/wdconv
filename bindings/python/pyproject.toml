@@ -6,6 +6,7 @@ build-backend = "maturin"
 name = "wdconv"
 requires-python = ">=3.9"
 description = "Universal publication compiler (EPUB, DOCX, HTML, Typst, LaTeX, Markdown)"
+license = { text = "MIT OR Apache-2.0" }
 dynamic = ["version"]
 
 [tool.maturin]

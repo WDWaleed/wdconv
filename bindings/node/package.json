@@ -4,7 +4,7 @@
   "description": "Node.js native bindings for the wdconv universal publication compiler",
   "main": "index.js",
   "types": "index.d.ts",
-  "license": "AGPL-3.0-only",
+  "license": "MIT OR Apache-2.0",
   "napi": {
     "name": "wdconv",
     "triples": {
