@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [2.0.0] - 2026-12-07
+
+Horizon 3 complete (`v2.0.0`, tag `h3-exit`). Ecosystem release adding Typst/AsciiDoc/Jupyter readers, C99 ABI (`wdconv-ffi`), Python (`pyo3`) and Node.js (`napi-rs`) bindings, Pandoc comparison benchmarks, Feature-Gap Matrix, and dual `MIT OR Apache-2.0` licensing.
+
 ### Added
 
 - **M25 (`e78512b`, `db83804`, `18271c2`):** Added read-only Typst markup reader (`TypstReader` via `typst-syntax = "0.13.1"`):
@@ -36,7 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **M31.0:** Relicensed the workspace and language bindings (`wdconv`, `wdconv-ffi`, `bindings/python`, `bindings/node`) from `AGPL-3.0-only` to `MIT OR Apache-2.0` (`LICENSE-MIT` and `LICENSE-APACHE`).
+- **M31.0 (`5c006a2`):** Relicensed the workspace and language bindings (`wdconv`, `wdconv-ffi`, `bindings/python`, `bindings/node`) from `AGPL-3.0-only` to `MIT OR Apache-2.0` (`LICENSE-MIT` and `LICENSE-APACHE`).
+- **M31.1 (`56c93ba`, `5d017e0`):** Synced all workspace crate manifests, `bindings/python/Cargo.toml`, `bindings/node/Cargo.toml`, `bindings/node/package.json`, and `Cargo.lock` to `2.0.0`.
+- **M31.2 (`aacbf95`):** Rewrote `README.md` with Horizon 3 positioning, CLI/Python/Node/C/Rust quick-starts, and measured M30 Pandoc comparison figures.
+- **M31.3–M31.4:** Completed Horizon 3 independent architecture & security re-audit (`docs/wdconv_architecture_v2/CHANGES_v2.md` §8), manual runbook (`docs/manual_testing/horizon_3.md`), packaging dry-run, and `v2.0.0` / `h3-exit` release gates.
 
 ### Security
 
@@ -545,6 +554,7 @@ Initial stable release of `wdconv` and `wdconv-cli`.
 - **`#![forbid(unsafe_code)]`** and **`#![warn(missing_docs)]`** across the library crate.
 - **MSRV**: Rust 1.85.0.
 
-[Unreleased]: https://github.com/wdwaleed/wdconv/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/wdwaleed/wdconv/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/wdwaleed/wdconv/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/wdwaleed/wdconv/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/wdwaleed/wdconv/releases/tag/v0.1.0

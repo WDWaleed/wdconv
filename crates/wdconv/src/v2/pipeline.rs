@@ -1460,7 +1460,10 @@ pub fn convert_in_memory(
             )?;
             let typ_src = String::from_utf8(typ_buf.into_inner())
                 .map_err(|e| Error::Write(format!("typst output was not valid UTF-8: {e}")))?;
-            let pdf_bytes = compile_typst_to_pdf(&typ_src, &assets)?;
+            let epoch = std::env::var("SOURCE_DATE_EPOCH")
+                .ok()
+                .and_then(|v| v.trim().parse::<i64>().ok());
+            let pdf_bytes = compile_typst_to_pdf(&typ_src, epoch)?;
             return Ok(InMemoryOutput {
                 chapters: typ_summary.chapters,
                 assets: typ_summary.assets,
