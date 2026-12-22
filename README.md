@@ -6,7 +6,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![EPUB 3.3](https://img.shields.io/badge/EPUB-3.3%20%E2%9C%93-green)](docs/feature_matrix.md)
 [![EPUBCheck 5.1](https://img.shields.io/badge/EPUBCheck-5.1%20clean-green)](docs/benchmarking.md)
-[![Rust: 1.89.0+](https://img.shields.io/badge/MSRV-1.89.0-orange.svg)](https://www.rust-lang.org)
+[![Rust: 1.97.0+](https://img.shields.io/badge/MSRV-1.97.0-orange.svg)](https://www.rust-lang.org)
 
 `wdconv` is a streaming, deterministic publication compiler written in Rust. It turns folders or files of **Markdown**, **HTML**, **Typst** (markup subset), **AsciiDoc**, **Jupyter Notebooks** (`.ipynb`), **DOCX**, **EPUB**, or **Pandoc JSON** into **EPUB 3.3**, **Typst / PDF** (in-process, no LaTeX required), **HTML Docsite** (with offline search), **Single-Page HTML**, **DOCX**, **LaTeX**, and **Canonical Markdown** — from the CLI, Rust, C99, Python, or Node.js.
 
@@ -254,7 +254,7 @@ my_book/
 
 ## Minimum Supported Rust Version (MSRV)
 
-This workspace requires **Rust 1.89.0** or newer.
+This workspace requires **Rust 1.97.0** or newer.
 
 ---
 

@@ -4,7 +4,7 @@
 name = "wdconv-python"
 version = "2.0.0"
 edition = "2024"
-rust-version = "1.89.0"
+rust-version = "1.97.0"
 license = "MIT OR Apache-2.0"
 description = "Python bindings for the wdconv universal publication compiler"
 publish = false
