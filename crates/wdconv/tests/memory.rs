@@ -139,10 +139,10 @@ fn test_peak_memory_streaming_bounded_scaling() {
         ALLOC.reset_peak();
         let mut all = Vec::new();
         for entry in fs::read_dir(&large_dir).unwrap().flatten() {
-            if entry.path().extension().is_some_and(|e| e == "html") {
-                if let Ok(content) = fs::read_to_string(entry.path()) {
-                    all.push(content);
-                }
+            if entry.path().extension().is_some_and(|e| e == "html")
+                && let Ok(content) = fs::read_to_string(entry.path())
+            {
+                all.push(content);
             }
         }
         let peak = ALLOC.peak() - base;

@@ -111,10 +111,11 @@ pub fn convert_dir(
         )));
     }
 
-    if let Some(parent) = output_path.parent() {
-        if !parent.as_os_str().is_empty() && !parent.exists() {
-            std::fs::create_dir_all(parent).map_err(|e| Error::io(e, parent))?;
-        }
+    if let Some(parent) = output_path.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| Error::io(e, parent))?;
     }
 
     let parent_dir = output_path.parent().unwrap_or_else(|| Path::new("."));
@@ -712,16 +713,14 @@ fn resolve_cover_file(input_root: &Path, options: &ConvertOptions) -> Option<std
         let mut matches = Vec::new();
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_file() {
-                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-                    if stem.eq_ignore_ascii_case("cover") {
-                        if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-                            let ext_lower = ext.to_ascii_lowercase();
-                            if let Some(idx) = priority_exts.iter().position(|&e| e == ext_lower) {
-                                matches.push((idx, p));
-                            }
-                        }
-                    }
+            if p.is_file()
+                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                && stem.eq_ignore_ascii_case("cover")
+                && let Some(ext) = p.extension().and_then(|e| e.to_str())
+            {
+                let ext_lower = ext.to_ascii_lowercase();
+                if let Some(idx) = priority_exts.iter().position(|&e| e == ext_lower) {
+                    matches.push((idx, p));
                 }
             }
         }
@@ -736,10 +735,10 @@ fn resolve_cover_file(input_root: &Path, options: &ConvertOptions) -> Option<std
 
 fn update_toc_titles(entries: &mut [TocEntry], chapters: &[Chapter]) {
     for entry in entries {
-        if let Some(ch) = chapters.get(entry.target) {
-            if matches!(ch.kind, ChapterKind::Content) {
-                entry.title = ch.title.clone();
-            }
+        if let Some(ch) = chapters.get(entry.target)
+            && matches!(ch.kind, ChapterKind::Content)
+        {
+            entry.title = ch.title.clone();
         }
         update_toc_titles(&mut entry.children, chapters);
     }

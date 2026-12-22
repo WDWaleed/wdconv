@@ -246,19 +246,19 @@ pub fn resolve_image(
     let disk_path = match input_root {
         Some(root) => {
             let joined = root.join(&resolved_rel);
-            if let (Ok(canon_root), Ok(canon_disk)) = (root.canonicalize(), joined.canonicalize()) {
-                if !canon_disk.starts_with(&canon_root) {
-                    return ImageDecision::ReplaceWithAlt(
-                        alt_opt,
-                        Warning::with_path(
-                            warn_file,
-                            WarningKind::MissingAsset,
-                            format!(
-                                "Image source '{raw_src}' resolves outside the input root; replaced with alt text"
-                            ),
+            if let (Ok(canon_root), Ok(canon_disk)) = (root.canonicalize(), joined.canonicalize())
+                && !canon_disk.starts_with(&canon_root)
+            {
+                return ImageDecision::ReplaceWithAlt(
+                    alt_opt,
+                    Warning::with_path(
+                        warn_file,
+                        WarningKind::MissingAsset,
+                        format!(
+                            "Image source '{raw_src}' resolves outside the input root; replaced with alt text"
                         ),
-                    );
-                }
+                    ),
+                );
             }
             joined
         }

@@ -133,27 +133,27 @@ fn docsite_generation_and_link_checker() {
                     continue;
                 }
 
-                if let Some(frag) = frag_part {
-                    if !frag.is_empty() {
-                        let target_content = std::fs::read_to_string(&target_file).unwrap();
-                        let target_doc = Html::parse_document(&target_content);
-                        let mut found_id = false;
-                        for node in target_doc.tree {
-                            if let Some(elem) = node.as_element() {
-                                if elem.id() == Some(frag) {
-                                    found_id = true;
-                                    break;
-                                }
-                            }
+                if let Some(frag) = frag_part
+                    && !frag.is_empty()
+                {
+                    let target_content = std::fs::read_to_string(&target_file).unwrap();
+                    let target_doc = Html::parse_document(&target_content);
+                    let mut found_id = false;
+                    for node in target_doc.tree {
+                        if let Some(elem) = node.as_element()
+                            && elem.id() == Some(frag)
+                        {
+                            found_id = true;
+                            break;
                         }
-                        if !found_id {
-                            broken_links.push(format!(
-                                "Anchor #{} not found in target {} from {}",
-                                frag,
-                                target_file.display(),
-                                rel_html.display()
-                            ));
-                        }
+                    }
+                    if !found_id {
+                        broken_links.push(format!(
+                            "Anchor #{} not found in target {} from {}",
+                            frag,
+                            target_file.display(),
+                            rel_html.display()
+                        ));
                     }
                 }
             }
@@ -351,11 +351,11 @@ fn single_html_generation_and_determinism() {
     // Assert target #c exists on an element
     let mut found_c_target = false;
     for node in doc.tree {
-        if let Some(elem) = node.as_element() {
-            if elem.id() == Some("c") {
-                found_c_target = true;
-                break;
-            }
+        if let Some(elem) = node.as_element()
+            && elem.id() == Some("c")
+        {
+            found_c_target = true;
+            break;
         }
     }
     assert!(

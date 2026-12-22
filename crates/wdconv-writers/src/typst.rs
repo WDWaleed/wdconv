@@ -245,33 +245,33 @@ impl T<'_, '_> {
                 "unbalanced stream: expected End({k:?}), found End({kind:?})"
             )));
         }
-        if kind == TagKind::CodeBlock {
-            if let Some((lang, text)) = self.code.take() {
-                let l = if lang.is_empty() {
-                    String::new()
-                } else {
-                    format!("lang: {}, ", typst_string(&lang))
-                };
-                return self.w(&format!(
-                    "#raw(block: true, {l}{})\n\n",
-                    typst_string(text.trim_end_matches('\n'))
-                ));
-            }
+        if kind == TagKind::CodeBlock
+            && let Some((lang, text)) = self.code.take()
+        {
+            let l = if lang.is_empty() {
+                String::new()
+            } else {
+                format!("lang: {}, ", typst_string(&lang))
+            };
+            return self.w(&format!(
+                "#raw(block: true, {l}{})\n\n",
+                typst_string(text.trim_end_matches('\n'))
+            ));
         }
-        if kind == TagKind::Image {
-            if let Some((url, alt)) = self.img.take() {
-                return match strip_scheme(&url) {
-                    Some(name) => {
-                        let path = format!("{}{}", self.opts.asset_prefix, name);
-                        self.w(&format!(
-                            "#image({}, alt: {})",
-                            typst_string(&path),
-                            typst_string(&alt)
-                        ))
-                    }
-                    None => self.w(&format!("#emph[{}]", typst_escape(&alt))),
-                };
-            }
+        if kind == TagKind::Image
+            && let Some((url, alt)) = self.img.take()
+        {
+            return match strip_scheme(&url) {
+                Some(name) => {
+                    let path = format!("{}{}", self.opts.asset_prefix, name);
+                    self.w(&format!(
+                        "#image({}, alt: {})",
+                        typst_string(&path),
+                        typst_string(&alt)
+                    ))
+                }
+                None => self.w(&format!("#emph[{}]", typst_escape(&alt))),
+            };
         }
         if self.img.is_some() {
             return Ok(());
@@ -503,12 +503,12 @@ pub fn write_typst(
                 }
                 Ok(())
             })?;
-            if let Some(bib) = opts.bibliography.as_deref() {
-                if bib.placement == BibPlacement::Chapter {
-                    let entries = bib.chapter_bibliography(i);
-                    if !entries.is_empty() {
-                        write_typst_bibliography(&mut w, entries, 2)?;
-                    }
+            if let Some(bib) = opts.bibliography.as_deref()
+                && bib.placement == BibPlacement::Chapter
+            {
+                let entries = bib.chapter_bibliography(i);
+                if !entries.is_empty() {
+                    write_typst_bibliography(&mut w, entries, 2)?;
                 }
             }
         }
@@ -575,12 +575,12 @@ pub fn write_typst(
                                     message: "event stream ended with unclosed elements".into(),
                                 });
                             }
-                            if let Some(bib) = opts.bibliography.as_deref() {
-                                if bib.placement == BibPlacement::Chapter {
-                                    let entries = bib.chapter_bibliography(idx);
-                                    if !entries.is_empty() {
-                                        write_typst_bibliography(&mut bytes, entries, 2)?;
-                                    }
+                            if let Some(bib) = opts.bibliography.as_deref()
+                                && bib.placement == BibPlacement::Chapter
+                            {
+                                let entries = bib.chapter_bibliography(idx);
+                                if !entries.is_empty() {
+                                    write_typst_bibliography(&mut bytes, entries, 2)?;
                                 }
                             }
                             Ok(())
@@ -661,11 +661,12 @@ pub fn write_typst(
             Ok(())
         })?;
     }
-    if let Some(bib) = opts.bibliography.as_deref() {
-        if bib.placement == BibPlacement::Book && !bib.book_bibliography().is_empty() {
-            w.write_all(b"#pagebreak(weak: true)\n\n").map_err(werr)?;
-            write_typst_bibliography(&mut w, bib.book_bibliography(), 1)?;
-        }
+    if let Some(bib) = opts.bibliography.as_deref()
+        && bib.placement == BibPlacement::Book
+        && !bib.book_bibliography().is_empty()
+    {
+        w.write_all(b"#pagebreak(weak: true)\n\n").map_err(werr)?;
+        write_typst_bibliography(&mut w, bib.book_bibliography(), 1)?;
     }
     w.flush().map_err(werr)?;
     Ok(WriteSummary {

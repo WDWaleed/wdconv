@@ -382,10 +382,10 @@ impl<'r, 'w> MdWriter<'r, 'w> {
                 let mut h = hashes.clone();
                 // If we have an id attribute, we'll emit it after heading text via pandoc_attrs
                 let id_suffix = if self.opts.pandoc_attrs {
-                    if let Some(a) = attr {
-                        if !a.id.is_empty() {
-                            h = format!("{hashes} {{#{}}}", a.id);
-                        }
+                    if let Some(a) = attr
+                        && !a.id.is_empty()
+                    {
+                        h = format!("{hashes} {{#{}}}", a.id);
                     }
                     h
                 } else {

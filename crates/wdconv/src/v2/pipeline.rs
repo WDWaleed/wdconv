@@ -66,10 +66,10 @@ impl Format {
         if let Some(s) = explicit {
             let lower = s.to_ascii_lowercase();
             if lower == "html" || lower == "htm" {
-                if let Some(ext) = output.extension().and_then(|e| e.to_str()) {
-                    if ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm") {
-                        return Ok(Format::SingleHtml);
-                    }
+                if let Some(ext) = output.extension().and_then(|e| e.to_str())
+                    && (ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+                {
+                    return Ok(Format::SingleHtml);
                 }
                 if output.is_dir() || output.extension().is_none() {
                     return Ok(Format::Docsite);
@@ -418,10 +418,10 @@ fn build_academic_indices(
                     | Event::Atom(Atom::Code { attr, .. }) => attr,
                     _ => None,
                 };
-                if let Some(a) = attr {
-                    if !a.id.is_empty() {
-                        builder.register(a.id, entry.index, &chapter_file);
-                    }
+                if let Some(a) = attr
+                    && !a.id.is_empty()
+                {
+                    builder.register(a.id, entry.index, &chapter_file);
                 }
             }
             Ok(())

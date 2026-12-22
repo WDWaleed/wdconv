@@ -330,15 +330,14 @@ pub fn write_epub(
                 )
                 .map_err(wio)?;
                 flags = render_body(out.events, &mut w, &ctx)?;
-                if let Some(bib) = opts.bibliography.as_deref() {
-                    if bib.placement == BibPlacement::Chapter {
+                if let Some(bib) = opts.bibliography.as_deref()
+                    && bib.placement == BibPlacement::Chapter {
                         let entries = bib.chapter_bibliography(i);
                         if !entries.is_empty() {
                             w.write_all(render_bibliography_section(entries, true).as_bytes())
                                 .map_err(wio)?;
                         }
                     }
-                }
                 w.write_all(b"</body>\n</html>\n").map_err(wio)?;
                 w.flush().map_err(wio)
             })?;
@@ -430,8 +429,8 @@ pub fn write_epub(
                             )
                             .map_err(wio)?;
                             flags = render_body(out.events, &mut w, &ctx)?;
-                            if let Some(bib) = opts.bibliography.as_deref() {
-                                if bib.placement == BibPlacement::Chapter {
+                            if let Some(bib) = opts.bibliography.as_deref()
+                                && bib.placement == BibPlacement::Chapter {
                                     let entries = bib.chapter_bibliography(idx);
                                     if !entries.is_empty() {
                                         w.write_all(
@@ -440,7 +439,6 @@ pub fn write_epub(
                                         .map_err(wio)?;
                                     }
                                 }
-                            }
                             w.write_all(b"</body>\n</html>\n").map_err(wio)?;
                             w.flush().map_err(wio)
                         });

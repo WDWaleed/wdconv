@@ -31,20 +31,20 @@ pub fn prettify_name(name: &str) -> String {
 
     // Check for leading ordering prefix: digits followed by space, dot, underscore, or hyphen
     let mut remainder = trimmed;
-    if let Some(first_non_digit) = trimmed.find(|c: char| !c.is_ascii_digit()) {
-        if first_non_digit > 0 {
-            let after_digits = &trimmed[first_non_digit..];
-            let sep_len = after_digits
-                .chars()
-                .take_while(|&c| c == ' ' || c == '.' || c == '_' || c == '-')
-                .map(char::len_utf8)
-                .sum::<usize>();
+    if let Some(first_non_digit) = trimmed.find(|c: char| !c.is_ascii_digit())
+        && first_non_digit > 0
+    {
+        let after_digits = &trimmed[first_non_digit..];
+        let sep_len = after_digits
+            .chars()
+            .take_while(|&c| c == ' ' || c == '.' || c == '_' || c == '-')
+            .map(char::len_utf8)
+            .sum::<usize>();
 
-            if sep_len > 0 {
-                let candidate = &after_digits[sep_len..].trim();
-                if !candidate.is_empty() {
-                    remainder = candidate;
-                }
+        if sep_len > 0 {
+            let candidate = &after_digits[sep_len..].trim();
+            if !candidate.is_empty() {
+                remainder = candidate;
             }
         }
     }
@@ -100,10 +100,10 @@ pub fn generate_slug(title: &str, max_len: usize) -> String {
 
     // Truncate at word boundary (the last hyphen at or before max_len)
     let candidate = &trimmed[..max_len];
-    if let Some(last_dash) = candidate.rfind('-') {
-        if last_dash > 0 {
-            return candidate[..last_dash].trim_end_matches('-').to_string();
-        }
+    if let Some(last_dash) = candidate.rfind('-')
+        && last_dash > 0
+    {
+        return candidate[..last_dash].trim_end_matches('-').to_string();
     }
 
     candidate.trim_end_matches('-').to_string()

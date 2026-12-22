@@ -110,27 +110,24 @@ fn scan_meta_charset(sample: &[u8]) -> Option<&'static encoding_rs::Encoding> {
         let tag_end = tag_rest.find('>').unwrap_or(tag_rest.len());
         let meta_tag = &tag_rest[..tag_end];
 
-        if let Some(label) = extract_attr_value(meta_tag, "charset") {
-            if let Some(enc) = encoding_rs::Encoding::for_label(label.as_bytes()) {
-                return Some(enc);
-            }
+        if let Some(label) = extract_attr_value(meta_tag, "charset")
+            && let Some(enc) = encoding_rs::Encoding::for_label(label.as_bytes())
+        {
+            return Some(enc);
         }
 
         // Pattern 2: <meta http-equiv="content-type" content="text/html; charset=utf-8">
         if extract_attr_value(meta_tag, "http-equiv")
             .map(|v| v.eq_ignore_ascii_case("content-type"))
             .unwrap_or(false)
+            && let Some(content) = extract_attr_value(meta_tag, "content")
+            && let Some(charset_idx) = content.to_ascii_lowercase().find("charset=")
         {
-            if let Some(content) = extract_attr_value(meta_tag, "content") {
-                if let Some(charset_idx) = content.to_ascii_lowercase().find("charset=") {
-                    let mut charset_val = &content[charset_idx + 8..];
-                    charset_val = charset_val.trim_matches(|c: char| {
-                        c.is_whitespace() || c == '\'' || c == '"' || c == ';'
-                    });
-                    if let Some(enc) = encoding_rs::Encoding::for_label(charset_val.as_bytes()) {
-                        return Some(enc);
-                    }
-                }
+            let mut charset_val = &content[charset_idx + 8..];
+            charset_val = charset_val
+                .trim_matches(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == ';');
+            if let Some(enc) = encoding_rs::Encoding::for_label(charset_val.as_bytes()) {
+                return Some(enc);
             }
         }
 

@@ -89,10 +89,10 @@ fn peak_memory_does_not_grow_with_book_size() {
         A.reset_peak();
         let mut all: Vec<String> = Vec::new();
         for e in std::fs::read_dir(&large).unwrap().flatten() {
-            if e.path().is_dir() {
-                if let Ok(t) = std::fs::read_to_string(e.path().join("ch.md")) {
-                    all.push(t);
-                }
+            if e.path().is_dir()
+                && let Ok(t) = std::fs::read_to_string(e.path().join("ch.md"))
+            {
+                all.push(t);
             }
         }
         let peak = A.peak() - base;

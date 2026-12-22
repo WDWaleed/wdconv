@@ -157,17 +157,17 @@ fn extract_safe_archive(bytes: &[u8], ctx: &ReadCtx<'_>) -> Result<SafeDocxArchi
                 ctx.source,
                 &name,
             )?);
-        } else if let Some(media_rel) = name.strip_prefix("word/media/") {
-            if !media_rel.is_empty() {
-                let data = read_bounded_entry(
-                    entry,
-                    ctx.limits.max_image_bytes,
-                    &mut total_remaining,
-                    ctx.source,
-                    &name,
-                )?;
-                media.insert(format!("media/{media_rel}"), data);
-            }
+        } else if let Some(media_rel) = name.strip_prefix("word/media/")
+            && !media_rel.is_empty()
+        {
+            let data = read_bounded_entry(
+                entry,
+                ctx.limits.max_image_bytes,
+                &mut total_remaining,
+                ctx.source,
+                &name,
+            )?;
+            media.insert(format!("media/{media_rel}"), data);
         }
     }
 
@@ -216,10 +216,10 @@ impl StyleMap {
         if lower == "codeblock" || lower == "sourcecode" || lower == "verbatim" {
             return ParaStyleKind::CodeBlock;
         }
-        if let Some(rest) = lower.strip_prefix("heading") {
-            if let Ok(n) = rest.trim().parse::<u8>() {
-                return ParaStyleKind::Heading(n.clamp(1, 6));
-            }
+        if let Some(rest) = lower.strip_prefix("heading")
+            && let Ok(n) = rest.trim().parse::<u8>()
+        {
+            return ParaStyleKind::Heading(n.clamp(1, 6));
         }
         ParaStyleKind::Normal
     }
@@ -239,10 +239,10 @@ fn attr_val<'a>(e: &'a quick_xml::events::BytesStart<'a>, key: &str) -> Option<S
     for a in e.attributes().flatten() {
         let k = String::from_utf8_lossy(a.key.as_ref());
         let local = k.rsplit(':').next().unwrap_or(k.as_ref());
-        if local == key {
-            if let Ok(v) = a.unescape_value() {
-                return Some(v.into_owned());
-            }
+        if local == key
+            && let Ok(v) = a.unescape_value()
+        {
+            return Some(v.into_owned());
         }
     }
     None
@@ -259,10 +259,10 @@ fn classify_style_name(name: &str) -> Option<ParaStyleKind> {
     if lower == "codeblock" || lower == "source code" || lower == "verbatim" {
         return Some(ParaStyleKind::CodeBlock);
     }
-    if let Some(rest) = lower.strip_prefix("heading") {
-        if let Ok(n) = rest.trim().parse::<u8>() {
-            return Some(ParaStyleKind::Heading(n.clamp(1, 6)));
-        }
+    if let Some(rest) = lower.strip_prefix("heading")
+        && let Ok(n) = rest.trim().parse::<u8>()
+    {
+        return Some(ParaStyleKind::Heading(n.clamp(1, 6)));
     }
     None
 }
@@ -310,21 +310,20 @@ fn parse_styles_xml(xml: &[u8]) -> StyleMap {
                         }
                     }
                     "outlineLvl" => {
-                        if let Some(st) = cur_style.as_mut() {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
-                            {
-                                st.outline_lvl = Some(v.saturating_add(1).clamp(1, 6));
-                            }
+                        if let Some(st) = cur_style.as_mut()
+                            && let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                        {
+                            st.outline_lvl = Some(v.saturating_add(1).clamp(1, 6));
                         }
                     }
                     _ => {}
                 }
             }
             Ok(XmlEvent::End(e)) => {
-                if e.local_name().as_ref() == b"style" {
-                    if let (Some(id), Some(st)) = (cur_id.take(), cur_style.take()) {
-                        raw.insert(id, st);
-                    }
+                if e.local_name().as_ref() == b"style"
+                    && let (Some(id), Some(st)) = (cur_id.take(), cur_style.take())
+                {
+                    raw.insert(id, st);
                 }
             }
             Ok(XmlEvent::Eof) | Err(_) => break,
@@ -518,10 +517,10 @@ fn parse_rels_xml(xml: &[u8]) -> HashMap<String, String> {
     loop {
         match reader.read_event() {
             Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
-                if e.local_name().as_ref() == b"Relationship" {
-                    if let (Some(id), Some(target)) = (attr_val(&e, "Id"), attr_val(&e, "Target")) {
-                        map.insert(id, target);
-                    }
+                if e.local_name().as_ref() == b"Relationship"
+                    && let (Some(id), Some(target)) = (attr_val(&e, "Id"), attr_val(&e, "Target"))
+                {
+                    map.insert(id, target);
                 }
             }
             Ok(XmlEvent::Eof) | Err(_) => break,
@@ -743,11 +742,11 @@ fn parse_document_xml<'a>(
         if txt.is_empty() {
             return;
         }
-        if let Some(ParaItem::Text(prev_style, prev_buf)) = items.last_mut() {
-            if *prev_style == style {
-                prev_buf.push_str(txt);
-                return;
-            }
+        if let Some(ParaItem::Text(prev_style, prev_buf)) = items.last_mut()
+            && *prev_style == style
+        {
+            prev_buf.push_str(txt);
+            return;
         }
         items.push(ParaItem::Text(style, txt.to_string()));
     };
@@ -811,12 +810,10 @@ fn parse_document_xml<'a>(
                         }
                     }
                     "outlineLvl" if in_ppr => {
-                        if para_style == ParaStyleKind::Normal {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
-                            {
-                                para_style =
-                                    ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
-                            }
+                        if para_style == ParaStyleKind::Normal
+                            && let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                        {
+                            para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
                         }
                     }
                     "numId" if in_ppr => {
@@ -884,10 +881,10 @@ fn parse_document_xml<'a>(
                         }
                     }
                     "rStyle" if in_rpr => {
-                        if let Some(id) = attr_val(&e, "val") {
-                            if styles.is_code_char(&id) {
-                                cur_rstyle.code = true;
-                            }
+                        if let Some(id) = attr_val(&e, "val")
+                            && styles.is_code_char(&id)
+                        {
+                            cur_rstyle.code = true;
                         }
                     }
                     "t" | "delText" if in_run => in_text = true,
@@ -931,19 +928,19 @@ fn parse_document_xml<'a>(
                         }
                     }
                     "blip" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
-                        if let Some(rid) = attr_val(&e, "embed") {
-                            if let Some(target) = rels.get(&rid) {
-                                let norm = normalize_media_target(target);
-                                if let Some(img_bytes) = media.get(norm.as_str()) {
-                                    let ext = norm.rsplit('.').next().unwrap_or("png");
-                                    if let Ok(url) = ctx.assets.register_bytes(
-                                        img_bytes.clone(),
-                                        ext,
-                                        ctx.limits.max_image_bytes,
-                                    ) {
-                                        let alt = std::mem::take(&mut pending_img_alt);
-                                        para_items.push(ParaItem::Image(url, alt));
-                                    }
+                        if let Some(rid) = attr_val(&e, "embed")
+                            && let Some(target) = rels.get(&rid)
+                        {
+                            let norm = normalize_media_target(target);
+                            if let Some(img_bytes) = media.get(norm.as_str()) {
+                                let ext = norm.rsplit('.').next().unwrap_or("png");
+                                if let Ok(url) = ctx.assets.register_bytes(
+                                    img_bytes.clone(),
+                                    ext,
+                                    ctx.limits.max_image_bytes,
+                                ) {
+                                    let alt = std::mem::take(&mut pending_img_alt);
+                                    para_items.push(ParaItem::Image(url, alt));
                                 }
                             }
                         }
@@ -954,12 +951,10 @@ fn parse_document_xml<'a>(
                         }
                     }
                     "outlineLvl" if in_ppr => {
-                        if para_style == ParaStyleKind::Normal {
-                            if let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
-                            {
-                                para_style =
-                                    ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
-                            }
+                        if para_style == ParaStyleKind::Normal
+                            && let Some(v) = attr_val(&e, "val").and_then(|s| s.parse::<u8>().ok())
+                        {
+                            para_style = ParaStyleKind::Heading(v.saturating_add(1).clamp(1, 6));
                         }
                     }
                     "numId" if in_ppr => {
@@ -984,10 +979,10 @@ fn parse_document_xml<'a>(
                         }
                     }
                     "rStyle" if in_rpr => {
-                        if let Some(id) = attr_val(&e, "val") {
-                            if styles.is_code_char(&id) {
-                                cur_rstyle.code = true;
-                            }
+                        if let Some(id) = attr_val(&e, "val")
+                            && styles.is_code_char(&id)
+                        {
+                            cur_rstyle.code = true;
                         }
                     }
                     "br" if in_run && tracked_allows(tracked, ins_depth, del_depth) => {
@@ -1327,16 +1322,16 @@ fn parse_footnotes_xml<'a>(
                 }
             }
             Ok(XmlEvent::Text(t)) if in_text => {
-                if let Ok(unescaped) = t.unescape() {
-                    if !unescaped.is_empty() {
-                        if let Some(ParaItem::Text(ps, pb)) = para_items.last_mut() {
-                            if *ps == cur_rstyle {
-                                pb.push_str(&unescaped);
-                                continue;
-                            }
-                        }
-                        para_items.push(ParaItem::Text(cur_rstyle, unescaped.into_owned()));
+                if let Ok(unescaped) = t.unescape()
+                    && !unescaped.is_empty()
+                {
+                    if let Some(ParaItem::Text(ps, pb)) = para_items.last_mut()
+                        && *ps == cur_rstyle
+                    {
+                        pb.push_str(&unescaped);
+                        continue;
                     }
+                    para_items.push(ParaItem::Text(cur_rstyle, unescaped.into_owned()));
                 }
             }
             Ok(XmlEvent::End(e)) => {
@@ -1845,10 +1840,10 @@ fn parse_omml_nary(reader: &mut XmlReader<&[u8]>) -> String {
                 }
             }
             Ok(XmlEvent::Empty(e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr" {
-                    if let Some(v) = attr_val(&e, "val") {
-                        chr = v;
-                    }
+                if e.local_name().as_ref() == b"chr"
+                    && let Some(v) = attr_val(&e, "val")
+                {
+                    chr = v;
                 }
             }
             Ok(XmlEvent::End(e)) => {
@@ -1899,10 +1894,10 @@ fn parse_omml_acc(reader: &mut XmlReader<&[u8]>) -> String {
                 }
             }
             Ok(XmlEvent::Empty(e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr" {
-                    if let Some(v) = attr_val(&e, "val") {
-                        chr = v;
-                    }
+                if e.local_name().as_ref() == b"chr"
+                    && let Some(v) = attr_val(&e, "val")
+                {
+                    chr = v;
                 }
             }
             Ok(XmlEvent::End(e)) => {

@@ -353,16 +353,14 @@ pub(crate) fn is_cover_file(path: &Path, canonical_root: &Path, options: &Conver
         return false;
     }
 
-    if path.parent() == Some(canonical_root) {
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            if stem.eq_ignore_ascii_case("cover") {
-                if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-                    let ext_lower = ext.to_ascii_lowercase();
-                    if matches!(ext_lower.as_str(), "png" | "jpg" | "jpeg" | "gif" | "svg") {
-                        return true;
-                    }
-                }
-            }
+    if path.parent() == Some(canonical_root)
+        && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+        && stem.eq_ignore_ascii_case("cover")
+        && let Some(ext) = path.extension().and_then(|e| e.to_str())
+    {
+        let ext_lower = ext.to_ascii_lowercase();
+        if matches!(ext_lower.as_str(), "png" | "jpg" | "jpeg" | "gif" | "svg") {
+            return true;
         }
     }
 

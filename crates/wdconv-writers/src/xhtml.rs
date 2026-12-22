@@ -503,54 +503,53 @@ impl R<'_, '_> {
             Tag::SmallCaps => self.open(kind, "<span class=\"smallcaps\">", "</span>".into()),
             Tag::Link { url, title, attr } => {
                 let u = url.trim();
-                if let Some(frag) = u.strip_prefix('#') {
-                    if CrossRefMap::is_crossref_id(frag) {
-                        if let Some(map) = self.ctx.crossref {
-                            if let Some(entry) = map.get(frag) {
-                                let href = match self.ctx.crossref_chapter_fmt {
-                                    Some((ext, offset)) => format!(
-                                        "ch{:04}{}#{}",
-                                        entry.chapter_index + offset,
-                                        ext,
-                                        safe_id(frag)
-                                    ),
-                                    None => format!("#{}", safe_id(frag)),
-                                };
-                                let a = self.attr(attr, "");
-                                let mut h = String::new();
-                                escape_attr(&href, &mut h);
-                                let mut t = String::new();
-                                if !title.is_empty() {
-                                    t.push_str(" title=\"");
-                                    escape_attr(title, &mut t);
-                                    t.push('"');
-                                }
-                                self.pending_crossref = Some(PendingCrossRef {
-                                    open_tag: format!("<a href=\"{h}\"{t}{a}>"),
-                                    label: entry.formatted_label(),
-                                    raw_id: frag.to_string(),
-                                    unresolved: false,
-                                    buf: String::new(),
-                                });
-                                self.stack.push((kind, String::new()));
-                                return Ok(());
-                            }
-                            self.ctx.report.warn(
-                                "cross-ref-unresolved",
-                                self.ctx.source,
-                                format!("unresolved cross-reference `#{frag}`"),
-                            );
-                            self.pending_crossref = Some(PendingCrossRef {
-                                open_tag: String::new(),
-                                label: String::new(),
-                                raw_id: frag.to_string(),
-                                unresolved: true,
-                                buf: String::new(),
-                            });
-                            self.stack.push((kind, String::new()));
-                            return Ok(());
+                if let Some(frag) = u.strip_prefix('#')
+                    && CrossRefMap::is_crossref_id(frag)
+                    && let Some(map) = self.ctx.crossref
+                {
+                    if let Some(entry) = map.get(frag) {
+                        let href = match self.ctx.crossref_chapter_fmt {
+                            Some((ext, offset)) => format!(
+                                "ch{:04}{}#{}",
+                                entry.chapter_index + offset,
+                                ext,
+                                safe_id(frag)
+                            ),
+                            None => format!("#{}", safe_id(frag)),
+                        };
+                        let a = self.attr(attr, "");
+                        let mut h = String::new();
+                        escape_attr(&href, &mut h);
+                        let mut t = String::new();
+                        if !title.is_empty() {
+                            t.push_str(" title=\"");
+                            escape_attr(title, &mut t);
+                            t.push('"');
                         }
+                        self.pending_crossref = Some(PendingCrossRef {
+                            open_tag: format!("<a href=\"{h}\"{t}{a}>"),
+                            label: entry.formatted_label(),
+                            raw_id: frag.to_string(),
+                            unresolved: false,
+                            buf: String::new(),
+                        });
+                        self.stack.push((kind, String::new()));
+                        return Ok(());
                     }
+                    self.ctx.report.warn(
+                        "cross-ref-unresolved",
+                        self.ctx.source,
+                        format!("unresolved cross-reference `#{frag}`"),
+                    );
+                    self.pending_crossref = Some(PendingCrossRef {
+                        open_tag: String::new(),
+                        label: String::new(),
+                        raw_id: frag.to_string(),
+                        unresolved: true,
+                        buf: String::new(),
+                    });
+                    self.stack.push((kind, String::new()));
+                    return Ok(());
                 }
                 match self.resolve_link(url) {
                     Some(href) => {
@@ -637,11 +636,11 @@ impl R<'_, '_> {
 
     fn end(&mut self, kind: TagKind) -> Result<()> {
         // Handle image end first (before stack pop).
-        if kind == TagKind::Image {
-            if let Some(img) = self.img.take() {
-                self.stack.pop();
-                return self.emit_image(img);
-            }
+        if kind == TagKind::Image
+            && let Some(img) = self.img.take()
+        {
+            self.stack.pop();
+            return self.emit_image(img);
         }
         if self.img.is_some() {
             self.stack.pop();
@@ -657,24 +656,24 @@ impl R<'_, '_> {
                 "unbalanced stream: expected End({k:?}), found End({kind:?})"
             )));
         }
-        if kind == TagKind::Link {
-            if let Some(pc) = self.pending_crossref.take() {
-                if pc.unresolved {
-                    return self.w("<span class=\"crossref-unresolved\">??</span>");
-                }
-                let trimmed = pc.buf.trim();
-                let rendered = if trimmed.is_empty()
-                    || trimmed == pc.raw_id
-                    || trimmed == format!("#{}", pc.raw_id)
-                {
-                    let mut escaped = String::new();
-                    escape_text(&pc.label, &mut escaped);
-                    format!("{}{}</a>", pc.open_tag, escaped)
-                } else {
-                    format!("{}{}</a>", pc.open_tag, pc.buf)
-                };
-                return self.w(&rendered);
+        if kind == TagKind::Link
+            && let Some(pc) = self.pending_crossref.take()
+        {
+            if pc.unresolved {
+                return self.w("<span class=\"crossref-unresolved\">??</span>");
             }
+            let trimmed = pc.buf.trim();
+            let rendered = if trimmed.is_empty()
+                || trimmed == pc.raw_id
+                || trimmed == format!("#{}", pc.raw_id)
+            {
+                let mut escaped = String::new();
+                escape_text(&pc.label, &mut escaped);
+                format!("{}{}</a>", pc.open_tag, escaped)
+            } else {
+                format!("{}{}</a>", pc.open_tag, pc.buf)
+            };
+            return self.w(&rendered);
         }
 
         if kind == TagKind::CodeBlock {
@@ -705,19 +704,19 @@ impl R<'_, '_> {
         }
 
         // M06: finalise pending heading.
-        if kind == TagKind::Heading {
-            if let Some(ph) = self.pending_heading.take() {
-                // inner_depth should be 0 at heading end; the close string is already on the
-                // `close` we just popped (e.g. "</h2>\n").
-                return self.flush_pending_heading(ph, &close);
-            }
+        if kind == TagKind::Heading
+            && let Some(ph) = self.pending_heading.take()
+        {
+            // inner_depth should be 0 at heading end; the close string is already on the
+            // `close` we just popped (e.g. "</h2>\n").
+            return self.flush_pending_heading(ph, &close);
         }
 
         // Inside a pending heading: track that an inner tag closed.
-        if let Some(ph) = self.pending_heading.as_mut() {
-            if ph.inner_depth > 0 {
-                ph.inner_depth -= 1;
-            }
+        if let Some(ph) = self.pending_heading.as_mut()
+            && ph.inner_depth > 0
+        {
+            ph.inner_depth -= 1;
         }
 
         self.w(&close)

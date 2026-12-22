@@ -63,17 +63,17 @@ fn first_h1(body: &str) -> Option<String> {
         }
         if t.starts_with('#') {
             let hashes = t.bytes().take_while(|&b| b == b'#').count();
-            if (1..=6).contains(&hashes) {
-                if let Some(rest) = t[hashes..].strip_prefix(' ') {
-                    let h = rest.trim().trim_end_matches('#').trim();
-                    let h = if let Some(pos) = h.rfind('{') {
-                        h[..pos].trim()
-                    } else {
-                        h
-                    };
-                    if !h.is_empty() {
-                        return Some(h.to_string());
-                    }
+            if (1..=6).contains(&hashes)
+                && let Some(rest) = t[hashes..].strip_prefix(' ')
+            {
+                let h = rest.trim().trim_end_matches('#').trim();
+                let h = if let Some(pos) = h.rfind('{') {
+                    h[..pos].trim()
+                } else {
+                    h
+                };
+                if !h.is_empty() {
+                    return Some(h.to_string());
                 }
             }
         }
@@ -320,48 +320,46 @@ impl<'a> MdStream<'a> {
                     false
                 };
 
-                if is_table_caption_candidate {
-                    if let Some(P::Text(text_cow)) = self.parser.next() {
-                        let text = self.s(text_cow);
-                        if let Some(P::End(TagEnd::Paragraph)) = self.parser.peek() {
-                            self.parser.next(); // consume End(Paragraph)
+                if is_table_caption_candidate && let Some(P::Text(text_cow)) = self.parser.next() {
+                    let text = self.s(text_cow);
+                    if let Some(P::End(TagEnd::Paragraph)) = self.parser.peek() {
+                        self.parser.next(); // consume End(Paragraph)
 
-                            if matches!(self.parser.peek(), Some(P::Start(PT::Table(_)))) {
-                                let after_prefix = if let Some(r) = text.strip_prefix("Table: ") {
-                                    r
+                        if matches!(self.parser.peek(), Some(P::Start(PT::Table(_)))) {
+                            let after_prefix = if let Some(r) = text.strip_prefix("Table: ") {
+                                r
+                            } else {
+                                text.strip_prefix("table: ").unwrap_or(text)
+                            };
+
+                            let (caption_text, attr) =
+                                if let Some(brace_pos) = after_prefix.find('{') {
+                                    let cap = after_prefix[..brace_pos].trim();
+                                    let attr = if let Some((parsed, _)) =
+                                        parse_attr_block(&after_prefix[brace_pos..])
+                                    {
+                                        parsed.to_ir_attr(self.arena)
+                                    } else {
+                                        None
+                                    };
+                                    (cap, attr)
                                 } else {
-                                    text.strip_prefix("table: ").unwrap_or(text)
+                                    (after_prefix.trim(), None)
                                 };
 
-                                let (caption_text, attr) =
-                                    if let Some(brace_pos) = after_prefix.find('{') {
-                                        let cap = after_prefix[..brace_pos].trim();
-                                        let attr = if let Some((parsed, _)) =
-                                            parse_attr_block(&after_prefix[brace_pos..])
-                                        {
-                                            parsed.to_ir_attr(self.arena)
-                                        } else {
-                                            None
-                                        };
-                                        (cap, attr)
-                                    } else {
-                                        (after_prefix.trim(), None)
-                                    };
-
-                                self.pending_table_caption = Some(caption_text);
-                                self.pending_table_attr = attr;
-                                return;
-                            } else {
-                                self.open(Tag::Paragraph, false);
-                                self.translate_text(text);
-                                self.end(TagEnd::Paragraph);
-                                return;
-                            }
+                            self.pending_table_caption = Some(caption_text);
+                            self.pending_table_attr = attr;
+                            return;
                         } else {
                             self.open(Tag::Paragraph, false);
                             self.translate_text(text);
+                            self.end(TagEnd::Paragraph);
                             return;
                         }
+                    } else {
+                        self.open(Tag::Paragraph, false);
+                        self.translate_text(text);
+                        return;
                     }
                 }
 
@@ -561,44 +559,40 @@ impl<'a> MdStream<'a> {
                             false
                         };
 
-                    if is_postfix_caption {
-                        if let Some(P::Text(caption_cow)) = self.parser.next() {
-                            let text = self.s(caption_cow);
-                            let caption_raw = text.strip_prefix(": ").unwrap_or(text);
-                            let (caption_text, attr) =
-                                if let Some(brace_pos) = caption_raw.find('{') {
-                                    let cap = caption_raw[..brace_pos].trim();
-                                    let attr = if let Some((parsed, _)) =
-                                        parse_attr_block(&caption_raw[brace_pos..])
-                                    {
-                                        parsed.to_ir_attr(self.arena)
-                                    } else {
-                                        None
-                                    };
-                                    (cap, attr)
-                                } else {
-                                    (caption_raw.trim(), None)
-                                };
+                    if is_postfix_caption && let Some(P::Text(caption_cow)) = self.parser.next() {
+                        let text = self.s(caption_cow);
+                        let caption_raw = text.strip_prefix(": ").unwrap_or(text);
+                        let (caption_text, attr) = if let Some(brace_pos) = caption_raw.find('{') {
+                            let cap = caption_raw[..brace_pos].trim();
+                            let attr = if let Some((parsed, _)) =
+                                parse_attr_block(&caption_raw[brace_pos..])
+                            {
+                                parsed.to_ir_attr(self.arena)
+                            } else {
+                                None
+                            };
+                            (cap, attr)
+                        } else {
+                            (caption_raw.trim(), None)
+                        };
 
-                            // Consume End(Paragraph)
-                            if let Some(P::End(TagEnd::Paragraph)) = self.parser.peek() {
-                                self.parser.next();
-                            }
-
-                            // Attach attr to preceding Tag::Table in buffer
-                            if attr.is_some() {
-                                if let Some(Event::Start(Tag::Table { attr: a, .. })) =
-                                    self.table_buffer.first_mut()
-                                {
-                                    *a = attr;
-                                }
-                            }
-
-                            // Emit Caption inside table (before End(Table))
-                            self.push(Event::Start(Tag::Caption));
-                            self.push(Event::Atom(Atom::Text(self.arena.alloc_str(caption_text))));
-                            self.push(Event::End(TagKind::Caption));
+                        // Consume End(Paragraph)
+                        if let Some(P::End(TagEnd::Paragraph)) = self.parser.peek() {
+                            self.parser.next();
                         }
+
+                        // Attach attr to preceding Tag::Table in buffer
+                        if attr.is_some()
+                            && let Some(Event::Start(Tag::Table { attr: a, .. })) =
+                                self.table_buffer.first_mut()
+                        {
+                            *a = attr;
+                        }
+
+                        // Emit Caption inside table (before End(Table))
+                        self.push(Event::Start(Tag::Caption));
+                        self.push(Event::Atom(Atom::Text(self.arena.alloc_str(caption_text))));
+                        self.push(Event::End(TagKind::Caption));
                     }
                 }
                 self.in_table = false;
@@ -630,10 +624,10 @@ impl<'a> MdStream<'a> {
             self.close_plain();
         }
 
-        if let Some(f) = self.frames.pop() {
-            if let Some(k) = f.emit {
-                self.push(Event::End(k));
-            }
+        if let Some(f) = self.frames.pop()
+            && let Some(k) = f.emit
+        {
+            self.push(Event::End(k));
         }
     }
 

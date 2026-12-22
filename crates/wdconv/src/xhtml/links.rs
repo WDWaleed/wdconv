@@ -21,14 +21,14 @@ pub fn percent_decode(input: &str) -> String {
     let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h1), Some(h2)) =
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h1), Some(h2)) =
                 (from_hex_digit(bytes[i + 1]), from_hex_digit(bytes[i + 2]))
-            {
-                decoded.push((h1 << 4) | h2);
-                i += 3;
-                continue;
-            }
+        {
+            decoded.push((h1 << 4) | h2);
+            i += 3;
+            continue;
         }
         decoded.push(bytes[i]);
         i += 1;
@@ -52,13 +52,13 @@ fn from_hex_digit(b: u8) -> Option<u8> {
 pub fn resolve_relative_path(src_rel_path: Option<&Path>, rel_href: &str) -> Option<PathBuf> {
     let mut stack: Vec<String> = Vec::new();
 
-    if let Some(src) = src_rel_path {
-        if let Some(parent) = src.parent() {
-            for comp in parent.components() {
-                let comp_str = comp.as_os_str().to_string_lossy();
-                if !comp_str.is_empty() && comp_str != "." {
-                    stack.push(comp_str.to_string());
-                }
+    if let Some(src) = src_rel_path
+        && let Some(parent) = src.parent()
+    {
+        for comp in parent.components() {
+            let comp_str = comp.as_os_str().to_string_lossy();
+            if !comp_str.is_empty() && comp_str != "." {
+                stack.push(comp_str.to_string());
             }
         }
     }
@@ -95,20 +95,20 @@ pub fn extract_scheme(s: &str) -> Option<&str> {
         return None;
     }
     let colon_pos = s.find(':')?;
-    if let Some(slash_pos) = s.find(['/', '\\']) {
-        if slash_pos < colon_pos {
-            return None;
-        }
+    if let Some(slash_pos) = s.find(['/', '\\'])
+        && slash_pos < colon_pos
+    {
+        return None;
     }
-    if let Some(q_pos) = s.find('?') {
-        if q_pos < colon_pos {
-            return None;
-        }
+    if let Some(q_pos) = s.find('?')
+        && q_pos < colon_pos
+    {
+        return None;
     }
-    if let Some(hash_pos) = s.find('#') {
-        if hash_pos < colon_pos {
-            return None;
-        }
+    if let Some(hash_pos) = s.find('#')
+        && hash_pos < colon_pos
+    {
+        return None;
     }
     let scheme = &s[..colon_pos];
     if scheme.len() < 2 {
@@ -222,18 +222,18 @@ pub fn resolve_link(
         }
     };
 
-    if let Some(map) = path_map {
-        if let Some(epub_path) = lookup_path_map(map, &resolved) {
-            let filename = Path::new(epub_path)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(epub_path);
-            let rewritten = match fragment {
-                Some(frag) => format!("{filename}#{frag}"),
-                None => filename.to_string(),
-            };
-            return LinkDecision::Keep(rewritten);
-        }
+    if let Some(map) = path_map
+        && let Some(epub_path) = lookup_path_map(map, &resolved)
+    {
+        let filename = Path::new(epub_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(epub_path);
+        let rewritten = match fragment {
+            Some(frag) => format!("{filename}#{frag}"),
+            None => filename.to_string(),
+        };
+        return LinkDecision::Keep(rewritten);
     }
 
     LinkDecision::Unwrap(Warning::with_path(

@@ -143,11 +143,11 @@ pub fn parse_nav_xhtml(xml: &[u8], nav_path: &str) -> Vec<NavEntry> {
                 match local.as_str() {
                     "a" if in_a => {
                         in_a = false;
-                        if let Some(top) = li_stack.last_mut() {
-                            if top.href.is_empty() {
-                                top.title = a_text.split_whitespace().collect::<Vec<_>>().join(" ");
-                                top.href = resolve_nav_href(nav_dir, &a_href);
-                            }
+                        if let Some(top) = li_stack.last_mut()
+                            && top.href.is_empty()
+                        {
+                            top.title = a_text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            top.href = resolve_nav_href(nav_dir, &a_href);
                         }
                     }
                     "li" => {
@@ -214,22 +214,21 @@ pub fn parse_toc_ncx(xml: &[u8], ncx_path: &str) -> Vec<NavEntry> {
                         label_buf.clear();
                     }
                     "content" if !stack.is_empty() => {
-                        if let Some(src) = attr_val(&e, "src") {
-                            if let Some(top) = stack.last_mut() {
-                                top.href = resolve_nav_href(ncx_dir, &src);
-                            }
+                        if let Some(src) = attr_val(&e, "src")
+                            && let Some(top) = stack.last_mut()
+                        {
+                            top.href = resolve_nav_href(ncx_dir, &src);
                         }
                     }
                     _ => {}
                 }
             }
             Ok(XmlEvent::Empty(e)) if !stack.is_empty() => {
-                if e.local_name().as_ref() == b"content" {
-                    if let Some(src) = attr_val(&e, "src") {
-                        if let Some(top) = stack.last_mut() {
-                            top.href = resolve_nav_href(ncx_dir, &src);
-                        }
-                    }
+                if e.local_name().as_ref() == b"content"
+                    && let Some(src) = attr_val(&e, "src")
+                    && let Some(top) = stack.last_mut()
+                {
+                    top.href = resolve_nav_href(ncx_dir, &src);
                 }
             }
             Ok(XmlEvent::Text(t)) if in_text => {
@@ -329,10 +328,10 @@ pub fn resolve_spine_items<'a>(
 fn attr_val(e: &quick_xml::events::BytesStart<'_>, local_name: &str) -> Option<String> {
     for a in e.attributes().flatten() {
         let key = a.key.local_name();
-        if key.as_ref() == local_name.as_bytes() {
-            if let Ok(v) = a.unescape_value() {
-                return Some(v.into_owned());
-            }
+        if key.as_ref() == local_name.as_bytes()
+            && let Ok(v) = a.unescape_value()
+        {
+            return Some(v.into_owned());
         }
     }
     None
@@ -345,12 +344,12 @@ pub fn parse_container_xml(xml: &[u8], source: &str) -> Result<String> {
     loop {
         match reader.read_event() {
             Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
-                if e.local_name().as_ref() == b"rootfile" {
-                    if let Some(full_path) = attr_val(&e, "full-path") {
-                        let trimmed = full_path.trim();
-                        if !trimmed.is_empty() {
-                            return Ok(trimmed.replace('\\', "/"));
-                        }
+                if e.local_name().as_ref() == b"rootfile"
+                    && let Some(full_path) = attr_val(&e, "full-path")
+                {
+                    let trimmed = full_path.trim();
+                    if !trimmed.is_empty() {
+                        return Ok(trimmed.replace('\\', "/"));
                     }
                 }
             }
@@ -716,16 +715,14 @@ pub fn extract_safe_epub(
         .and_then(|href| files.get(href).map(|b| parse_nav_xhtml(b, href)))
         .unwrap_or_default();
 
-    if nav.is_empty() {
-        if let Some(ncx_item) = package
+    if nav.is_empty()
+        && let Some(ncx_item) = package
             .toc_ncx_id
             .as_deref()
             .and_then(|id| package.manifest.get(id))
-        {
-            if let Some(ncx_bytes) = files.get(&ncx_item.href) {
-                nav = parse_toc_ncx(ncx_bytes, &ncx_item.href);
-            }
-        }
+        && let Some(ncx_bytes) = files.get(&ncx_item.href)
+    {
+        nav = parse_toc_ncx(ncx_bytes, &ncx_item.href);
     }
 
     Ok(SafeEpubArchive {
@@ -805,10 +802,10 @@ pub fn read_epub_spine_chapter<'a>(
         }
     });
 
-    if out.meta.title.is_none() {
-        if let Some(t) = find_nav_title(&archive.nav, &item.href) {
-            out.meta.title = Some(t.to_string());
-        }
+    if out.meta.title.is_none()
+        && let Some(t) = find_nav_title(&archive.nav, &item.href)
+    {
+        out.meta.title = Some(t.to_string());
     }
     Ok(out)
 }

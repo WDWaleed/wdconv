@@ -209,12 +209,12 @@ pub fn write_docsite(
 
         let mut body_html = String::from_utf8(body_bytes)
             .map_err(|_| Error::Write("chapter HTML output was not valid UTF-8".into()))?;
-        if let Some(bib) = options.bibliography.as_deref() {
-            if bib.placement == BibPlacement::Chapter {
-                let entries = bib.chapter_bibliography(i);
-                if !entries.is_empty() {
-                    body_html.push_str(&render_bibliography_section(entries, false));
-                }
+        if let Some(bib) = options.bibliography.as_deref()
+            && bib.placement == BibPlacement::Chapter
+        {
+            let entries = bib.chapter_bibliography(i);
+            if !entries.is_empty() {
+                body_html.push_str(&render_bibliography_section(entries, false));
             }
         }
 

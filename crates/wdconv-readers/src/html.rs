@@ -68,11 +68,11 @@ impl<'a, 'c> St<'a, 'c> {
     }
     /// Close the implicit wrapper if it belongs to the current top frame.
     fn close_implicit(&mut self) {
-        if let Some((k, depth)) = self.implicit {
-            if depth == self.frames.len() {
-                self.implicit = None;
-                self.out.push(Event::End(k));
-            }
+        if let Some((k, depth)) = self.implicit
+            && depth == self.frames.len()
+        {
+            self.implicit = None;
+            self.out.push(Event::End(k));
         }
     }
     fn ensure_implicit(&mut self) {
@@ -152,21 +152,21 @@ impl<'a, 'c> St<'a, 'c> {
 
 fn first_row_columns(node: scraper::ElementRef<'_>) -> usize {
     for d in node.descendants() {
-        if let Some(el) = scraper::ElementRef::wrap(d) {
-            if el.value().name() == "tr" {
-                return el
-                    .children()
-                    .filter_map(scraper::ElementRef::wrap)
-                    .filter(|c| matches!(c.value().name(), "td" | "th"))
-                    .map(|c| {
-                        c.value()
-                            .attr("colspan")
-                            .and_then(|v| v.trim().parse::<usize>().ok())
-                            .unwrap_or(1)
-                            .clamp(1, 1000)
-                    })
-                    .sum();
-            }
+        if let Some(el) = scraper::ElementRef::wrap(d)
+            && el.value().name() == "tr"
+        {
+            return el
+                .children()
+                .filter_map(scraper::ElementRef::wrap)
+                .filter(|c| matches!(c.value().name(), "td" | "th"))
+                .map(|c| {
+                    c.value()
+                        .attr("colspan")
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(1)
+                        .clamp(1, 1000)
+                })
+                .sum();
         }
     }
     0
@@ -249,15 +249,15 @@ pub(crate) fn read_html_with_resolver<'a>(
     }
     let html = Html::parse_document(src);
     let mut meta = ChapterMeta::default();
-    if let Ok(sel) = scraper::Selector::parse("html") {
-        if let Some(h) = html.select(&sel).next() {
-            meta.language = h
-                .value()
-                .attr("lang")
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-        }
+    if let Ok(sel) = scraper::Selector::parse("html")
+        && let Some(h) = html.select(&sel).next()
+    {
+        meta.language = h
+            .value()
+            .attr("lang")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
     }
     // Title priority (matches the shipped tool): first non-empty <h1>, then <h2>, then <title>.
     for css in ["body h1", "body h2", "title"] {
@@ -311,19 +311,17 @@ pub(crate) fn read_html_with_resolver<'a>(
                 }
                 _ => {}
             }
-            if descend {
-                if let Some(c) = node.first_child() {
-                    node = c;
-                    continue;
-                }
+            if descend && let Some(c) = node.first_child() {
+                node = c;
+                continue;
             }
         }
         if let Node::Element(_) = node.value() {
             st.close_implicit();
-            if let Some(f) = st.frames.pop() {
-                if let Some(k) = f.emit {
-                    st.out.push(Event::End(k));
-                }
+            if let Some(f) = st.frames.pop()
+                && let Some(k) = f.emit
+            {
+                st.out.push(Event::End(k));
             }
         }
         if node.id() == root_id {

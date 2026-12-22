@@ -394,28 +394,27 @@ impl<'a> DomWalker<'a> {
                                 let canonical_tag = get_canonical_tag(tag_name);
 
                                 let mut rewritten_href: Option<String> = None;
-                                if canonical_tag == "a" {
-                                    if let Some(raw_href) = el.attr("href") {
-                                        match crate::xhtml::links::resolve_link(
-                                            raw_href,
-                                            self.src_path,
-                                            self.path_map,
-                                            self.src_path,
-                                        ) {
-                                            crate::xhtml::links::LinkDecision::Keep(new_href) => {
-                                                rewritten_href = Some(new_href);
+                                if canonical_tag == "a"
+                                    && let Some(raw_href) = el.attr("href")
+                                {
+                                    match crate::xhtml::links::resolve_link(
+                                        raw_href,
+                                        self.src_path,
+                                        self.path_map,
+                                        self.src_path,
+                                    ) {
+                                        crate::xhtml::links::LinkDecision::Keep(new_href) => {
+                                            rewritten_href = Some(new_href);
+                                        }
+                                        crate::xhtml::links::LinkDecision::Unwrap(warning) => {
+                                            self.report.push_warning(warning);
+                                            if let Some(id_val) = el.attr("id") {
+                                                self.pending_hoisted_ids.push(id_val.to_string());
                                             }
-                                            crate::xhtml::links::LinkDecision::Unwrap(warning) => {
-                                                self.report.push_warning(warning);
-                                                if let Some(id_val) = el.attr("id") {
-                                                    self.pending_hoisted_ids
-                                                        .push(id_val.to_string());
-                                                }
-                                                for child in node.children().rev() {
-                                                    stack.push(StackAction::Enter(child, depth));
-                                                }
-                                                continue;
+                                            for child in node.children().rev() {
+                                                stack.push(StackAction::Enter(child, depth));
                                             }
+                                            continue;
                                         }
                                     }
                                 }
@@ -471,10 +470,10 @@ impl<'a> DomWalker<'a> {
                                             warning,
                                         ) => {
                                             self.report.push_warning(warning);
-                                            if let Some(alt) = alt_opt {
-                                                if !alt.trim().is_empty() {
-                                                    self.append_text(&alt, out);
-                                                }
+                                            if let Some(alt) = alt_opt
+                                                && !alt.trim().is_empty()
+                                            {
+                                                self.append_text(&alt, out);
                                             }
                                             continue;
                                         }

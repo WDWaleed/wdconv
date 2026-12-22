@@ -61,18 +61,19 @@ pub fn parse_citations<'a>(src: &'a str) -> Vec<TextOrCite<'a>> {
 
     while i < len {
         // 1. Check for bracketed citation `[...]`
-        if bytes[i] == b'[' && !is_escaped(bytes, i) {
-            if let Some(close_idx) = find_matching_bracket(src, i) {
-                let inside = &src[i + 1..close_idx];
-                if let Some(cites) = parse_bracketed_cluster(inside) {
-                    if i > text_start {
-                        result.push(TextOrCite::Text(&src[text_start..i]));
-                    }
-                    result.push(TextOrCite::Cluster(cites));
-                    i = close_idx + 1;
-                    text_start = i;
-                    continue;
+        if bytes[i] == b'['
+            && !is_escaped(bytes, i)
+            && let Some(close_idx) = find_matching_bracket(src, i)
+        {
+            let inside = &src[i + 1..close_idx];
+            if let Some(cites) = parse_bracketed_cluster(inside) {
+                if i > text_start {
+                    result.push(TextOrCite::Text(&src[text_start..i]));
                 }
+                result.push(TextOrCite::Cluster(cites));
+                i = close_idx + 1;
+                text_start = i;
+                continue;
             }
         }
 

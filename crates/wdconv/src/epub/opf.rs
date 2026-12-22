@@ -109,10 +109,10 @@ pub fn resolve_is_rtl(direction: Direction, language: &str) -> bool {
 /// Otherwise, a random UUID v4 identifier is produced.
 #[must_use]
 pub fn resolve_identifier(book: &Book, seed: Option<&str>) -> String {
-    if let Some(ref id) = book.metadata.identifier {
-        if !id.trim().is_empty() {
-            return id.trim().to_string();
-        }
+    if let Some(ref id) = book.metadata.identifier
+        && !id.trim().is_empty()
+    {
+        return id.trim().to_string();
     }
 
     let effective_seed = seed.or(book.metadata.identifier_seed.as_deref());

@@ -78,11 +78,11 @@ impl<'a> Parser<'a> {
                 }
             };
 
-            if let Some(stop) = stop_char {
-                if c == stop {
-                    self.next();
-                    break;
-                }
+            if let Some(stop) = stop_char
+                && c == stop
+            {
+                self.next();
+                break;
             }
 
             // Check for \end{...} or \right or & or \\ when inside sub-structures

@@ -110,12 +110,11 @@ fn unwrap_independent(style: Style, label: &str) -> Result<IndependentStyle, Bib
     match style {
         Style::Independent(ind) => Ok(ind),
         Style::Dependent(dep) => {
-            if let Some(slug) = dep.parent_link.href.rsplit('/').next() {
-                if let Some(archived) = ArchivedStyle::by_name(slug) {
-                    if let Style::Independent(ind) = archived.get() {
-                        return Ok(ind);
-                    }
-                }
+            if let Some(slug) = dep.parent_link.href.rsplit('/').next()
+                && let Some(archived) = ArchivedStyle::by_name(slug)
+                && let Style::Independent(ind) = archived.get()
+            {
+                return Ok(ind);
             }
             Err(BibError::DependentStyle(label.to_string()))
         }

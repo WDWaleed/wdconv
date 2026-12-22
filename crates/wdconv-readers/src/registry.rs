@@ -207,10 +207,10 @@ impl ReaderRegistry {
         sample: &[u8],
     ) -> Option<&dyn Reader> {
         // 1. Explicit format flag takes precedence
-        if let Some(explicit) = explicit {
-            if let Some(reader) = self.get_by_id(explicit) {
-                return Some(reader);
-            }
+        if let Some(explicit) = explicit
+            && let Some(reader) = self.get_by_id(explicit)
+        {
+            return Some(reader);
         }
 
         // 2. File extension second
@@ -226,10 +226,10 @@ impl ReaderRegistry {
         }
 
         // 3. Content sniffing third
-        if !sample.is_empty() {
-            if let Some(reader) = self.readers.iter().find(|r| r.sniff(sample)) {
-                return Some(&**reader);
-            }
+        if !sample.is_empty()
+            && let Some(reader) = self.readers.iter().find(|r| r.sniff(sample))
+        {
+            return Some(&**reader);
         }
 
         None
