@@ -121,13 +121,20 @@ fn invalid_utf8_and_zero_length_inputs_fail_cleanly() {
         );
         assert!(last_error_string().unwrap().contains("UTF-8"));
 
-        // Zero-length valid formats still succeeds cleanly (produces empty/minimal chapter)
+        // Zero-length valid formats still succeeds cleanly (produces empty/minimal chapter).
+        // Under Miri Stacked Borrows, avoid `epub` output because `zlib-rs 0.6.8` triggers a
+        // known experimental Stacked Borrows error inside `zfree_rust` during `ZipWriter::finish`.
+        let out_fmt = if cfg!(miri) {
+            CString::new("single-html").unwrap()
+        } else {
+            epub
+        };
         let rc = wdconv_convert_bytes(
             std::ptr::null(),
             std::ptr::null(),
             0,
             md.as_ptr(),
-            epub.as_ptr(),
+            out_fmt.as_ptr(),
             &mut buf,
         );
         assert_eq!(rc, 0);
